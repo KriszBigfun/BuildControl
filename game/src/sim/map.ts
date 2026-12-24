@@ -27,7 +27,7 @@ export function shore(map: MapId, x: number, z: number): number {
 export function height(map: MapId, x: number, z: number): number {
   const s = shore(map, x, z), r = Math.max(Math.abs(x), Math.abs(z));
   let h = s < 14 ? -13 * smooth(14, -26, s) : 0;
-  const out = smooth(HALF - 170, HALF + 900, r);
+  const out = smooth(HALF + 30, HALF + 1000, r) * (x < -HALF ? smooth(45, 420, Math.min(Math.abs(z - 160), Math.abs(z + 560))) : 1);   // valley floors for the motorway and the railway
   if (out > 0) h += out * smooth(20, 260, s) * (40 + 330 * fbm(x / 900 + 5, z / 900 - 3, 5) * fbm(x / 2300, z / 2300, 2) * 2.2);
   return h;
 }

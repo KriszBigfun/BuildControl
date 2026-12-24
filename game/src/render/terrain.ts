@@ -1,0 +1,101 @@
+// Ground, distant hills, water, zone cells and map overlays.
+import * as THREE from 'three';
+import { LAYERS } from '../geo/geo';
+import { ZONE_IDS, ZONES } from '../data/rules';
+import type { Game } from '../sim/game';
+import { GRID } from '../sim/game';
+import { fbm, HALF, height, noise, shore, SIZE, WATER_Y, type MapId } from '../sim/map';
+import { U } from './material';
+
+const TOP = -.14, CH = 8, CS = SIZE / CH, CN = 48;
+export const heat = { tHeat: { value: null as THREE.DataTexture | null }, uHeat: { value: 0 }, tUrban: { value: null as THREE.DataTexture | null } };
+const L = (n: string) => LAYERS.indexOf(n).toFixed(1);
+
+function groundMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 1 });
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U, heat);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aG; varying vec2 vG; varying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aG; vWp = (modelMatrix * vec4(position, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
+      precision highp sampler2DArray; varying vec2 vG; varying vec3 vWp; uniform sampler2DArray tCol, tNr; uniform sampler2D tLamp, tHeat, tUrban; uniform float uNight, uSnow, uWet, uHeat, uAutumn;
+      float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }`)
+      .replace('#include <map_fragment>', /* glsl */`
+      vec2 q = vWp.xz; float a = vn(q / 210.) * .6 + vn(q / 61.) * .4, b = vn(q / 17.), far = smoothstep(150., 900., length(vViewPosition));
+      vec3 g1 = texture(tCol, vec3(q / 9., ${L('grass')})).rgb, g2 = texture(tCol, vec3(q.yx / 47. + .3, ${L('grass')})).rgb, gr = mix(mix(g1, g2, .4), vec3(.062, .092, .028) * (.82 + .36 * vn(q / 37.)), far * .8);
+      gr = mix(gr, vec3(dot(gr, vec3(.3, .6, .1))), .26); gr *= mix(vec3(1.12, 1.04, .84), vec3(.84, .95, .78), a) * (.88 + .28 * b); gr = mix(gr, gr * vec3(1.42, 1.1, .7), smoothstep(.5, .8, vn(q / 130. + 7.)) * .5 + uAutumn * .4);
+      { // farmland away from the streets
+        float wild = 1. - smoothstep(.12, .5, texture2D(tUrban, q / ${SIZE.toFixed(1)} + .5).r * step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)})); float reg = vn(q / 520. + 3.), an = floor(reg * 5.) * .55; vec2 f = mat2(cos(an), sin(an), -sin(an), cos(an)) * q / vec2(148., 84.); f.x += h2(vec2(floor(f.y), 3.)) * .8; vec2 id = floor(f), fr = fract(f); float hh = h2(id + 17.3), e = min(min(fr.x, 1. - fr.x) * 148., min(fr.y, 1. - fr.y) * 84.);
+        float on = wild * smoothstep(.46, .5, vn(q / 640. + 11.)) * (1. - smoothstep(.36, .44, vG.y)) * smoothstep(26., 34., vG.x) * smoothstep(60., 20., vWp.y); vec3 crop = hh < .3 ? vec3(.26, .20, .075) : hh < .5 ? vec3(.10, .155, .032) : hh < .64 ? vec3(.13, .092, .06) : hh < .8 ? vec3(.34, .29, .055) : vec3(.075, .125, .035); crop = mix(crop, crop * vec3(1.2, .92, .6), uAutumn);
+        float row = sin(fr.y * 84. * 2.6), rf = 1. - smoothstep(60., 420., length(vViewPosition)); crop *= .9 + .2 * b + row * .22 * rf; crop = mix(gr * .62, crop, smoothstep(1.2, 3., e)); gr = mix(gr, crop, on); }
+      vec3 sd = texture(tCol, vec3(q / 7., ${L('sand')})).rgb * vec3(.78, .74, .64), rk = texture(tCol, vec3(q / 14., ${L('stone')})).rgb * vec3(.72, .72, .7);
+      float sh = vG.x + (b - .5) * 9.; vec3 c = mix(sd * mix(.45, 1., smoothstep(-12., 2., sh)), gr, smoothstep(3., 11., sh)); vec3 wn = normalize(inverseTransformDirection(normalize(vNormal), viewMatrix));
+      c = mix(c, rk, smoothstep(.80, .66, wn.y) * smoothstep(20., 70., vWp.y)); c = mix(c, c * vec3(.42, .56, .4), smoothstep(.42, .62, vG.y) * .85);
+      float snow = uSnow * smoothstep(.4, .75, wn.y) * smoothstep(-1.5, 1., vWp.y + 1.); snow = max(snow, smoothstep(300., 420., vWp.y + b * 60.)); c = mix(c, vec3(.86, .89, .94), snow * .94); c *= 1. - .3 * uWet;
+      if (uHeat > .001) { vec4 t = texture2D(tHeat, q / ${SIZE.toFixed(1)} + .5); float in1 = step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)}); c = mix(c, vec3(dot(c, vec3(.3, .6, .1))) * .7 + .12, uHeat * .75); c = mix(c, t.rgb, uHeat * t.a * in1); }
+      diffuseColor.rgb = c;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.96, .5, uWet);').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * 1.25;`);
+  };
+  return m;
+}
+
+export class Terrain {
+  group = new THREE.Group(); private mat = groundMaterial(); cells: THREE.InstancedMesh; private map!: MapId; water: THREE.Mesh; private tShore: THREE.DataTexture; private shoreData = new Uint8Array(1024 * 1024); heatData = new Uint8Array(GRID * GRID * 4); private urban = new Uint8Array(128 * 128);
+  constructor() {
+    const t = new THREE.DataTexture(this.heatData, GRID, GRID, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; heat.tHeat.value = t;
+    const ub = new THREE.DataTexture(this.urban, 128, 128, THREE.RedFormat); ub.minFilter = ub.magFilter = THREE.LinearFilter; ub.needsUpdate = true; heat.tUrban.value = ub;
+    this.tShore = new THREE.DataTexture(this.shoreData, 1024, 1024, THREE.RedFormat); this.tShore.minFilter = this.tShore.magFilter = THREE.LinearFilter;
+    const w = new THREE.MeshStandardMaterial({ roughness: .06, metalness: 0, transparent: true, envMapIntensity: 1.25 }); w.onBeforeCompile = s => {
+      Object.assign(s.uniforms, { tShore: { value: this.tShore } }, U);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(position, 1.)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
+        varying vec3 vWp; uniform sampler2D tShore, tLamp; uniform float uTime, uNight;
+        float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        vec3 nd(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f), du = 6. * f * (1. - f); float a = h2(i), b = h2(i + vec2(1, 0)), c = h2(i + vec2(0, 1)), d = h2(i + 1.); return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y, du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx)); }`)
+        .replace('#include <map_fragment>', /* glsl */`float sd = (texture2D(tShore, vWp.xz / 12288. + .5).r * 255. - 200.) / 4.; float dep = clamp(-(sd - 6.) / 34., 0., 1.);
+        diffuseColor.rgb = mix(vec3(.10, .19, .15), vec3(.012, .055, .075), sqrt(dep)); float fo = smoothstep(.62, .9, nd(vWp.xz * .5 + uTime * .12).x + smoothstep(.12, .0, dep) * .55) * smoothstep(.16, .02, dep); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .78, .78), fo * .5); diffuseColor.a = mix(.55, .97, smoothstep(0., .35, dep));`)
+        .replace('#include <normal_fragment_maps>', /* glsl */`{ float dist = length(vViewPosition), k = 1. / (1. + dist * .0045); vec2 p = vWp.xz; vec2 g = nd(p * .055 + vec2(uTime * .10, uTime * .05)).yz * .22 + nd(p * .16 - vec2(uTime * .16, -uTime * .09)).yz * .2 * k + nd(p * .55 + vec2(uTime * .3, uTime * .22)).yz * .16 * k * k + nd(p * 1.7 - uTime * .5).yz * .1 * k * k * k; normal = normalize((viewMatrix * vec4(normalize(vec3(-g.x * .42, 1., -g.y * .42)), 0.)).xyz); }`)
+        .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * .05;`);
+    };
+    this.water = new THREE.Mesh(new THREE.PlaneGeometry(12288, 12288).rotateX(-Math.PI / 2), w); this.water.position.y = WATER_Y; this.water.receiveShadow = true; this.water.renderOrder = 1;
+    const cg = new THREE.PlaneGeometry(7.3, 7.3).rotateX(-Math.PI / 2); this.cells = new THREE.InstancedMesh(cg, new THREE.MeshBasicMaterial({ transparent: true, opacity: .55, depthWrite: false, toneMapped: false }), 1); this.cells.visible = false; this.cells.frustumCulled = false; this.cells.renderOrder = 2;
+    this.group.add(this.water, this.cells);
+  }
+  setMap(map: MapId) {
+    if (this.map === map) return; this.map = map; for (const o of [...this.group.children]) if (o.userData.ground) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); }
+    const N = 1024, S = 12288; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) this.shoreData[j * N + i] = Math.min(255, Math.max(0, 200 + 4 * shore(map, (i + .5) / N * S - S / 2, (j + .5) / N * S - S / 2))); this.tShore.needsUpdate = true;
+    const mesh = (xs: number[], zs: number[], skip?: (i: number, j: number) => boolean) => {
+      const nx = xs.length, nz = zs.length, pos = new Float32Array(nx * nz * 3), nor = new Float32Array(nx * nz * 3), ag = new Float32Array(nx * nz * 2), idx: number[] = [];
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, x = xs[i], z = zs[j], h = height(map, x, z), e = 3, dx = (height(map, x + e, z) - height(map, x - e, z)) / (2 * e), dz = (height(map, x, z + e) - height(map, x, z - e)) / (2 * e), l = Math.hypot(dx, 1, dz);
+        pos.set([x, h + TOP, z], k * 3); nor.set([-dx / l, 1 / l, -dz / l], k * 3); ag.set([Math.min(60, Math.max(-40, shore(map, x, z))), Math.max(Math.abs(x), Math.abs(z)) > HALF ? fbm(x / 420, z / 420, 4) : 0], k * 2);
+        if (i < nx - 1 && j < nz - 1 && !skip?.(i, j)) idx.push(k, k + nx, k + 1, k + 1, k + nx, k + nx + 1);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aG', new THREE.BufferAttribute(ag, 2)); g.setIndex(idx); const m = new THREE.Mesh(g, this.mat); m.receiveShadow = true; m.userData.ground = true; this.group.add(m);
+    };
+    for (let cj = 0; cj < CH; cj++) for (let ci = 0; ci < CH; ci++) {
+      const x0 = -HALF + ci * CS, z0 = -HALF + cj * CS; let flat = true; for (let j = 0; j <= 24 && flat; j++) for (let i = 0; i <= 24; i++) if (shore(map, x0 + i * CS / 24, z0 + j * CS / 24) < 60) { flat = false; break; }
+      const n = flat ? 4 : CN, xs = Array.from({ length: n + 1 }, (_, i) => x0 + i * CS / n), zs = Array.from({ length: n + 1 }, (_, i) => z0 + i * CS / n); mesh(xs, zs);
+    }
+    const ax: number[] = []; for (let v = 6100, s = 420; v > HALF + 40; v -= s, s = Math.max(46, s * .86)) ax.push(-v); for (let i = 0; i <= 64; i++) ax.push(-HALF + i * SIZE / 64); for (const v of ax.filter(q => q < -HALF - 1).reverse()) ax.push(-v);
+    mesh(ax, ax, (i, j) => ax[i] >= -HALF - .1 && ax[i + 1] <= HALF + .1 && ax[j] >= -HALF - .1 && ax[j + 1] <= HALF + .1);
+  }
+  /** Where the town is: farmland gives way to grass around streets. */
+  town(g: Game) { const S = SIZE / 128, a = new Float32Array(128 * 128); for (const e of g.net.all()) { if (g.net.type(e).cat === 'palya' || g.net.type(e).rail) continue; for (let i = 0; i <= e.n; i++) { const x = (e.px[i] + HALF) / S, z = (e.pz[i] + HALF) / S; for (let q = -5; q <= 5; q++) for (let p = -5; p <= 5; p++) { const X = Math.floor(x) + p, Z = Math.floor(z) + q; if (X < 0 || Z < 0 || X > 127 || Z > 127) continue; const d = Math.hypot(X + .5 - x, Z + .5 - z); a[Z * 128 + X] = Math.max(a[Z * 128 + X], 1.6 - d * .42); } } } for (let i = 0; i < a.length; i++) this.urban[i] = Math.min(1, Math.max(0, a[i])) * 255; heat.tUrban.value!.needsUpdate = true; }
+  /** Zoning cells beside the roads. */
+  showCells(g: Game, on: boolean) {
+    this.cells.visible = on; if (!on) return;
+    let n = 0; for (const e of g.net.all()) for (const c of e.cols) n += c.n;
+    if (n > this.cells.instanceMatrix.count) { const m = new THREE.InstancedMesh(this.cells.geometry, this.cells.material, Math.ceil(n * 1.4)); m.frustumCulled = false; m.renderOrder = 2; this.group.remove(this.cells); this.cells.dispose(); this.cells = m; this.group.add(m); }
+    const M = new THREE.Matrix4(), col = ZONE_IDS.map(z => new THREE.Color(ZONES[z].color)), none = new THREE.Color('#dfe6e2'); let k = 0;
+    for (const e of g.net.all()) for (const c of e.cols) { const rot = Math.atan2(c.nx, c.nz); for (let j = 0; j < c.n; j++) { const [x, z] = g.net.cell(c, j), v = g.zoneOf(x, z); M.makeRotationY(rot).setPosition(x, .16, z); this.cells.setMatrixAt(k, M); this.cells.setColorAt(k++, v ? col[v - 1] : none); } }
+    this.cells.count = k; this.cells.instanceMatrix.needsUpdate = true; if (this.cells.instanceColor) this.cells.instanceColor.needsUpdate = true;
+  }
+  /** Colour the ground by a value per grid cell; null clears the overlay. */
+  overlay(fn: ((i: number, x: number, z: number) => [number, number, number, number]) | null) {
+    heat.uHeat.value = fn ? 1 : 0; if (!fn) return; const S = SIZE / GRID;
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const [r, g, b, a] = fn(j * GRID + i, (i + .5) * S - HALF, (j + .5) * S - HALF); this.heatData.set([r, g, b, a], (j * GRID + i) * 4); } heat.tHeat.value!.needsUpdate = true;
+  }
+}
+/** Density of wild trees at a point, 0..1. */
+export function wood(map: MapId, x: number, z: number): number { const s = shore(map, x, z); if (s < 9 || height(map, x, z) > 260) return 0; const f = fbm(x / 420, z / 420, 4), out = Math.max(Math.abs(x), Math.abs(z)) > HALF; return Math.min(1, Math.max(0, (f - (out ? .42 : .5)) * 7)) + (s < 34 && s > 11 ? .22 : 0) + (noise(x / 23, z / 23) > .86 ? .3 : 0); }

@@ -13,6 +13,7 @@ export const WIN_HOME = 100, WIN_OFFICE = 101, SIGN = 102;
 // linear colour, roughness, metalness, glow
 type Flat = [number, number, number, number, number, number];
 const FLAT: Record<string, Flat> = {
+  paint: [1, 1, 1, .28, .1, 0], head: [1, .95, .85, .3, 0, 1], tail: [1, .05, .03, .4, 0, .8],
   white: [.82, .82, .80, .45, 0, 0], offwhite: [.70, .66, .58, .55, 0, 0], frame_dark: [.035, .037, .04, .4, .2, 0], frame_brown: [.12, .062, .035, .5, 0, 0],
   frame_green: [.05, .11, .085, .45, 0, 0], black: [.015, .015, .016, .5, 0, 0], steel: [.52, .53, .54, .35, .8, 0], steel_dark: [.085, .086, .088, .5, .25, 0],
   copper: [.27, .47, .40, .62, .2, 0], gold: [.72, .50, .20, .3, .9, 0], rubber: [.02, .02, .02, .85, 0, 0], paint_white: [.78, .78, .75, .7, 0, 0],
@@ -30,7 +31,7 @@ export const srgb = (hex: string): [number, number, number] => {
   return [f(n >> 16 & 255), f(n >> 8 & 255), f(n & 255)];
 };
 
-interface Mat { layer: number; c: [number, number, number]; r: number; m: number; g: number; s: number }
+interface Mat { layer: number; c: [number, number, number]; r: number; m: number; g: number; s: number; a: number }
 const mats = new Map<string, Mat>();
 /** 'brick_red', 'plaster#aabbcc' (tinted texture), 'steel' (flat) or '#aabbcc' (plain paint). */
 export function mat(key: string): Mat {
@@ -39,11 +40,11 @@ export function mat(key: string): Mat {
   const [name, tint] = key.split('#');
   if (FLAT[name]) {
     const f = FLAT[name];
-    v = { layer: 0, c: tint ? srgb(tint) : [f[0], f[1], f[2]], r: f[3], m: f[4], g: f[5], s: 1 };
+    v = { layer: 0, c: tint ? srgb(tint) : [f[0], f[1], f[2]], r: f[3], m: f[4], g: f[5], s: 1, a: name === 'paint' ? 0 : 255 };
   } else {
     const layer = name ? LAYERS.indexOf(name) : 0;
     if (layer < 0) throw new Error(`unknown material ${key}`);
-    v = { layer, c: tint ? srgb(tint) : [1, 1, 1], r: name ? 1 : .55, m: METAL[name] ?? 0, g: 0, s: 1 / (TILE[name] ?? 1) };
+    v = { layer, c: tint ? srgb(tint) : [1, 1, 1], r: name ? 1 : .55, m: METAL[name] ?? 0, g: 0, s: 1 / (TILE[name] ?? 1), a: 255 };
   }
   mats.set(key, v);
   return v;
@@ -107,7 +108,7 @@ export class Geo {
       this.nor.push(nx * 127, nz * 127, -ny * 127, 0);
       if (uv) this.uvs.push(uv[i * 2], uv[i * 2 + 1]);
       else this.uvs.push((q[0] * tx + q[1] * ty) * m.s, (q[0] * vx + q[1] * vy + q[2] * vz) * m.s);
-      this.col.push(m.c[0] * 255, m.c[1] * 255, m.c[2] * 255, 255);
+      this.col.push(m.c[0] * 255, m.c[1] * 255, m.c[2] * 255, m.a);
       this.aM.push(L, m.r * 255, m.m * 255, m.g * 255);
     }
     for (let i = 1; i < n - 1; i++) this.idx.push(base, base + i, base + i + 1);
@@ -145,7 +146,7 @@ export class Geo {
         this.pos.push(px + lx * c - ly * s, pz + z, -(py + lx * s + ly * c));
         this.nor.push((ca * c - sa * s) * k * 127, sl * k * 127, -(ca * s + sa * c) * k * 127, 0);
         this.uvs.push(per * i / n, (z - z0) * m.s);
-        this.col.push(m.c[0] * 255, m.c[1] * 255, m.c[2] * 255, 255);
+        this.col.push(m.c[0] * 255, m.c[1] * 255, m.c[2] * 255, m.a);
         this.aM.push(m.layer, m.r * 255, m.m * 255, m.g * 255);
       }
       if (i < n) { const q = base + i * 2; this.idx.push(q, q + 2, q + 3, q, q + 3, q + 1); }

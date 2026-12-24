@@ -11,21 +11,21 @@ export class Mayor {
   /** Main avenue with side streets; blocks are about 88 x 104 m. */
   core() {
     const { ox: x, oz: z } = this; this.road(x, z, x + 300, z, 'gyujto_fa'); this.road(x + 300, z, x + 620, z, 'gyujto_fa');
-    for (const k of [80, 200, 320, 440, 560]) this.road(x + k, z - 120, x + k, z + 120, k === 320 ? 'gyujto_ker' : 'lako_fas');
-    for (const s of [-120, 120]) this.road(x + 80, z + s, x + 560, z + s, 'lakoutca');
-    this.zone(x + 320, z, 60, 'CL'); this.zone(x + 320, z, 330, 'RL'); this.road(x + 80, z - 120, x + 80, z - 330, 'ipari'); this.road(x + 80, z - 330, x + 320, z - 330, 'ipari'); this.road(x + 80, z - 230, x + 320, z - 230, 'ipari');
+    for (const k of [80, 200, 320, 440, 560]) this.road(x + k, z - 88, x + k, z + 88, k === 320 ? 'gyujto_ker' : 'lako_fas');
+    for (const s of [-88, 88]) this.road(x + 80, z + s, x + 560, z + s, 'lakoutca');
+    this.zone(x + 320, z, 60, 'CL'); this.zone(x + 320, z, 330, 'RL'); this.road(x + 80, z - 88, x + 80, z - 330, 'ipari'); this.road(x + 80, z - 330, x + 320, z - 330, 'ipari'); this.road(x + 80, z - 230, x + 320, z - 230, 'ipari');
     this.zone(x + 200, z - 280, 135, 'I');
   }
   zone(x: number, z: number, r: number, k: Zone, empty = true) { this.g.paint(x, z, r, k, empty); }
   grow() {
-    const { ox: x, oz: z } = this, n = this.ring++; const south = z + 120;
-    if (n < 5) { const a = south + n * 120; for (const k of [80, 200, 320, 440, 560]) this.road(x + k, a, x + k, a + 120, k === 320 ? 'gyujto_ker' : 'lako_fas'); this.road(x + 80, a + 120, x + 560, a + 120, n % 2 ? 'gyujto' : 'lakoutca'); this.zone(x + 320, a + 60, 48, n === 2 ? 'CH' : 'CL'); if (n) this.zone(x + 170, a + 70, 95, 'O'); this.zone(x + 320, a + 70, 290, n > 2 ? 'RH' : n % 3 === 1 ? 'RM' : 'RL'); }
-    else if (n < 10) { const a = x + 80 - (n - 5) * 120; for (const k of [120, 240, 360, 480]) this.road(a, z + k, a - 120, z + k, 'lako_park'); this.road(a - 120, z + 120, a - 120, z + 480, 'gyujto_fa'); this.zone(a - 60, z + 240, 40, 'CL'); this.zone(a - 60, z + 420, 70, 'O'); this.zone(a - 70, z + 300, 230, n % 2 ? 'RM' : 'RL'); }
+    const { ox: x, oz: z } = this, n = this.ring++; const south = z + 88;
+    if (n < 6) { const a = south + n * 88; for (const k of [80, 200, 320, 440, 560]) this.road(x + k, a, x + k, a + 88, k === 320 ? 'gyujto_ker' : 'lako_fas'); this.road(x + 80, a + 88, x + 560, a + 88, n % 2 ? 'gyujto' : 'lakoutca'); this.zone(x + 320, a + 44, 48, n === 2 ? 'CH' : 'CL'); if (n) this.zone(x + 170, a + 44, 85, 'O'); this.zone(x + 320, a + 44, 290, n > 2 ? 'RH' : n % 3 === 1 ? 'RM' : 'RL'); }
+    else if (n < 11) { const a = x + 80 - (n - 6) * 120; for (const k of [176, 264, 352, 440, 528]) this.road(a, z + k, a - 120, z + k, 'lako_park'); this.road(a - 120, z + 176, a - 120, z + 528, 'gyujto_fa'); this.zone(a - 60, z + 264, 40, 'CL'); this.zone(a - 60, z + 440, 70, 'O'); this.zone(a - 70, z + 340, 230, n % 2 ? 'RM' : 'RL'); }
   }
   first() { this.core(); this.put('szeneromu', this.ox + 200, this.oz - 420, 200); this.put('viztorony', this.ox + 60, this.oz + 100); this.put('szennyviz', this.ox + 340, this.oz - 380, 200); this.put('szemettelep', this.ox + 100, this.oz - 380, 240); }
   /** Called monthly. */
   tick() {
-    const g = this.g, u = g.util, { ox: x, oz: z } = this, c = [x + 320, z + 120 + Math.min(4, this.ring) * 50] as const, avg = (i: number) => { let s = 0, n = 0; for (const b of g.all()) if (b.pop) { s += b.cov[i] * b.pop; n += b.pop; } return n ? s / n : 1; }, rich = (v: number) => g.money > v * 1.4 + 150;
+    const g = this.g, u = g.util, { ox: x, oz: z } = this, c = [x + 320, z + 88 + Math.min(5, this.ring) * 40] as const, avg = (i: number) => { let s = 0, n = 0; for (const b of g.all()) if (b.pop) { s += b.cov[i] * b.pop; n += b.pop; } return n ? s / n : 1; }, rich = (v: number) => g.money > v * 1.4 + 150;
     const buy = (id: string, X = c[0], Z = c[1], r = 420) => { if (g.open(DEF[id].unlock) && rich(DEF[id].cost)) { this.put(id, X, Z, r); return true; } return false; };
     if (u.power[1] > u.power[0] * .85) buy(g.pop > 3000 ? 'gazeromu' : 'szelturbina', x + 200, z - 300, 500);
     if (u.water[1] > u.water[0] * .85) buy(g.pop > 1200 && g.aim(DEF.vizmu, x + 700, z).ok ? 'vizmu' : 'viztorony');
@@ -36,7 +36,7 @@ export class Mayor {
   }
   buses() {
     const g = this.g, { ox: x, oz: z } = this, at = (X: number, Z: number) => { const p = g.net.pickEdge(X, Z, 14); if (!p || !g.tr.fits('busz', p.e)) return -1; const w = g.net.at(p.e, p.s); return g.tr.addStop('busz', p.e.id, p.s, w.x, w.z, g.street(p.e.id)).id; };
-    const L = [[x + 200, z], [x + 320, z + 60], [x + 320, z + 180], [x + 320, z + 300], [x + 320, z + 420]].map(q => at(q[0], q[1])).filter(i => i >= 0), M = [[x + 200, z - 330], [x + 80, z - 180], [x + 140, z], [x + 440, z], [x + 440, z + 180], [x + 500, z + 240]].map(q => at(q[0], q[1])).filter(i => i >= 0);
+    const L = [[x + 200, z], [x + 320, z + 44], [x + 320, z + 132], [x + 320, z + 220], [x + 320, z + 308]].map(q => at(q[0], q[1])).filter(i => i >= 0), M = [[x + 200, z - 330], [x + 80, z - 180], [x + 140, z], [x + 440, z], [x + 440, z + 132], [x + 500, z + 176]].map(q => at(q[0], q[1])).filter(i => i >= 0);
     if (L.length > 1) g.tr.addLine('busz', L); if (M.length > 1) g.tr.addLine('busz', M);
   }
 }
