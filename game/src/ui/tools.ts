@@ -16,8 +16,8 @@ export interface Tool {
 type End = ReturnType<UI['g']['net']['snap']>;
 
 export class RoadTool implements Tool {
-  id = 'ut'; level = 0; a: End | null = null; c: { x: number; z: number } | null = null;
-  constructor(private ui: UI, public type: RoadType, public mode: 'egyenes' | 'ives' | 'folyamatos' | 'racs' | 'atepit' | 'fordit' = 'egyenes') {}
+  id = 'ut'; level = 0; a: End | null = null; c: { x: number; z: number } | null = null; straight = false; private b: End | null = null; private from: Pt | null = null; private pull: { x: number; z: number } | null = null;
+  constructor(private ui: UI, public type: RoadType, public mode: 'rajz' | 'ives' | 'racs' | 'atepit' | 'fordit' = 'rajz') {}
   private get net() { return this.ui.g.net; }
   private y() { return this.level * 8; }
   /** Direction in which a new road leaves the start point. */
@@ -32,7 +32,9 @@ export class RoadTool implements Tool {
   }
   private plan(b: End) {
     const a = this.a!; let cx = (a.x + b.x) / 2, cz = (a.z + b.z) / 2; if (this.mode === 'ives' && this.c) { cx = this.c.x; cz = this.c.z; }
-    if (this.mode === 'folyamatos') { const h = this.heading(), dx = b.x - a.x, dz = b.z - a.z; if (h) { let [x, z] = h, d = dx * x + dz * z; const n = a.node !== undefined ? this.net.nodes[a.node] : undefined; if (n && n.e.length > 1 && d < 0) { x = -x; z = -z; d = -d; } if (d > 6) { const k = (dx * dx + dz * dz) / (2 * d); cx = a.x + x * k; cz = a.z + z * k; } } }
+    if (this.mode === 'rajz' && this.pull) { cx += this.pull.x * 2; cz += this.pull.z * 2; } else if (this.mode === 'rajz' && !this.straight && a.node !== undefined && this.net.nodes[a.node]?.e.length === 1) {
+      const [x, z] = this.heading()!, dx = b.x - a.x, dz = b.z - a.z, d = dx * x + dz * z, l = Math.hypot(dx, dz) || 1, t = d / l; if (t > .48 && t < .995) { const k = l * l / (2 * d); cx = a.x + x * k; cz = a.z + z * k; }   // carry on smoothly from the end of a street; sharper turns make a corner
+    }
     return this.net.plan(a, b, cx, cz, this.type);
   }
   /** Lines of a street grid between two opposite corners. */
@@ -47,18 +49,21 @@ export class RoadTool implements Tool {
     if (this.mode === 'atepit' || this.mode === 'fordit') { const e = this.edge(p); if (!e) { w.hideGhost(); this.ui.tip(this.mode === 'atepit' ? 'Kattints egy útra az átépítéshez' : 'Kattints egy útra a megfordításhoz'); return; } const cost = Math.max(0, this.type.cost - g.net.type(e).cost * .5) * e.len; w.ghostEdge(e.id, this.mode === 'atepit' ? this.type : null, !g.nodeExt(e)); this.ui.tip(this.mode === 'atepit' ? `${g.street(e.id)}: ${g.net.type(e).name} → ${this.type.name}, ${fmt(cost)}` : `${g.street(e.id)}: irány megfordítása`); return; }
     if (!this.a) { const s = this.net.snap(p.x, p.z, this.y()); w.hideGhost(); w.brush(s.x, s.z, Math.max(4, this.type.width / 2), '#4fa8e8', s.y + .4); this.ui.tip(s.node !== undefined ? 'Csatlakozás csomóponthoz' : s.edge !== undefined ? 'Csatlakozás az úthoz' : this.level ? `Kezdőpont, ${this.y()} m magasan` : 'Kezdőpont'); return; }
     if (this.mode === 'racs') { const L = this.grid(p), len = L.reduce((s, l) => s + Math.hypot(l[2] - l[0], l[3] - l[1]), 0), cost = len * this.type.cost, ok = L.every(l => Math.hypot(l[2] - l[0], l[3] - l[1]) > 24) && g.can(cost); w.ghostLines(L, this.type.width, ok); this.ui.tip(`${L.length} utca, ${Math.round(len)} m, ${fmt(cost)}`, !ok); return; }
-    const b = this.target(p); if (this.mode === 'ives' && !this.c) { const q = this.net.plan(this.a, b, (this.a.x + b.x) / 2, (this.a.z + b.z) / 2, this.type); w.ghostRoad(q); this.ui.tip('Jelöld ki az ív irányát'); return; }
+    if (this.b && this.from) { const dx = p.x - this.from.x, dz = p.z - this.from.z; this.pull = Math.hypot(p.mx - this.from.mx, p.my - this.from.my) > 9 ? { x: dx, z: dz } : null; }
+    const b = this.b ?? this.target(p); if (this.mode === 'ives' && !this.c) { const q = this.net.plan(this.a, b, (this.a.x + b.x) / 2, (this.a.z + b.z) / 2, this.type); w.ghostRoad(q); this.ui.tip('Jelöld ki az ív irányát'); return; }
     const q = this.plan(b), poor = q.ok && !g.can(q.cost); w.ghostRoad(poor ? { ...q, ok: false } : q); const go = [...new Set(q.doomed)].length;
-    this.ui.tip(q.ok ? poor ? `Nincs elég pénz: ${fmt(q.cost)}` : `${Math.round(q.len)} m, ${fmt(q.cost)}${q.bridge > 5 ? `, ebből híd ${Math.round(q.bridge)} m` : ''}${go ? `, ${go} épület bontásával` : ''}` : q.why, !q.ok || poor);
+    this.ui.tip(q.ok ? poor ? `Nincs elég pénz: ${fmt(q.cost)}` : `${this.pull ? 'Ív: ' : ''}${Math.round(q.len)} m, ${fmt(q.cost)}${q.bridge > 5 ? `, ebből híd ${Math.round(q.bridge)} m` : ''}${go ? `, ${go} épület bontásával` : ''}` : q.why, !q.ok || poor);
   }
+  /** Mouse pressed on the end point: dragging from here bends the road, letting go builds it. */
+  hold(p: Pt) { if (this.mode === 'rajz' && this.a) { this.b = this.target(p); this.from = p; this.pull = null; } }
   down(p: Pt) {
     const { g } = this.ui;
     if (this.mode === 'atepit') { const e = this.edge(p); if (e) { const old = e.t, err = g.retype(e, this.type); if (err) this.ui.toast(err, 'baj'); else this.ui.pushUndo('átépítés', () => { const E = g.net.edges[e.id]; return !!E && !g.retype(E, ROAD[old]); }); } return; }
     if (this.mode === 'fordit') { const e = this.edge(p); if (e) { if (g.nodeExt(e)) this.ui.toast('Az országos hálózat nem alakítható át', 'baj'); else g.flip(e); } return; }
     if (!this.a) { this.a = this.net.snap(p.x, p.z, this.y()); this.ui.refreshTray(); return; }
     if (this.mode === 'racs') { this.buildGrid(p); return; }
-    const b = this.target(p); if (this.mode === 'ives' && !this.c) { if (Math.hypot(b.x - this.a.x, b.z - this.a.z) > 6) this.c = { x: b.x, z: b.z }; return; }
-    const q = this.plan(b); if (!q.ok) { this.ui.toast(q.why, 'baj'); return; } if (!g.buildRoad(q)) { this.ui.toast(`Nincs elég pénz: ${fmt(q.cost)}`, 'baj'); return; }
+    const b = this.b ?? this.target(p); if (this.mode === 'ives' && !this.c) { if (Math.hypot(b.x - this.a.x, b.z - this.a.z) > 6) this.c = { x: b.x, z: b.z }; return; }
+    const q = this.plan(b); this.b = this.from = this.pull = null; if (!q.ok) { this.ui.toast(q.why, 'baj'); return; } if (!g.buildRoad(q)) { this.ui.toast(`Nincs elég pénz: ${fmt(q.cost)}`, 'baj'); return; }
     const made = g.made; this.ui.pushUndo('útépítés', () => g.unbuildRoad(made)); this.a = this.net.snap(b.x, b.z, b.y); this.c = null; this.move(p);
   }
   private buildGrid(p: Pt) {
@@ -68,7 +73,7 @@ export class RoadTool implements Tool {
     if (bad) this.ui.toast(`${bad} utca nem épült meg: ${why}`, 'baj'); this.a = null; this.ui.w.hideGhost();
   }
   key(k: string) { if (k === 'PageUp' || k === 'PageDown') { this.level = Math.min(2, Math.max(0, this.level + (k === 'PageUp' ? 1 : -1))); this.ui.refreshTray(); this.ui.toast(this.level ? `Magasság: ${this.level * 8} m` : 'Földszint', 'info'); return true; } return false; }
-  cancel() { if (this.c) { this.c = null; return true; } if (this.a) { this.a = null; this.ui.w.hideGhost(); this.ui.refreshTray(); return true; } return false; }
+  cancel() { this.b = this.from = this.pull = null; if (this.c) { this.c = null; return true; } if (this.a) { this.a = null; this.ui.w.hideGhost(); this.ui.refreshTray(); return true; } return false; }
   close() { this.ui.w.hideGhost(); }
 }
 /** Does an edge lie on one of the grid's lines? Pieces created by later crossings are found this way. */

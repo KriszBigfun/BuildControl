@@ -13,7 +13,7 @@ export const PEOPLE: Record<Who, { name: string; role: string; skin: string; hai
 };
 export interface Line { who: Who; text: string }
 export interface Option { label: string; hint: string; flag: string; run?: (g: Game) => void; reply: Line[] }
-export interface Goal { text: string; now: number; need: number; money?: boolean; pct?: boolean }
+export interface Goal { text: string; now: number; need: number; money?: boolean; pct?: boolean; /** Advisor command that helps with this goal. */ go?: string }
 export interface Chapter { title: string; intro: Line[]; choice?: { ask: Line; options: Option[] }; goals: (g: Game, s: State) => Goal[]; done: Line[]; reward: number }
 export interface State { ch: number; phase: 'intro' | 'play' | 'done' | 'end'; flags: string[]; since: number; flood?: number; lost?: number; hold?: number; road?: number }
 export interface Scene { title: string; lines: Line[]; choice?: Chapter['choice']; end?: boolean; reward?: number }
@@ -37,7 +37,7 @@ export const CHAPTERS: Chapter[] = [
       { label: 'A magasabb részen kezdünk', hint: 'Biztonságosabb, de Feri bácsi csalódott lesz', flag: 'magas', reply: [{ who: 'feri', text: 'Értem én. A víz nem kérdez. Majd kijárok a partra horgászni.' }, { who: 'gergo', text: 'Köszönöm. Erre a döntésre egyszer még szükségünk lesz.' }] },
       { label: 'Visszaadjuk a parti telkeket', hint: '+400 M Ft a biztosítótól, nagyobb árvízkockázat', flag: 'part', run: g => g.inc('jutalom', 400), reply: [{ who: 'feri', text: 'Isten áldja meg. Az első barack az öné lesz.' }, { who: 'gergo', text: 'Tudomásul vettem. A véleményemet iktattam.' }] },
     ] },
-    goals: (g, s) => [{ text: 'Építs legalább 500 méter utat', now: Math.max(0, roadLen(g) - (s.road ?? 0)), need: 500 }, { text: 'Legyen elég áram', now: g.util.power[0], need: Math.max(1, g.util.power[1]) }, { text: 'Legyen elég víz', now: g.util.water[0], need: Math.max(1, g.util.water[1]) }, { text: 'Költözzön haza 100 lakos', now: g.pop, need: 100 }],
+    goals: (g, s) => [{ text: 'Építs legalább 500 méter utat', now: Math.max(0, roadLen(g) - (s.road ?? 0)), need: 500, go: 'road:lakoutca' }, { text: 'Legyen elég áram', now: g.util.power[0], need: Math.max(1, g.util.power[1]), go: 'build:szeneromu' }, { text: 'Legyen elég víz', now: g.util.water[0], need: Math.max(1, g.util.water[1]), go: 'build:viztorony' }, { text: 'Költözzön haza 100 lakos', now: g.pop, need: 100, go: 'zone:R' }],
     done: [{ who: 'ilona', text: 'Száz ember. Tegnap este számoltam, hány ablakban ég a villany. Harminckettő. Három hónapja egy sem égett.' }] },
   { title: 'Fél a város', reward: 350,
     intro: [
@@ -45,7 +45,7 @@ export const CHAPTERS: Chapter[] = [
       { who: 'ilona', text: 'Jogos kérdés, sajnos. A legközelebbi tűzoltó negyven percre van. Az orvos kedden jön, ha jön.' },
       { who: 'nora', text: 'A szülők nem beszélnek róla, de félnek. Holnap ezt írom meg. Azt is megírhatom, hogy ön mit tesz ellene.' },
     ],
-    goals: g => [{ text: 'Építs tűzőrséget', now: has(g, 'tuzorseg') + has(g, 'tuzoltosag'), need: 1 }, { text: 'Építs orvosi rendelőt', now: has(g, 'rendelo') + has(g, 'korhaz'), need: 1 }, { text: 'Építs óvodát vagy iskolát', now: has(g, 'ovoda') + has(g, 'altalanos'), need: 1 }, { text: 'Érd el a 350 lakost', now: g.pop, need: 350 }],
+    goals: g => [{ text: 'Építs tűzőrséget', now: has(g, 'tuzorseg') + has(g, 'tuzoltosag'), need: 1, go: 'build:tuzorseg' }, { text: 'Építs orvosi rendelőt', now: has(g, 'rendelo') + has(g, 'korhaz'), need: 1, go: 'build:rendelo' }, { text: 'Építs óvodát vagy iskolát', now: has(g, 'ovoda') + has(g, 'altalanos'), need: 1, go: 'build:ovoda' }, { text: 'Érd el a 350 lakost', now: g.pop, need: 350, go: 'zone:R' }],
     done: [{ who: 'nora', text: 'A címlap: „Újréven éjjel is ég a lámpa a rendelőben.” Ritkán írok jó hírt. Furcsa érzés.' }, { who: 'ilona', text: 'Kivágtam. Kitűztem a konyhában.' }] },
   { title: 'A gyár', reward: 500,
     intro: [
@@ -57,15 +57,15 @@ export const CHAPTERS: Chapter[] = [
       { label: 'Jöjjön az acélmű', hint: 'Ingyen acélmű, sok munkahely, erős szennyezés', flag: 'acel', run: g => { g.gift.acelmu = (g.gift.acelmu ?? 0) + 1; }, reply: [{ who: 'viktor', text: 'Okos döntés. Egyszer majd én is kérek valamit. Apróság lesz.' }, { who: 'gergo', text: 'Akkor legalább messze építsük, és szűrővel. Az épület paneljén rá lehet szerelni.' }] },
       { label: 'Támogatjuk a szövetkezetet', hint: 'Ingyen élelmiszergyár és két szőlőbirtok, tisztább levegő', flag: 'szov', run: g => { g.gift.elelmiszer = (g.gift.elelmiszer ?? 0) + 1; g.gift.szoleszet = (g.gift.szoleszet ?? 0) + 2; }, reply: [{ who: 'feri', text: 'Na, akkor én hozom a tőkéket. Mármint a szőlőt.' }, { who: 'viktor', text: 'Sajnálom, hogy így döntött. Türelmes ember vagyok.' }] },
     ] },
-    goals: (g, s) => [s.flags.includes('acel') ? { text: 'Építsd fel az acélművet', now: has(g, 'acelmu'), need: 1 } : { text: 'Építsd fel az élelmiszergyárat', now: has(g, 'elelmiszer'), need: 1 }, { text: 'Teremts 450 munkahelyet', now: g.jobs, need: 450 }, { text: 'Érd el a 900 lakost', now: g.pop, need: 900 }],
+    goals: (g, s) => [s.flags.includes('acel') ? { text: 'Építsd fel az acélművet', now: has(g, 'acelmu'), need: 1, go: 'build:acelmu' } : { text: 'Építsd fel az élelmiszergyárat', now: has(g, 'elelmiszer'), need: 1, go: 'build:elelmiszer' }, { text: 'Teremts 450 munkahelyet', now: g.jobs, need: 450, go: 'zone:I' }, { text: 'Érd el a 900 lakost', now: g.pop, need: 900, go: 'zone:R' }],
     done: [{ who: 'ilona', text: 'Reggel hatkor csoportosan mentek dolgozni. Rég láttam itt embereket sietni.' }] },
   { title: 'Járatok', reward: 700,
     intro: [
       { who: 'gergo', text: 'Megmértem a főutcát. Reggel héttől lépésben megy. Két lehetőségünk van: szélesebb út vagy kevesebb autó.' },
       { who: 'nora', text: 'Az olvasóim szerint a harmadik lehetőség a tülkölés.' },
-      { who: 'gergo', text: 'Rajzoljon járatot a Közlekedés menüben: tegyen le megállókat, kösse össze őket, és adjon hozzá járműveket. A sűrű járat vonzza az utast.' },
+      { who: 'gergo', text: 'Rajzoljon járatot a Járatok menüben: tegyen le megállókat, kösse össze őket, és adjon hozzá járműveket. A sűrű járat vonzza az utast.' },
     ],
-    goals: g => [{ text: 'Indíts két járatot', now: [...g.tr.allLines()].filter(l => l.ok && l.on).length, need: 2 }, { text: 'Legyen napi 250 utas', now: g.riders, need: 250 }, { text: 'Érd el az 1500 lakost', now: g.pop, need: 1500 }],
+    goals: g => [{ text: 'Indíts két járatot', now: [...g.tr.allLines()].filter(l => l.ok && l.on).length, need: 2, go: 'line:busz' }, { text: 'Legyen napi 250 utas', now: g.riders, need: 250, go: 'panel:jaratok' }, { text: 'Érd el az 1500 lakost', now: g.pop, need: 1500, go: 'zone:R' }],
     done: [{ who: 'feri', text: 'Felültem a buszra. Nem mentem sehova, csak körbe. Az egész várost végignéztem az ablakból.' }] },
   { title: 'A híd', reward: 900,
     intro: [
@@ -73,7 +73,7 @@ export const CHAPTERS: Chapter[] = [
       { who: 'gergo', text: 'Az útépítő magától hidat tervez, ha a víz fölött viszi át az utat. Drága, de áll. Utak, közművek és házak kellenek a másik oldalra is.' },
       { who: 'feri', text: 'Az apám azt mondta, a híd attól híd, hogy valaki vár a túlsó végén.' },
     ],
-    goals: g => [{ text: 'Éljen 300 ember a túlparton', now: across(g), need: 300 }, { text: 'Érd el a 2500 lakost', now: g.pop, need: 2500 }],
+    goals: g => [{ text: 'Éljen 300 ember a túlparton', now: across(g), need: 300, go: 'road:gyujto' }, { text: 'Érd el a 2500 lakost', now: g.pop, need: 2500, go: 'zone:R' }],
     done: [{ who: 'ilona', text: 'Az avatáson Feri bácsi ment át elsőként. Gyalog, kalapban. A túloldalon megállt, visszanézett, és integetett.' }] },
   { title: 'Adósság', reward: 0,
     intro: [
@@ -85,7 +85,7 @@ export const CHAPTERS: Chapter[] = [
       { label: 'Elfogadjuk Bárdos ajánlatát', hint: 'A tartozás eltűnik, de lekötelezettje leszel', flag: 'adu', reply: [{ who: 'viktor', text: 'Örülök, hogy értjük egymást. A papírokat már elő is készítettem.' }, { who: 'nora', text: 'Kár. Ezt most kénytelen leszek megírni.' }] },
       { label: 'Kifizetjük a saját pénzünkből', hint: '-1800 M Ft, de senkinek nem tartozunk', flag: 'onallo', run: g => g.exp('hitel', 1800), reply: [{ who: 'ilona', text: 'Fájni fog. De legalább a mi fájdalmunk.' }, { who: 'gergo', text: 'A költségvetés paneljén átnézhetjük az adókat és a kiadásokat. Hitelt is ott lehet felvenni.' }] },
     ] },
-    goals: g => [{ text: 'Legyen havi 60 M Ft többlet', now: Math.max(0, g.balance()), need: 60, money: true }, { text: 'Legyen 1000 M Ft tartalék', now: Math.max(0, g.money), need: 1000, money: true }, { text: 'Érd el a 3500 lakost', now: g.pop, need: 3500 }],
+    goals: g => [{ text: 'Legyen havi 60 M Ft többlet', now: Math.max(0, g.balance()), need: 60, money: true, go: 'panel:penz/adok' }, { text: 'Legyen 1000 M Ft tartalék', now: Math.max(0, g.money), need: 1000, money: true, go: 'panel:penz/adok' }, { text: 'Érd el a 3500 lakost', now: g.pop, need: 3500, go: 'zone:R' }],
     done: [{ who: 'ilona', text: 'Zöld számok. Kétszer is átszámoltam, mert nem hittem el.' }] },
   { title: 'Választás', reward: 1500,
     intro: [
@@ -96,7 +96,7 @@ export const CHAPTERS: Chapter[] = [
       { label: 'Jelenjen meg a cikk', hint: 'Bárdos kivonul: -700 M Ft, de a lakosok bíznak benned', flag: 'igaz', run: g => { g.exp('egyeb', 700); g.mood = Math.min(1.25, g.mood + .12); }, reply: [{ who: 'nora', text: 'Köszönöm. A többi már a dolgom.' }, { who: 'viktor', text: 'Ezt meg fogja bánni. Nem fenyegetés. Tapasztalat.' }] },
       { label: 'Maradjon csendben', hint: '+1500 M Ft Bárdostól, de a hír egyszer kiderül', flag: 'csend', run: g => { g.inc('jutalom', 1500); g.mood = Math.max(.75, g.mood - .06); }, reply: [{ who: 'viktor', text: 'Kellemes önnel dolgozni.' }, { who: 'nora', text: 'Azt hittem, ön más.' }] },
     ] },
-    goals: g => [{ text: 'Legyen legalább 60% az elégedettség', now: g.hap / 100, need: .6, pct: true }, { text: 'A munkanélküliség legyen 12% alatt', now: g.unemp <= .12 ? 1 : 0, need: 1 }, { text: 'Érd el az 5000 lakost', now: g.pop, need: 5000 }],
+    goals: g => [{ text: 'Legyen legalább 60% az elégedettség', now: g.hap / 100, need: .6, pct: true }, { text: 'A munkanélküliség legyen 12% alatt', now: g.unemp <= .12 ? 1 : 0, need: 1, go: 'zone:I' }, { text: 'Érd el az 5000 lakost', now: g.pop, need: 5000, go: 'zone:R' }],
     done: [{ who: 'ilona', text: 'Megszámoltuk. Kétszer. Maradunk, polgármester.' }] },
   { title: 'Az új árvíz', reward: 2500,
     intro: [
@@ -108,7 +108,7 @@ export const CHAPTERS: Chapter[] = [
       { label: 'Megépítjük a gátat', hint: '-2500 M Ft, a legtöbb parti ház megmenekül', flag: 'gat', run: g => g.exp('epitkezes', 2500), reply: [{ who: 'gergo', text: 'Holnap reggel indulnak a gépek.' }] },
       { label: 'A mentésre készülünk', hint: 'A pénz marad, de a parti sáv elveszhet', flag: 'mentes', reply: [{ who: 'ilona', text: 'Akkor kopogtatok minden ajtón a parton. Egyenként.' }] },
     ] },
-    goals: (g, s) => [{ text: 'Építs kórházat', now: has(g, 'korhaz') + has(g, 'klinika'), need: 1 }, { text: 'Érje el a tűzvédelem a lakosok 55%-át', now: cov(g, 0), need: .55, pct: true }, { text: 'Legyen 800 M Ft tartalék', now: Math.max(0, g.money), need: 800, money: true }, { text: 'Készülj, amíg meg nem jön a víz (nap)', now: Math.min(100, g.day - s.since), need: 100 }],
+    goals: (g, s) => [{ text: 'Építs kórházat', now: has(g, 'korhaz') + has(g, 'klinika'), need: 1, go: 'build:korhaz' }, { text: 'Érje el a tűzvédelem a lakosok 55%-át', now: cov(g, 0), need: .55, pct: true, go: 'build:tuzoltosag' }, { text: 'Legyen 800 M Ft tartalék', now: Math.max(0, g.money), need: 800, money: true, go: 'panel:penz/adok' }, { text: 'Készülj, amíg meg nem jön a víz (nap)', now: Math.min(100, g.day - s.since), need: 100 }],
     done: [] },
 ];
 
