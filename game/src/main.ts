@@ -15,7 +15,7 @@ interface Hot { ready?: (fn: (d: { save?: string }) => void) => void; snapshot?:
 async function boot() {
   let world: World;
   try { world = new World(canvas); } catch (e) { console.error(e); $('boot-bar').remove(); $('boot-text').textContent = 'A játékhoz WebGL 2 kell. Kapcsold be a hardveres gyorsítást a böngésző beállításaiban, vagy próbáld másik böngészővel.'; return; }
-  const phone = matchMedia('(pointer: coarse)').matches; world.quality = phone ? 'alacsony' : 'magas';
+  const phone = matchMedia('(pointer: coarse)').matches; world.quality = phone ? 'kozepes' : 'magas';
   await step('Anyagok és textúrák', 20); await world.init(); (world.city.icons.material as import('three').ShaderMaterial).uniforms.tI.value = await problemAtlas();
   await step('Mintaváros építése', 45); const sample = new Game('folyo', SAMPLE.seed); sample.city = 'Mintaváros'; town(sample, SAMPLE.months); sample.msgs.length = 0; const json = sample.save();
   await step('Házak felállítása', 75); const ui = new UI(world, $('ui'), canvas); ui.demo = () => Game.load(json);
