@@ -276,15 +276,38 @@ export function parking(g: Geo, x0: number, y0: number, x1: number, y1: number, 
     if (g.r() < fill) carBox(g, x, y, cols[g.r() * 6 | 0]);
   }
 }
-export function carBox(g: Geo, x: number, y: number, c: string) {
+/** A parked car: shaped body, glass cabin with pillars, lamps and wheels; about ninety triangles. */
+export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.round(x * 7.3 + y * 3.1)) % 3) {
+  const L = k === 1 ? 2 : 2.25, w = .89, tall = k === 2, wz = tall ? 1.02 : .9, h = tall ? 1.68 : 1.43, bk = k === 0 ? L - .8 : L - .12;
+  type P = [number, number, number];
   g.at(x, y, .06, 0, () => {
-    g.box(-.88, -2.1, .28, .88, 2.1, .86, c, 'b');
-    const f = (p: [number, number, number][], m: string) => g.face(p, m), b = [-.8, -1.0, .8, 1.6], t = [-.66, -.35, .66, 1.05], h = 1.42;
-    f([[b[0], b[1], .86], [b[2], b[1], .86], [t[2], t[1], h], [t[0], t[1], h]], 'black'); f([[b[2], b[3], .86], [b[0], b[3], .86], [t[0], t[3], h], [t[2], t[3], h]], 'black');
-    f([[b[2], b[1], .86], [b[2], b[3], .86], [t[2], t[3], h], [t[2], t[1], h]], 'black'); f([[b[0], b[3], .86], [b[0], b[1], .86], [t[0], t[1], h], [t[0], t[3], h]], 'black');
-    g.flat(t[0], t[1], t[2], t[3], h, c);
-    if (!g.lod) for (const sx of [-.9, .72]) for (const sy of [-1.35, 1.3]) g.box(sx, sy - .32, 0, sx + .18, sy + .32, .62, 'rubber', '');
+    const pr: [number, number][] = [[-L, .42], [-L + .1, .28], [L - .1, .28], [L, .45], [L - .02, wz - .08], [L - .14, wz], [-L + 1, wz], [-L + .18, wz - .17], [-L, wz - .32]], n = pr.length;
+    for (let i = 0; i < n; i++) { if (i === 1) continue; const [a0, a1] = pr[(i + 1) % n], [b0, b1] = pr[i]; g.face([[-w, a0, a1], [w, a0, a1], [w, b0, b1], [-w, b0, b1]], c); }
+    g.face(pr.map(([a, z]) => [w, a, z] as P), c); g.face(pr.map(([a, z]) => [-w, a, z] as P).reverse(), c);
+    const f0 = -L + .95, f1 = -L + 1.65, r1 = bk - (k === 0 ? .55 : .34), X = w * .94, T = w * .78, A: P = [-X, f0, wz], B: P = [X, f0, wz], C: P = [X, bk, wz], D: P = [-X, bk, wz], a: P = [-T, f1, h], b: P = [T, f1, h], q: P = [T, r1, h], d: P = [-T, r1, h];
+    g.face([A, B, b, a], 'black'); g.face([B, C, q, b], 'black'); g.face([C, D, d, q], 'black'); g.face([D, A, a, d], 'black'); g.face([a, b, q, d], c);
+    if (g.lod) return;
+    const m = (f0 + bk) / 2 + .12, M = f1 + (r1 - f1) * (m - f0) / (bk - f0); for (const s of [-1, 1]) { const e = .012 * s, p: P[] = [[s * X + e, m - .06, wz], [s * X + e, m + .06, wz], [s * T + e, M + .05, h], [s * T + e, M - .05, h]]; g.face(s > 0 ? p : p.reverse(), c); }
+    for (const s of [-1, 1]) { g.quad(s * w * .7 - .2, s * w * .7 + .2, wz - .36, wz - .22, -L - .012, 'offwhite'); g.box(s * w * .72 - .17, L - .02, wz - .3, s * w * .72 + .17, L + .02, wz - .14, 'red', 'bf'); }
+    for (const s of [-1, 1]) for (const v of [-L + .82, L - .78]) { const R = .32, o = Array.from({ length: 8 }, (_, i): P => [s * (w + .02), v + Math.cos(i * .785 + .39) * R, R + Math.sin(i * .785 + .39) * R]), u = o.map((_, i): P => [s * (w + .032), v + Math.cos(i * .785 + .39) * R * .5, R + Math.sin(i * .785 + .39) * R * .5]); g.face(s > 0 ? o : o.reverse(), 'rubber'); g.face(s > 0 ? u : u.reverse(), 'steel'); }
   });
+}
+const CARS = ['#c9ccd0', '#23272c', '#8f1d1a', '#2b4f7d', '#ecece8', '#565b61', '#3c5a48', '#b88a3a', '#6b2f3a', '#7fa3bd'];
+/** Paved strip from the street with, more often than not, a car on it. `y1` is where it ends. */
+export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length]); }
+/** What people keep behind the house: terrace, vegetables, shed, swing, trampoline, washing line, sandpit. */
+export function garden(g: Geo, x0: number, y0: number, x1: number, y1: number) {
+  const w = x1 - x0, d = y1 - y0, n = Math.min(4, Math.floor(w / 4.2)), R = Array.from({ length: 9 }, () => g.r()); if (n < 1 || d < 2.6) return; const all = ['terasz', 'agyas', 'kamra', 'hinta', 'trambulin', 'kotel', 'homok', 'agyas'], s = w / n, k0 = Math.floor(R[0] * 8);
+  for (let i = 0; i < n; i++) {
+    const t = i ? all[(k0 + i * 3) % 8] : 'terasz', x = x0 + (i + .5) * s, y = y0 + 1.7 + R[i + 1] * Math.max(0, d - 3.4), e = Math.min(1.5, d / 2 - .1);
+    if (t === 'terasz') { g.box(x - 1.9, y0 - .2, 0, x + 1.9, y0 + 2.6, .1, 'wood_grey'); if (!g.lod) { g.cbox(x, y0 + 1.2, .1, 1.3, .8, .72, 'wood_warm'); for (const [a, b] of [[-1, .9], [1, .9], [0, 2], [0, .3]]) g.cbox(x + a, y0 + b, .1, .42, .42, .46, 'white'); umbrella(g, x + 1.3, y0 + 2, ['canvas_red', 'canvas_cream'][Math.floor(R[5] * 2)]); } }
+    else if (t === 'agyas') { const L = Math.min(4.6, d - .6); for (let r = 0; r < 3; r++) { const X = x - 1.5 + r * 1.15; g.box(X, y0 + .4, 0, X + .8, y0 + .4 + L, .22, 'wood_grey', 'b', 'soil'); if (!g.lod) for (let q = 0; q < L / .52 - 1; q++) g.cbox(X + .4, y0 + .8 + q * .52, .2, .34, .34, .2 + (q * 7 + r) % 3 * .1, r === 1 && q % 3 === 0 ? '#c8402f' : 'leaf', 'b'); } }
+    else if (t === 'kamra') { g.cbox(x, y1 - 1.5, 0, 2.6, 2.1, 2, R[6] < .5 ? 'wood_warm' : 'wood_grey'); g.face([[x - 1.5, y1 - 2.8, 1.95], [x + 1.5, y1 - 2.8, 1.95], [x + 1.5, y1 - 1.5, 2.75], [x - 1.5, y1 - 1.5, 2.75]], 'slate'); g.face([[x + 1.5, y1 - .2, 1.95], [x - 1.5, y1 - .2, 1.95], [x - 1.5, y1 - 1.5, 2.75], [x + 1.5, y1 - 1.5, 2.75]], 'slate'); g.quad(x - .45, x + .45, .05, 1.8, y1 - 2.57, 'frame_dark'); }
+    else if (t === 'hinta') { if (g.lod) continue; for (const a of [-1.4, 1.4]) { g.tube([x + a, y - 1, 0], [x + a, y, 2.2], .05, 'red', 4); g.tube([x + a, y + 1, 0], [x + a, y, 2.2], .05, 'red', 4); } g.tube([x - 1.4, y, 2.2], [x + 1.4, y, 2.2], .05, 'red', 4); for (const a of [-.6, .6]) { for (const b of [-.2, .2]) g.tube([x + a + b, y, 2.2], [x + a + b, y, .5], .015, 'steel', 3); g.cbox(x + a, y, .45, .5, .2, .05, 'wood_warm', ''); } }
+    else if (t === 'trambulin') { g.cyl(x, y, .62, .72, e, 'blue', e, 16, null); g.cyl(x, y, .7, .72, e - .22, 'black', e - .22, 16); if (!g.lod) for (let q = 0; q < 6; q++) { const a = q * 1.047; g.cyl(x + Math.cos(a) * e, y + Math.sin(a) * e, 0, 2.1, .03, 'steel', .03, 4, null); } }
+    else if (t === 'kotel') { if (g.lod) continue; for (const a of [-1.7, 1.7]) g.cyl(x + a, y, 0, 1.9, .05, 'steel', .05, 5); g.tube([x - 1.7, y, 1.8], [x + 1.7, y, 1.8], .012, 'white', 3); ['#e8e4da', '#5b86b0', '#c9574a', '#e6d9a8'].forEach((c, q) => { const a = x - 1.4 + q * .75; g.box(a, y - .015, 1, a + .6, y + .015, 1.78, c, ''); }); }
+    else { g.box(x - 1.2, y - 1.1, 0, x + 1.2, y + 1.1, .22, 'wood_warm', 'b', 'sand'); if (!g.lod) { g.cbox(x + .4, y, .2, .3, .3, .22, 'red'); g.cbox(x - .5, y + .4, .2, .22, .22, .18, 'paint_yellow'); } }
+  }
 }
 export function silo(g: Geo, x: number, y: number, r: number, h: number, key = 'corrugated') { g.cyl(x, y, 0, h, r, key, r, 20, null); g.cyl(x, y, h, h + r * .55, r * 1.03, 'steel', .2, 20); }
 export function tank(g: Geo, x: number, y: number, r: number, h: number, key = 'white') { g.cyl(x, y, 0, h, r, key, r, 24); g.cyl(x, y, h * .8, h * .84, r + .06, 'steel_dark', r + .06, 24, null); if (!g.lod) railing(g, Array.from({ length: 13 }, (_, i) => [x + r * .97 * Math.cos(i * Math.PI / 6), y + r * .97 * Math.sin(i * Math.PI / 6)] as [number, number]), h, .9, 'paint_yellow'); }

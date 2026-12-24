@@ -4,7 +4,7 @@ import { addCustomRoad, makeRoad, ROAD, ROAD_CATS, ROADS, STRIPS, type RoadCat, 
 import { MILESTONES, MODES, SVCS, SVC_IDS, ZONES, ZONE_IDS, type Style } from '../data/rules';
 import { fmt, Game, type Bld, type BudKey, type Event, type TaxKey } from '../sim/game';
 import { MAPS, type MapId } from '../sim/map';
-import { advise, bestHome, needs, suggest, type Step } from '../sim/advisor';
+import { advise, bestHome, lookup, needs, suggest, type Step } from '../sim/advisor';
 import { goalText, PEOPLE, type Option, type Scene, Story } from '../sim/story';
 import { pack, saves, unpack } from '../save';
 import type { Quality, World } from '../render/world';
@@ -31,7 +31,6 @@ const GROUPS: { id: string; name: string; icon: string; views: string[] }[] = [{
 const BASIC = ['lakoutca', 'gyujto', 'negy', 'setany', 'ap2'];
 /** Fewer, broader building groups for the simple interface. Homes, shops, offices and industry grow in zones. */
 const SIMPLE: Record<string, [string, Cat[]]> = { kozmu: ['Közművek', ['kozmu']], szolg: ['Szolgáltatások', ['oktatas', 'egeszseg', 'biztonsag']], kozlek: ['Közlekedés', ['kozlek']], park: ['Parkok', ['park']], igazgatas: ['Nevezetességek', ['igazgatas']] };
-const plain = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 const HEADER = { tanacs: 'Mi a következő lépés?', utak: 'Utak', ovezet: 'Övezetek', epulet: 'Épületek', nezet: 'Nézetek' };
 
@@ -95,13 +94,13 @@ export class UI {
   private advice() { return advise(this.g, this.story?.s.phase === 'play' ? this.story.goals().filter(q => q.now < q.need) : []); }
   /** Buildings of the open tab: search results, recommendations or a category. */
   private listed(): { d: Def; why?: string }[] {
-    const g = this.g, near = (d: Def) => this.full || (g.gift[d.id] ?? 0) > 0 || g.open(d.unlock), q = plain(this.find.trim()); if (q) return DEFS.filter(d => plain(`${d.name} ${d.desc} ${CATS[d.cat]}`).includes(q)).sort((a, b) => +plain(b.name).includes(q) - +plain(a.name).includes(q)).slice(0, 24).map(d => ({ d }));
+    const g = this.g, near = (d: Def) => this.full || (g.gift[d.id] ?? 0) > 0 || g.open(d.unlock), q = this.find.trim(); if (q) return lookup(q, CATS).slice(0, 24).map(i => ({ d: DEF[i] }));
     if (this.cat === 'ajanlott') return suggest(g).map(o => ({ d: DEF[o.id], why: o.why })); const C = this.cats(); return DEFS.filter(d => C.includes(d.cat) && near(d)).map(d => ({ d }));
   }
   private cats(): Cat[] { return SIMPLE[this.cat]?.[1] ?? [this.cat as Cat]; }
   private renderDock() {
     const f = document.activeElement as HTMLInputElement | null, caret = f?.id === 'i-find' ? f.selectionStart ?? 99 : -1, y = this.dock.querySelector('.cards')?.scrollLeft ?? 0, key = this.dock.dataset.k, now = `${this.tray}${this.tray === 'utak' ? this.roadCat : `${this.cat}${this.find}`}${this.full}`, B: [Exclude<Tray, null> | 'undo', string, string][] = [['tanacs', 'lightbulb', 'Következő lépés'], ['utak', 'route', 'Utak'], ['ovezet', 'grid-3x3', 'Övezetek'], ['epulet', 'building-2', 'Épületek'], ['nezet', 'layers', 'Nézetek'], ['bontas', 'trash-2', 'Bontás']], n = this.worry.length;
-    this.dock.innerHTML = `${this.trayHtml()}<div class="bar plate">${B.map(([k, i, t]) => button('tray', k, `${icon(i)}<span>${t}</span>${k === 'tanacs' && n ? `<i class="badge" aria-label="${n} sürgős teendő">${n}</i>` : ''}`, k === 'tanacs' ? 'next' : '', `aria-pressed="${this.tray === k}"`)).join('')}${button('undo', '', `${icon('undo-2')}<span>Vissza</span>`, '', this.undo.length ? `title="Visszavonás: ${esc(this.undo[this.undo.length - 1].name)}"` : 'disabled')}</div>`;
+    this.dock.innerHTML = `${this.trayHtml()}<div class="bar plate">${B.map(([k, i, t]) => button('tray', k, `${icon(i)}${k === 'tanacs' ? `<span class="lg">${t}</span><span class="sm" aria-hidden="true">Tanács</span>` : `<span>${t}</span>`}${k === 'tanacs' && n ? `<i class="badge" aria-label="${n} sürgős teendő">${n}</i>` : ''}`, k === 'tanacs' ? 'next' : '', `aria-pressed="${this.tray === k}"`)).join('')}${button('undo', '', `${icon('undo-2')}<span>Vissza</span>`, '', this.undo.length ? `title="Visszavonás: ${esc(this.undo[this.undo.length - 1].name)}"` : 'disabled')}</div>`;
     this.dock.dataset.k = now; const c = this.dock.querySelector('.cards'); if (c && key === now) c.scrollLeft = y; if (caret >= 0) { const q = this.dock.querySelector<HTMLInputElement>('#i-find'); q?.focus({ preventScroll: true }); q?.setSelectionRange(caret, caret); }
     if (this.tray === 'epulet') this.queue = this.listed().filter(o => !this.thumbs[o.d.id]).map(o => o.d.id); else this.queue = [];
   }

@@ -81,7 +81,7 @@ export function construct(def: Def, custom: Partial<Params>, seed: number, lod: 
     if (m === 'fenyek') for (const [x, y] of [[-W / 2 + 1, -D / 2 + 1], [W / 2 - 1, -D / 2 + 1], [0, -D / 2 + .8]]) { g.cbox(x, y, 0, .3, .3, .35, 'steel_dark'); g.cbox(x, y, .35, .24, .24, .05, 'lamp'); g.light(x, y, 1.5, 11); }
     if (m === 'raktar') ['#b4532a', '#2b5c8a', '#3f7a4d'].forEach((c, i) => P.container(g, W / 2 - 4, D / 2 - 2 - (i % 2) * 2.7, (i >> 1) * 2.65, c));
   }
-  if (p.level >= 3 && def.zone) { P.bed(g, -W / 2 + .5, -D / 2 + .3, -W / 2 + 2.6, -D / 2 + .9); g.tree(W / 2 - 1.2, -D / 2 + 1.2, 1, .55); }
+  if (p.level >= 3 && def.zone) { P.bed(g, -W / 2 + .5, -D / 2 + .3, -W / 2 + 2.6, -D / 2 + .9); g.tree(-W / 2 + 1.5, -D / 2 + 1.5, 1, .5); }
   if (p.level >= 5) for (const s of [-1, 1]) P.lamp(g, s * (W / 2 - .7), -D / 2 + .7, 3.4);
   return g;
 }
@@ -100,10 +100,11 @@ const house = (o: { w: number; d: number; pitch: number; hip?: boolean; turn?: b
   if (!o.hip && !o.turn) for (let i = 0; i < (o.dorm ?? 0); i++) P.dormer(g, x + (i - ((o.dorm ?? 0) - 1) / 2) * w * .46, y - o.d / 2 + .9, t + .9 * Math.tan(o.pitch * Math.PI / 180) + .1, 1.6, 1.45, Math.tan(o.pitch * Math.PI / 180), p.wall, p.roof);
   P.chimney(g, x - w * .24, y + o.d * .14, t + .8, Math.max(1.4, r - t - .1));
   if (o.porch) { g.box(x - 1.4, y - o.d / 2 - 1.5, 0, x + 1.4, y - o.d / 2, .36, 'stone'); for (const s of [-1.2, 1.2]) g.cbox(x + s, y - o.d / 2 - 1.35, .36, .14, .14, 2.5, 'white'); P.pitched(g, x, y - o.d / 2 - .75, 2.9, 1.7, 2.9, 28, p.roof, { turn: true, over: .12, gable: 'white' }); }
-  if (o.garage) { const gx = x + w / 2 + 1.75; P.vol(g, gx, y + .8, 3.4, 5.8, 0, 1, 2.7, st(p, { ground: 'garage', groundH: 2.7, accent: 'white', trim: p.trim })); P.flatRoof(g, gx, y + .8, 3.6, 6, 2.7, { parapet: .2, wall: 'white' }); P.path(g, gx - 1.5, -D / 2, gx + 1.5, y - 2.1); }
+  if (o.garage) { const gx = x + w / 2 + 1.75; P.vol(g, gx, y + .8, 3.4, 5.8, 0, 1, 2.7, st(p, { ground: 'garage', groundH: 2.7, accent: 'white', trim: p.trim })); P.flatRoof(g, gx, y + .8, 3.6, 6, 2.7, { parapet: .2, wall: 'white' }); P.drive(g, gx - 1.5, -D / 2 + .1, gx + 1.5, y - 2.1); }
+  else if (W / 2 - x - w / 2 > 3) P.drive(g, W / 2 - 2.95, -D / 2 + .1, W / 2 - .65, y + 1);
   const X = W / 2 - .3, Y = D / 2 - .3;
-  P.fence(g, [[-X, -Y], [x - .8, -Y]], 1, 'white'); P.hedge(g, -X, Y - .6, X, Y); P.hedge(g, -X - .1, -Y + 1, -X + .4, Y); P.hedge(g, X - .4, -Y + 1, X + .1, Y);
-  g.tree(-X + 2.2, Y - 2.4, 0, .62); g.tree(X - 2, Y - 2, g.r() < .3 ? 2 : 1, .6);
+  P.fence(g, [[-X, -Y], [x - .8, -Y]], 1, 'white'); P.hedge(g, -X, Y - .6, X, Y); P.hedge(g, -X - .1, -Y + 1, -X + .4, Y); P.hedge(g, X - .4, -Y + 1, X + .1, Y); P.garden(g, -X + .8, y + o.d / 2 + .3, X - .8, Y - 1);
+  P.bed(g, x - w / 2 + .3, y - o.d / 2 - 1, x - 1.7, y - o.d / 2 - .1, ['#c8506a', '#e3b23c', '#8d5bb0'][Math.floor(g.r() * 3)]); g.tree(-X + 2.2, Y - 2.4, 0, .62); g.tree(X - 2, Y - 2, g.r() < .3 ? 2 : 1, .6);
 };
 add('csaladi_haz', 'Családi ház', 'lako', [3, 4], 45, 0, 0, [1, 1, 3], { wall: 'plaster#ecdfc2', roof: 'tile_red', accent: 'frame_green' }, { homes: 4 }, HOME, house({ w: 11, d: 8.5, pitch: 42, garage: true, dorm: 2, porch: true, shut: true }), 'Kertes ház garázzsal, tetőtérrel.', { zone: 'RL' });
 add('kockahaz', 'Kockaház', 'lako', [2, 3], 30, 0, 0, [1, 1, 2], { wall: 'plaster#d9c58c', roof: 'tile_brown', accent: 'frame_brown' }, { homes: 3 }, HOME, house({ w: 9.5, d: 9, pitch: 30, hip: true }), 'A klasszikus sátortetős magyar kockaház.', { zone: 'RL' });
@@ -112,16 +113,16 @@ add('parasztház'.replace('á', 'a'), 'Tornácos parasztház', 'lako', [2, 4], 3
   const t = P.vol(g, x, 1, w, d, .4, 1, 2.8, st(p, { win: [.34, .46, .3], rows: 2, shutters: p.accent })); g.cbox(x, 1, 0, w + .1, d + .1, .4, 'stone');
   P.pitched(g, x + 1, 1, w + 2, d, t, 38, p.roof, { turn: true, gable: p.wall, over: .3 }); g.box(x + w / 2, -7.4, 0, x + w / 2 + 2, 9.4, .35, 'pavers');
   for (let i = 0; i < 7; i++) g.cyl(x + w / 2 + 1.8, -7.2 + i * 2.75, .35, 3.1, .17, 'white', .15, 8); P.chimney(g, x, 3, t + 1.6, 2.6, 'plaster');
-  P.fence(g, [[-W / 2 + .4, -D / 2 + .4], [W / 2 - .4, -D / 2 + .4]], 1.1); P.bed(g, W / 2 - 3, -D / 2 + 2, W / 2 - 1, -D / 2 + 7, '#d9486b'); g.tree(W / 2 - 2, D / 2 - 3, 0, .7);
+  P.fence(g, [[-W / 2 + .4, -D / 2 + .4], [W / 2 - .4, -D / 2 + .4]], 1.1); P.bed(g, W / 2 - 3, -D / 2 + 2, W / 2 - 1, -D / 2 + 7, '#d9486b'); P.garden(g, -W / 2 + .8, 10.1, W / 2 - 4, D / 2 - .7); g.tree(W / 2 - 2, D / 2 - 3, 0, .7);
 }, 'Hosszú, oszlopos tornácú falusi ház.', { zone: 'RL' });
 add('minihaz', 'Mini ház', 'lako', [2, 2], 16, 0, 0, [1, 1, 2], { wall: 'wood_warm', roof: 'seam#4a5157', accent: 'frame_dark', frame: 'frame_dark' }, { homes: 1 }, HOME, (g, p, W, D) => {
   yard(g, W, D); const t = P.vol(g, 0, 1, 7 * p.sx, 4.4, .5, p.floors, 2.9, st(p, { bay: 2.4, win: [.6, .6, .2], cols: 1 })); P.pitched(g, 0, 1, 7 * p.sx, 4.4, t, 40, p.roof, { gable: p.wall, over: .2, fascia: 'frame_dark' });
-  g.box(-3.4, -3.4, 0, 1, -1.2, .4, 'wood_warm'); P.umbrella(g, -2.2, -2.4); g.tree(5.6, 5, 1, .6); P.path(g, 1.6, -8, 2.8, -1.2);
+  g.box(-3.4, -3.4, 0, 1, -1.2, .4, 'wood_warm'); P.umbrella(g, -2.2, -2.4); g.tree(5.6, 5, 1, .6); P.path(g, 1.6, -8, 2.8, -1.2); P.drive(g, 4.4, -7.8, 6.9, -1.6, .55); P.garden(g, -7, 3.6, 3.6, 7.5);
 }, 'Apró, fa burkolatú otthon kis telken.', { zone: 'RL' });
 add('bungalo', 'Bungaló', 'lako', [3, 3], 38, 0, 0, [1, 1, 2], { wall: 'brick_yellow', roof: 'slate', accent: 'white' }, { homes: 3 }, HOME, house({ w: 13, d: 8, pitch: 22, garage: true, hip: true, porch: false }), 'Alacsony tetős, egyszintes téglaház.', { zone: 'RL' });
 add('ikerhaz', 'Ikerház', 'lako', [3, 4], 70, 0, 80, [2, 1, 3], { wall: 'plaster#c9d4cc', roof: 'tile_red', accent: 'frame_brown' }, { homes: 8 }, HOME, (g, p, W, D) => {
   yard(g, W, D); const w = 8.6 * p.sx; for (const s of [-1, 1]) { const q = s > 0 ? { ...p, wall: p.accent.startsWith('frame') ? 'plaster#e6d3a8' : p.accent } : p; const t = P.vol(g, s * w / 2, 0, w, 9.5, .4, p.floors, 3, st(q, { win: [.4, .5, .27], rows: 2, surround: true, accent: undefined })); P.pitched(g, s * w / 2, 0, w, 9.5, t, 38, p.roof, { over: s > 0 ? .3 : .32, gable: q.wall }); P.dormer(g, s * w / 2, -3.7, t + .9, 1.7, 1.5, .78, 'white', p.roof); P.path(g, s * w / 2 - .7, -D / 2, s * w / 2 + .7, -4.7); P.chimney(g, s * w * .9 / 2 + s * 1.6, 2, t + 1, 3.4); }
-  g.cbox(0, 0, 0, 2 * w + .1, 9.6, .4, 'stone'); P.fence(g, [[0, 4.8], [0, D / 2 - .4]], 1.6, 'wood_grey'); P.hedge(g, -W / 2 + .3, D / 2 - .9, W / 2 - .3, D / 2 - .3); g.tree(-8, 11, 0, .7); g.tree(8, 11, 1, .7);
+  g.cbox(0, 0, 0, 2 * w + .1, 9.6, .4, 'stone'); P.fence(g, [[0, 4.8], [0, D / 2 - .4]], 1.6, 'wood_grey'); P.hedge(g, -W / 2 + .3, D / 2 - .9, W / 2 - .3, D / 2 - .3); for (const s of [-1, 1]) { P.drive(g, s > 0 ? W / 2 - 2.9 : -W / 2 + .5, -D / 2 + .1, s > 0 ? W / 2 - .5 : -W / 2 + 2.9, -5); P.garden(g, s > 0 ? .8 : -W / 2 + .8, 5.2, s > 0 ? W / 2 - .8 : -.8, D / 2 - 1.2); } g.tree(-8, 11, 0, .7); g.tree(8, 11, 1, .7);
 }, 'Két lakás egy tető alatt, külön kerttel.', { zone: 'RL' });
 add('villa', 'Modern villa', 'lako', [4, 4], 140, 0, 250, [2, 1, 3], { wall: 'plaster#f3f0ea', accent: 'wood_warm', frame: 'frame_dark', roof: 'gravel', trim: 'plaster#f3f0ea' }, { homes: 5 }, ['napelem', 'zoldteto', ...HOME], (g, p, W, D) => {
   yard(g, W, D); g.cbox(0, 3, 0, 20, 14, .25, 'pavers'); const s = st(p, { win: [.86, .8, .06], cols: 2, bay: 3.8, door: false, depth: .3 });
@@ -134,7 +135,7 @@ add('okohaz', 'Ökoház', 'lako', [3, 4], 90, 0, 400, [2, 1, 3], { wall: 'wood_w
   yard(g, W, D); const w = 12 * p.sx, t = P.vol(g, 0, 1, w, 8.4, .3, p.floors, 3, st(p, { win: [.62, .62, .18], cols: 2, bay: 3 })), k = .5;
   g.face([[-w / 2 - .5, -4, t - .2], [w / 2 + .5, -4, t - .2], [w / 2 + .5, 5.8, t + 4.7 * k + 2], [-w / 2 - .5, 5.8, t + 4.7 * k + 2]], p.roof); g.face([[w / 2 + .5, 5.8, t], [-w / 2 - .5, 5.8, t], [-w / 2 - .5, 5.8, t + 4.35], [w / 2 + .5, 5.8, t + 4.35]], p.wall);
   for (const s of [-1, 1]) { const q: [number, number, number][] = [[s * w / 2, -3.2, t], [s * w / 2, 5.2, t], [s * w / 2, 5.2, t + 4], [s * w / 2, -3.2, t + .1]]; g.face(s > 0 ? q : q.reverse(), p.wall); }
-  for (let i = 0; i < 4; i++) { g.box(-9.6 + i * 2.5, 9, 0, -7.6 + i * 2.5, 13.5, .5, 'wood_grey', 'b', 'soil'); P.bed(g, -9.4 + i * 2.5, 9.2, -7.8 + i * 2.5, 13.3); } g.cyl(8.4, 6, 0, 2.4, .9, 'wood_grey', .9, 14); g.tree(8.5, 12, 0, .75); P.path(g, -.7, -D / 2, .7, -3.2, 'gravel');
+  for (let i = 0; i < 4; i++) { g.box(-9.6 + i * 2.5, 9, 0, -7.6 + i * 2.5, 13.5, .5, 'wood_grey', 'b', 'soil'); P.bed(g, -9.4 + i * 2.5, 9.2, -7.8 + i * 2.5, 13.3); } g.cyl(8.4, 6, 0, 2.4, .9, 'wood_grey', .9, 14); g.tree(8.5, 12, 0, .75); P.path(g, -.7, -D / 2, .7, -3.2, 'gravel'); P.drive(g, W / 2 - 3.6, -D / 2 + .1, W / 2 - 1.1, -4.4);
 }, 'Napelemes tető, veteményes, esővízgyűjtő.', { zone: 'RL' });
 
 const ROWS = ['brick_red', 'plaster#e9d9b0', 'brick_yellow', 'plaster#a9bfc4', 'plaster#d99a7c', 'brick_dark'];

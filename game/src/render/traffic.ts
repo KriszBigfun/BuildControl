@@ -67,6 +67,27 @@ export class Traffic {
     const v = this.make(t.mode, m, col, t.path, t.s0, t.s1); if (!v) return; if (v.key >= 0) { const L = this.lanes.get(v.key); if (L?.some(o => Math.abs(o.u - v.u) < 7)) return; } this.put(v); this.veh.push(v);
   }
 
+  /** People out for a walk near the camera, besides those with an errand. */
+  private near: Edge[] = []; private strollT = 0;
+  private stroll(cam: THREE.Vector3, focus: THREE.Vector3, night: number) {
+    if (cam.y > 260) return; const N = this.g.net; if (this.t > this.strollT) { this.strollT = this.t + 2; this.near = [...N.all()].filter(e => { const T = N.type(e); return T.walk && T.speed <= 60 && !T.rail && Math.hypot(e.cx - focus.x, e.cz - focus.z) < 190; }); }
+    if (!this.near.length) return; const len = this.near.reduce((s, e) => s + e.len, 0), want = Math.min(this.maxPed * .75, len / 15 * Math.min(1, this.g.pop / 500) * (1 - .8 * night)); let n = 0; for (const v of this.veh) if (v.kind === 'gyalog') n++; if (n >= want) return;
+    for (let q = 0; q < 3; q++) { const e = this.near[Math.floor(Math.random() * this.near.length)]; if (!N.edges[e.id]) continue; const path: [number, boolean][] = [[e.id, Math.random() < .5]]; for (let k = 0; k < 3; k++) { const [id, f] = path[path.length - 1], c = N.edges[id]!, node = N.nodes[f ? c.b : c.a], next = node?.e.filter(i => i !== id && N.edges[i] && N.type(N.edges[i]!).walk) ?? []; if (!next.length) break; const i = next[Math.floor(Math.random() * next.length)]; path.push([i, N.edges[i]!.a === node!.id]); }
+      const l = N.edges[path[path.length - 1][0]]!, v = this.make('gyalog', MODELS.person, CLOTH[Math.random() * CLOTH.length | 0], path, e.len * (.1 + Math.random() * .8), l.len * (path[path.length - 1][1] ? .8 : .2)); if (v) this.veh.push(v); }
+  }
+
+  /** Cars passing through the part of town in view, so that streets are not empty right after loading. */
+  private round: Edge[] = []; private cruiseT = 0;
+  private cruise(cam: THREE.Vector3, focus: THREE.Vector3, night: number) {
+    if (cam.y > 900) return; const N = this.g.net; if (this.t > this.cruiseT) { this.cruiseT = this.t + 2.5; this.round = [...N.all()].filter(e => !N.type(e).rail && e.len > 30 && Math.hypot(e.cx - focus.x, e.cz - focus.z) < 420 && (this.strips(e, true, 'd').length || this.strips(e, false, 'd').length)); }
+    if (!this.round.length) return; const len = this.round.reduce((s, e) => s + e.len, 0), want = Math.min(this.max * .4, len / 70 * Math.min(1, this.g.pop / 1500) * (1 - .72 * night)); let n = 0; for (const v of this.veh) if (v.key >= 0 && !v.bus) n++; if (n >= want) return;
+    for (let q = 0; q < 3; q++) {
+      const e = this.round[Math.floor(Math.random() * this.round.length)]; if (!N.edges[e.id] || (this.t > 9 && Math.hypot(e.cx - focus.x, e.cz - focus.z) < 170)) continue; const f0 = Math.random() < .5, f = this.strips(e, f0, 'd').length ? f0 : !f0, path: [number, boolean][] = [[e.id, f]];
+      for (let k = 0; k < 9; k++) { const [id, g] = path[path.length - 1], c = N.edges[id]!, node = N.nodes[g ? c.b : c.a]; if (!node) break; const next = node.e.filter(i => i !== id && N.edges[i] && !N.type(N.edges[i]!).rail).map((i): [number, boolean] => [i, N.edges[i]!.a === node.id]).filter(([i, h]) => this.strips(N.edges[i]!, h, 'd').length && !path.some(o => o[0] === i)); if (!next.length) break; path.push(next[Math.floor(Math.random() * next.length)]); }
+      const l = path[path.length - 1], L = N.edges[l[0]]!; this.spawn({ mode: Math.random() < .1 ? 'teher' : 'auto', path, s0: e.len * (f ? .2 + Math.random() * .5 : .3 + Math.random() * .5), s1: L.len * (l[1] ? .8 : .2) });
+    }
+  }
+
   // ---- public transport -----------------------------------------------------------
   /** Lines changed: rebuild vehicles, stops and cables. */
   transit() {
@@ -118,8 +139,8 @@ export class Traffic {
   }
   private goal(v: Veh, e: Edge, f: boolean): number { let s: number; if (v.line !== undefined) s = this.g.tr.lines[v.line]?.legs[v.leg]?.s1 ?? e.len / 2; else s = v.goal ?? e.len / 2; return Math.max((f ? e.cutA : e.cutB) + 1, f ? s : e.len - s); }
 
-  update(dt: number, cam: THREE.Vector3, night: number, range: number) {
-    dt = Math.min(dt, .12); this.t += dt; for (const v of this.veh) this.move(v, dt); if (this.veh.some(v => v.dead)) this.sweep();
+  update(dt: number, cam: THREE.Vector3, night: number, range: number, focus = cam) {
+    dt = Math.min(dt, .12); this.t += dt; if (dt) { this.stroll(cam, focus, night); this.cruise(cam, focus, night); } for (const v of this.veh) this.move(v, dt); if (this.veh.some(v => v.dead)) this.sweep();
     for (const k in this.inst) if (k !== 'rotor' && k !== 'stop') this.n[k] = 0; let gl = 0; const M = this.M, G = this.glow, R = range * range, P = R * .12;
     for (const v of this.veh) {
       const D = (v.X - cam.x) ** 2 + (v.Z - cam.z) ** 2 + cam.y * cam.y; if (v.m.parts.length > 1) { const t = v.tr, n = t.length; if (!n || Math.hypot(v.X - t[n - 3], v.Z - t[n - 1]) > .7) { t.push(v.X, v.Y, v.Z); const max = Math.ceil(v.m.len * 1.5) * 3; if (t.length > max) t.splice(0, t.length - max); } }

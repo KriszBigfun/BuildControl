@@ -51,6 +51,7 @@ export class RoadTool implements Tool {
     if (this.mode === 'racs') { const L = this.grid(p), len = L.reduce((s, l) => s + Math.hypot(l[2] - l[0], l[3] - l[1]), 0), cost = len * this.type.cost, ok = L.every(l => Math.hypot(l[2] - l[0], l[3] - l[1]) > 24) && g.can(cost); w.ghostLines(L, this.type.width, ok); this.ui.tip(`${L.length} utca, ${Math.round(len)} m, ${fmt(cost)}`, !ok); return; }
     if (this.b && this.from) { const dx = p.x - this.from.x, dz = p.z - this.from.z; this.pull = Math.hypot(p.mx - this.from.mx, p.my - this.from.my) > 9 ? { x: dx, z: dz } : null; }
     const b = this.b ?? this.target(p); if (this.mode === 'ives' && !this.c) { const q = this.net.plan(this.a, b, (this.a.x + b.x) / 2, (this.a.z + b.z) / 2, this.type); w.ghostRoad(q); this.ui.tip('Jelöld ki az ív irányát'); return; }
+    if (!this.b && Math.hypot(b.x - this.a.x, b.z - this.a.z) < 14) { w.hideGhost(); this.ui.tip('Kattints oda, ahol az út véget érjen'); return; }
     const q = this.plan(b), poor = q.ok && !g.can(q.cost); w.ghostRoad(poor ? { ...q, ok: false } : q); const go = [...new Set(q.doomed)].length;
     this.ui.tip(q.ok ? poor ? `Nincs elég pénz: ${fmt(q.cost)}` : `${this.pull ? 'Ív: ' : ''}${Math.round(q.len)} m, ${fmt(q.cost)}${q.bridge > 5 ? `, ebből híd ${Math.round(q.bridge)} m` : ''}${go ? `, ${go} épület bontásával` : ''}` : q.why, !q.ok || poor);
   }

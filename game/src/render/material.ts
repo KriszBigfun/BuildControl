@@ -9,7 +9,24 @@ import { HALF } from '../sim/map';
 export const U = {
   tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tWin: { value: null as THREE.Texture | null }, tSign: { value: null as THREE.Texture | null }, tLamp: { value: null as THREE.DataTexture | null },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
+  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 },
 };
+/** Shared by everything outdoors: value noise, drifting cloud shadows and haze that glows towards the sun. */
+const AIR = /* glsl */`
+uniform vec3 uSunD, uGlowC; uniform float uHaze, uCloudS;
+float bcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float bcN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(bcH(i), bcH(i + vec2(1, 0)), f.x), mix(bcH(i + vec2(0, 1)), bcH(i + 1.), f.x), f.y); }
+float bcCloud(vec2 p) { return 1. - uCloudS * smoothstep(.46, .72, bcN(p / 520. + uTime * .009) * .64 + bcN(p / 190. - uTime * .007) * .36); }`;
+const HAZE = /* glsl */`
+#ifdef USE_FOG
+  { vec3 vd = vWp - cameraPosition; float dl = length(vd), f = 1. - exp(-pow(dl * uHaze, 1.55)); vd /= dl; f *= 1. - .4 * clamp(vWp.y / 420., 0., 1.); float s = max(dot(vd, uSunD), 0.);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + uGlowC * (pow(s, 5.) * .3 + pow(s, 26.) * .3), clamp(f, 0., 1.)); }
+#endif`;
+/** Adds cloud shadows and haze to a lit material that has `varying vec3 vWp` and `uTime`. */
+export function air(s: { fragmentShader: string }) {
+  const sun = 'getDirectionalLightInfo( directionalLight, directLight );', L = THREE.ShaderChunk.lights_fragment_begin; if (!L.includes(sun)) throw new Error('light chunk changed');
+  s.fragmentShader = s.fragmentShader.replace('void main() {', AIR + '\nvoid main() {').replace('#include <lights_fragment_begin>', 'float bcC = bcCloud(vWp.xz);\n' + L.replace(sun, `${sun} directLight.color *= bcC;`)).replace('#include <fog_fragment>', HAZE);
+}
 export const LAMPN = 1024;
 export const lampMap = new Uint8Array(LAMPN * LAMPN);
 
@@ -69,10 +86,16 @@ if (L > .5 && L < 99.) {
   if (d > 0.) { float k = inversesqrt(d); vec2 n = (nrm.xy * 2. - 1.) * 1.15; normal = normalize(T * k * n.x + B * k * n.y + N0); }
 }
 vec3 wN = inverseTransformDirection(normal, viewMatrix);
-float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .94), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);`;
+float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.54, .585, .67), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);
+#ifndef PAINT
+if (L > .5 && L < 99.) { // weathering: broad tone changes, streaks down the walls, dirt near the ground, patched asphalt
+  float up = abs(wN.y), wl = 1. - smoothstep(.3, .7, up), n1 = bcN(vWp.xz * .13 + vWp.y * .11), n2 = bcN(vec2((vWp.x + vWp.z) * 1.7, vWp.y * .16)); diffuseColor.rgb *= .9 + .2 * n1; diffuseColor.rgb *= 1. - wl * (.13 * n2 + .26 * exp(-max(0., vWp.y) * 1.1));
+  if (L > 13.5 && L < 14.5) { float p1 = bcN(vWp.xz * .045), p2 = bcN(vWp.xz * .55); vec2 cell = floor(vWp.xz / vec2(5.5, 3.6)); diffuseColor.rgb *= (.8 + .42 * p1) * (.92 + .16 * p2) * (bcH(cell) > .955 ? .74 : 1.); }
+}
+#endif`;
 const ROUGH = /* glsl */`float roughnessFactor = vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .07; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
 const METAL = /* glsl */`float metalnessFactor = vM.z / 255.; if (isWin) metalnessFactor = .34;`;
-const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 1.25;`;
+const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2.;`;
 
 export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean; walk?: boolean } = {}): THREE.MeshStandardMaterial {
   if (o.paint) m.defines = { ...m.defines, PAINT: 1 };
@@ -91,7 +114,7 @@ export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean; walk?
       vWp = (modelMatrix * wq).xyz;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>' + PARS_F).replace('#include <map_fragment>', COLOR).replace('#include <color_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float wUp = inverseTransformDirection(normalize(vNormal), viewMatrix).y;' + ROUGH).replace('#include <metalnessmap_fragment>', METAL)
-      .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <emissivemap_fragment>', GLOW);
+      .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <emissivemap_fragment>', GLOW); air(s);
   };
   m.customProgramCacheKey = () => 'bc' + (o.paint ? 'p' : '') + (o.walk ? 'w' : '');
   return m;

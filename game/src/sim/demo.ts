@@ -40,7 +40,9 @@ export class Mayor {
     const g = this.g, u = g.util, { ox: x, oz: z } = this, c = [x + 320, z + 88 + Math.min(5, this.ring) * 40] as const, avg = (i: number) => { let s = 0, n = 0; for (const b of g.all()) if (b.pop) { s += b.cov[i] * b.pop; n += b.pop; } return n ? s / n : 1; }, rich = (v: number) => g.money > v * 1.4 + 150;
     const buy = (id: string, X = c[0], Z = c[1], r = 420) => { if (g.open(DEF[id].unlock) && rich(DEF[id].cost)) { this.put(id, X, Z, r); return true; } return false; };
     if (u.power[1] > u.power[0] * .85) buy(g.pop > 3000 ? 'gazeromu' : 'szelturbina', x + 200, z - 300, 500);
-    if (u.water[1] > u.water[0] * .85) buy(g.pop > 1200 && g.aim(DEF.vizmu, x + 700, z).ok ? 'vizmu' : 'viztorony');
+    if (u.water[1] > u.water[0] * .85) { // towers stand spread around the edge of town
+      const edge = [[620, -60], [30, 60], [600, 200], [40, 640], [620, 640], [330, -120], [600, 420]], n = [...g.all()].filter(b => b.def === 'viztorony').length, e = edge[n % edge.length]; if (g.pop > 1200 && g.aim(DEF.vizmu, x + 700, z).ok) buy('vizmu'); else buy('viztorony', x + e[0], z + e[1]);
+    }
     if (u.sewage[1] > u.sewage[0] * .85) buy('szennyviz', x + 200, z - 380, 500); if (u.garbage[1] > u.garbage[0] * .85) buy(g.pop > 1200 ? 'ujrahasznosito' : 'szemettelep', x + 200, z - 400, 600);
     if (g.pop > 60) { if (avg(3) < .55) buy(g.pop > 400 ? 'altalanos' : 'ovoda'); else if (avg(2) < .55) buy(g.pop > 1800 ? 'korhaz' : 'rendelo'); else if (avg(0) < .5) buy(g.pop > 2500 ? 'tuzoltosag' : 'tuzorseg'); else if (avg(1) < .5) buy(g.pop > 2800 ? 'kapitanysag' : 'rendorors'); else if (avg(6) < .5) buy(g.pop > 900 ? 'varosipark' : 'kispark'); else if (g.pop > 900 && avg(4) < .5) buy('gimnazium'); else if (g.pop > 700 && avg(9) < .5) buy('telekom'); else if (g.pop > 5200 && avg(5) < .4) buy('egyetem'); }
     const slow = g.pop - this.was < Math.max(4, g.pop * .02); this.was = g.pop; if (slow && g.unemp < .2 && rich(260)) this.grow();
@@ -53,6 +55,6 @@ export class Mayor {
   }
 }
 /** The town behind the start menu: a healthy one with spare capacity everywhere. */
-export const SAMPLE = { seed: 11, months: 40 };
+export const SAMPLE = { seed: 2030, months: 42 };
 /** Simulates a town for some months. */
 export function town(g: Game, months: number, onMonth?: (m: number, y: Mayor) => void): Mayor { const s = g.start(), y = new Mayor(g, s.x, s.z); y.first(); for (let m = 1; m <= months; m++) { for (let i = 0; i < 30; i++) g.step(); y.tick(); if (m === 10) y.buses(); onMonth?.(m, y); } return y; }

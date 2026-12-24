@@ -11,6 +11,20 @@ const n0 = (v: number) => Math.round(v).toLocaleString('hu-HU'), n1 = (v: number
 const pick = (g: Game, ids: string[]) => ids.find(i => g.open(DEF[i].unlock) && g.can(DEF[i].cost)) ?? ids.find(i => g.open(DEF[i].unlock)) ?? ids[ids.length - 1];
 export const bestHome = (g: Game): Zone => (['RL', 'RM', 'RH'] as Zone[]).filter(z => g.open(ZONES[z].unlock)).sort((a, b) => g.dem[b] - g.dem[a])[0];
 
+/** Lower case without accents, so that "tuzolto" finds "Tűzoltó". */
+export const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** What people type when they look for a kind of building. */
+const WORDS: [string, string][] = [
+  ['iskola suli oktatas tanulas diak gyerek', 'ovoda altalanos gimnazium szakkepzo egyetem konyvtar kollegium'], ['bolcsode gyerek jatek', 'ovoda jatszoter'], ['orvos doktor egeszseg beteg mento gyogyszertar', 'rendelo korhaz klinika'], ['rendor rendorseg bunozes biztonsag', 'rendorors kapitanysag birosag'], ['tuz tuzolto tuzoltosag', 'tuzorseg tuzoltosag'],
+  ['aram energia villany eromu elektromos', 'szelturbina naperomu szeneromu gazeromu biomassza atomeromu'], ['szel napelem zold energia megujulo', 'szelturbina naperomu biomassza'], ['viz ivoviz csap', 'viztorony vizmu'], ['csatorna szennyviz', 'szennyviz'], ['szemet kuka hulladek lerako', 'szemettelep ujrahasznosito hulladekegeto'], ['internet net wifi telefon', 'telekom'],
+  ['haz lakas otthon lakohaz', 'csaladi_haz kockahaz ikerhaz sorhaz kis_tarsashaz berhaz panelhaz modern_tarsashaz lakotorony'], ['bolt uzlet vasarlas', 'kisbolt uzletsor szupermarket aruhaz plaza piac'], ['munka munkahely gyar', 'gepgyar autogyar elelmiszer kisuzem muhely logisztika irodahaz'], ['busz megallo jarat', 'buszgarazs buszpalyaudvar'], ['villamos', 'remiz'], ['metro', 'metroallomas'], ['vonat vasut palyaudvar', 'vasutallomas'], ['hajo', 'kikoto'], ['repulo', 'repuloter'], ['auto parkolo', 'parkolohaz taxi'],
+  ['fa fak termeszet pihenes zold park', 'kispark varosipark botanikus jatszoter'], ['sport foci edzes', 'sportpalya stadion uszoda'], ['kutya allat', 'kutyafuttato allatkert'], ['turista latvanyossag kultura', 'muzeum opera kilato var allatkert oriaskerek hotel'], ['polgarmester varoshaza', 'varoshaza'], ['sirkert halott', 'temeto'],
+];
+/** Buildings that match a search, best matches first. */
+export function lookup(text: string, cats: Record<string, string> = {}): string[] {
+  const q = plain(text.trim()); if (!q) return []; const more = new Set(WORDS.filter(([w]) => w.split(' ').some(k => k.startsWith(q) || (q.length > k.length && k.length > 3 && q.startsWith(k)))).flatMap(w => w[1].split(' ')));
+  const rate = (d: (typeof DEF)[string]) => { const n = plain(d.name); return n.startsWith(q) ? 4 : n.includes(q) ? 3 : more.has(d.id) ? 2 : plain(`${d.desc} ${cats[d.cat] ?? ''}`).includes(q) ? 1 : 0; }; return Object.values(DEF).map(d => [d.id, rate(d)] as const).filter(o => o[1]).sort((a, b) => b[1] - a[1]).map(o => o[0]);
+}
 /** Zoned cells of each kind that still have no building. */
 export function vacant(g: Game): Record<Zone, number> {
   const o = Object.fromEntries(ZONE_IDS.map(z => [z, 0])) as Record<Zone, number>; for (let i = 0; i < g.zone.length; i++) if (g.zone[i]) o[ZONE_IDS[g.zone[i] - 1]]++;
@@ -33,7 +47,7 @@ const SVC: [string, string, string, (p: number) => [string, string], number][] =
 
 /** Everything worth doing now, most important first. */
 export function needs(g: Game): Step[] {
-  const L: Step[] = [], own = [...g.net.all()].some(e => !g.nodeExt(e)), all = [...g.all()], count = (p: Problem) => all.filter(b => b.prob.includes(p)), at = (b: Bld): [number, number] => [b.x, b.z], homes = all.some(b => b.pop || DEF[b.def].zone?.startsWith('R')), free = vacant(g), zoned = homes || free.RL + free.RM + free.RH > 0;
+  const L: Step[] = [], own = [...g.net.all()].reduce((s, e) => { const T = g.net.type(e); return s + (T.rail || T.cat === 'palya' || g.nodeExt(e) ? 0 : e.len); }, 0) > 130 /* the stub at the end of the motorway is 90 m */, all = [...g.all()], count = (p: Problem) => all.filter(b => b.prob.includes(p)), at = (b: Bld): [number, number] => [b.x, b.z], homes = all.some(b => b.pop || DEF[b.def].zone?.startsWith('R')), free = vacant(g), zoned = homes || free.RL + free.RM + free.RH > 0;
   if (!own) return [{ id: 'road', icon: 'route', title: 'Építs utat', why: 'Az autópálya végétől indulj. Ház csak út mellé kerülhet.', go: 'road:lakoutca' }];
   if (!zoned) L.push({ id: 'home', icon: 'house', title: 'Jelölj ki lakóövezetet', why: 'Az utak mentén kijelölt területen maguktól épülnek fel a házak.', go: 'zone:RL' });
   for (const [icon, k, unit, title, what, ids] of UTIL) {

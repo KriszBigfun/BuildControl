@@ -25,6 +25,8 @@ WebGL 2-t támogató böngésző és hardveres gyorsítás kell hozzá.
 - öt adófajta, költségvetés, hitelek, nyersanyagláncok és kereskedelem, 18 rendelet, kerületek
 - nyolcfejezetes kampány öt döntéssel, valamint szabad játék négy térképen
 - napszakok, eső, hó, térképnézetek, mentés a böngészőbe vagy fájlba
+- „Következő lépés” tanácsadó, kereshető épületlista, egyszerű és haladó kezelőfelület (Menü)
+- élő telkek: kertek, sövények, kocsibeállók, sétálók és forgalom a kamera körül
 
 ## A kód felépítése
 

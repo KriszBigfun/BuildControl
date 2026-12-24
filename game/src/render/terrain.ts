@@ -5,10 +5,10 @@ import { ZONE_IDS, ZONES } from '../data/rules';
 import type { Game } from '../sim/game';
 import { GRID } from '../sim/game';
 import { fbm, HALF, height, noise, shore, SIZE, WATER_Y, type MapId } from '../sim/map';
-import { U } from './material';
+import { air, U } from './material';
 
 const TOP = -.14, CH = 8, CS = SIZE / CH, CN = 48;
-export const heat = { tHeat: { value: null as THREE.DataTexture | null }, uHeat: { value: 0 }, tUrban: { value: null as THREE.DataTexture | null } };
+export const heat = { tHeat: { value: null as THREE.DataTexture | null }, uHeat: { value: 0 }, tUrban: { value: null as THREE.DataTexture | null }, tYard: { value: null as THREE.DataTexture | null } };
 const L = (n: string) => LAYERS.indexOf(n).toFixed(1);
 
 function groundMaterial(): THREE.MeshStandardMaterial {
@@ -17,24 +17,29 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     Object.assign(s.uniforms, U, heat);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aG; varying vec2 vG; varying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aG; vWp = (modelMatrix * vec4(position, 1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-      precision highp sampler2DArray; varying vec2 vG; varying vec3 vWp; uniform sampler2DArray tCol, tNr; uniform sampler2D tLamp, tHeat, tUrban; uniform float uNight, uSnow, uWet, uHeat, uAutumn;
+      precision highp sampler2DArray; varying vec2 vG; varying vec3 vWp; uniform sampler2DArray tCol, tNr; uniform sampler2D tLamp, tHeat, tUrban, tYard; uniform float uTime, uNight, uSnow, uWet, uHeat, uAutumn;
       float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }`)
       .replace('#include <map_fragment>', /* glsl */`
       vec2 q = vWp.xz; float a = vn(q / 210.) * .6 + vn(q / 61.) * .4, b = vn(q / 17.), far = smoothstep(150., 900., length(vViewPosition));
-      vec3 g1 = texture(tCol, vec3(q / 9., ${L('grass')})).rgb, g2 = texture(tCol, vec3(q.yx / 47. + .3, ${L('grass')})).rgb, gr = mix(mix(g1, g2, .4), vec3(.062, .092, .028) * (.82 + .36 * vn(q / 37.)), far * .8);
+      vec2 q1 = mat2(.77, .64, -.64, .77) * q; vec3 g1 = mix(texture(tCol, vec3(q / 9., ${L('grass')})).rgb, texture(tCol, vec3(q1 / 12.7 + .37, ${L('grass')})).rgb, smoothstep(.3, .7, vn(q / 11.))), g2 = texture(tCol, vec3(q.yx / 47. + .3, ${L('grass')})).rgb, gr = mix(mix(g1, g2, .4), vec3(.062, .092, .028) * (.82 + .36 * vn(q / 37.)), far * .8);
       gr = mix(gr, vec3(dot(gr, vec3(.3, .6, .1))), .26); gr *= mix(vec3(1.12, 1.04, .84), vec3(.84, .95, .78), a) * (.88 + .28 * b); gr = mix(gr, gr * vec3(1.42, 1.1, .7), smoothstep(.5, .8, vn(q / 130. + 7.)) * .5 + uAutumn * .4);
       { // farmland away from the streets
         float wild = 1. - smoothstep(.12, .5, texture2D(tUrban, q / ${SIZE.toFixed(1)} + .5).r * step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)})); float reg = vn(q / 520. + 3.), an = floor(reg * 5.) * .55; vec2 f = mat2(cos(an), sin(an), -sin(an), cos(an)) * q / vec2(148., 84.); f.x += h2(vec2(floor(f.y), 3.)) * .8; vec2 id = floor(f), fr = fract(f); float hh = h2(id + 17.3), e = min(min(fr.x, 1. - fr.x) * 148., min(fr.y, 1. - fr.y) * 84.);
         float on = wild * smoothstep(.46, .5, vn(q / 640. + 11.)) * (1. - smoothstep(.36, .44, vG.y)) * smoothstep(26., 34., vG.x) * smoothstep(60., 20., vWp.y); vec3 crop = hh < .3 ? vec3(.26, .20, .075) : hh < .5 ? vec3(.10, .155, .032) : hh < .64 ? vec3(.13, .092, .06) : hh < .8 ? vec3(.34, .29, .055) : vec3(.075, .125, .035); crop = mix(crop, crop * vec3(1.2, .92, .6), uAutumn);
         float row = sin(fr.y * 84. * 2.6), rf = 1. - smoothstep(60., 420., length(vViewPosition)); crop *= .9 + .2 * b + row * .22 * rf; crop = mix(gr * .62, crop, smoothstep(1.2, 3., e)); gr = mix(gr, crop, on); }
+      { // gardens behind the houses: r soil, g tone, b hedge line, a strength; gravel yards have r = b = 0 and g above .8
+        vec4 y = texture2D(tYard, q / ${SIZE.toFixed(1)} + .5) * step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)}); float k = smoothstep(.2, .6, y.a), rf = 1. - smoothstep(90., 520., length(vViewPosition)); vec3 t1 = mix(g1, g2, .3), lawn = mix(t1, vec3(dot(t1, vec3(.3, .6, .1))), .2) * mix(vec3(.86, 1., .74), vec3(1.34, 1.2, .82), y.g / .8) * (.92 + .14 * b); lawn *= 1. + .07 * sin((q.x + q.y * .3) * 1.4) * rf;
+        float bed = smoothstep(.42, .62, y.r + (b - .5) * .16), rw = sin(q.x * 3.6) * .5 + .5; vec3 plot = mix(vec3(.105, .072, .046), vec3(.085, .16, .04) * (.8 + .5 * bcN(q * .9)), smoothstep(.35, .75, mix(.52, rw, rf) + (bcN(q * .35) - .5) * .7)); lawn = mix(lawn, plot, bed);
+        float gv = smoothstep(.82, .95, y.g); vec3 grit = texture(tCol, vec3(q / 4.5, ${L('gravel')})).rgb * (.72 + .5 * a) * vec3(1.02, 1., .95); lawn = mix(lawn, mix(grit, lawn * vec3(.9, .88, .8), smoothstep(.55, .8, bcN(q / 7.)) * .7), gv);
+        lawn = mix(lawn, vec3(.038, .072, .022), smoothstep(.5, .85, y.b) * .8); lawn = mix(lawn, lawn * vec3(1.18, .98, .74), uAutumn * .4); gr = mix(gr, lawn, k); }
       vec3 sd = texture(tCol, vec3(q / 7., ${L('sand')})).rgb * vec3(.78, .74, .64), rk = texture(tCol, vec3(q / 14., ${L('stone')})).rgb * vec3(.72, .72, .7);
       float sh = vG.x + (b - .5) * 9.; vec3 c = mix(sd * mix(.45, 1., smoothstep(-12., 2., sh)), gr, smoothstep(3., 11., sh)); vec3 wn = normalize(inverseTransformDirection(normalize(vNormal), viewMatrix));
       c = mix(c, rk, smoothstep(.80, .66, wn.y) * smoothstep(20., 70., vWp.y)); c = mix(c, c * vec3(.42, .56, .4), smoothstep(.42, .62, vG.y) * .85);
-      float snow = uSnow * smoothstep(.4, .75, wn.y) * smoothstep(-1.5, 1., vWp.y + 1.); snow = max(snow, smoothstep(300., 420., vWp.y + b * 60.)); c = mix(c, vec3(.86, .89, .94), snow * .94); c *= 1. - .3 * uWet;
+      float snow = uSnow * smoothstep(.4, .75, wn.y) * smoothstep(-1.5, 1., vWp.y + 1.); snow = max(snow, smoothstep(300., 420., vWp.y + b * 60.)); c = mix(c, vec3(.54, .585, .67) * (.93 + .1 * b), snow * .94); c *= 1. - .3 * uWet;
       if (uHeat > .001) { vec4 t = texture2D(tHeat, q / ${SIZE.toFixed(1)} + .5); float in1 = step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)}); c = mix(c, vec3(dot(c, vec3(.3, .6, .1))) * .7 + .12, uHeat * .75); c = mix(c, t.rgb, uHeat * t.a * in1); }
       diffuseColor.rgb = c;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.96, .5, uWet);').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * 1.25;`);
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.96, .5, uWet);').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * 2.;`); air(s);
   };
   return m;
 }
@@ -53,9 +58,9 @@ export class Terrain {
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec3 nd(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f), du = 6. * f * (1. - f); float a = h2(i), b = h2(i + vec2(1, 0)), c = h2(i + vec2(0, 1)), d = h2(i + 1.); return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y, du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx)); }`)
         .replace('#include <map_fragment>', /* glsl */`float sd = (texture2D(tShore, vWp.xz / 12288. + .5).r * 255. - 200.) / 4.; float dep = clamp(-(sd - 6.) / 34., 0., 1.);
-        diffuseColor.rgb = mix(vec3(.10, .19, .15), vec3(.012, .055, .075), sqrt(dep)); float fo = smoothstep(.62, .9, nd(vWp.xz * .5 + uTime * .12).x + smoothstep(.12, .0, dep) * .55) * smoothstep(.16, .02, dep); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .78, .78), fo * .5); diffuseColor.a = mix(.55, .97, smoothstep(0., .35, dep));`)
-        .replace('#include <normal_fragment_maps>', /* glsl */`{ float dist = length(vViewPosition), k = 1. / (1. + dist * .0045); vec2 p = vWp.xz; vec2 g = nd(p * .055 + vec2(uTime * .10, uTime * .05)).yz * .22 + nd(p * .16 - vec2(uTime * .16, -uTime * .09)).yz * .2 * k + nd(p * .55 + vec2(uTime * .3, uTime * .22)).yz * .16 * k * k + nd(p * 1.7 - uTime * .5).yz * .1 * k * k * k; normal = normalize((viewMatrix * vec4(normalize(vec3(-g.x * .42, 1., -g.y * .42)), 0.)).xyz); }`)
-        .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * .05;`);
+        diffuseColor.rgb = mix(vec3(.13, .23, .17), vec3(.010, .058, .078), pow(dep, .42)) * (.86 + .28 * nd(vWp.xz * .009 + uTime * .01).x); float fo = smoothstep(.62, .9, nd(vWp.xz * .5 + uTime * .12).x + smoothstep(.12, .0, dep) * .55) * smoothstep(.16, .02, dep); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .78, .78), fo * .5); diffuseColor.a = mix(.55, .97, smoothstep(0., .35, dep));`)
+        .replace('#include <normal_fragment_maps>', /* glsl */`{ float dist = length(vViewPosition), k = 1. / (1. + dist * .0045); vec2 p = vWp.xz; mat2 r1 = mat2(.8, .6, -.6, .8), r2 = mat2(.28, .96, -.96, .28); vec2 p1 = r1 * p, p2 = r2 * p; vec2 g = nd(p * .031 + uTime * .05).yz * .05 + (nd(p1 * .13 - vec2(uTime * .13, -uTime * .07)).yz * r1) * .12 * (.35 + .65 * k) + (nd(p2 * .37 + vec2(uTime * .24, uTime * .15)).yz * r2) * .17 * k + nd(p * .93 - uTime * .4).yz * .16 * k * k + (nd(p1 * 2.3 + uTime * .7).yz * r1) * .12 * k * k * k; normal = normalize((viewMatrix * vec4(normalize(vec3(-g.x * .42, 1., -g.y * .42)), 0.)).xyz); }`)
+        .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * .05;`); air(s);
     };
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(12288, 12288).rotateX(-Math.PI / 2), w); this.water.position.y = WATER_Y; this.water.receiveShadow = true; this.water.renderOrder = 1;
     const cg = new THREE.PlaneGeometry(7.3, 7.3).rotateX(-Math.PI / 2); this.cells = new THREE.InstancedMesh(cg, new THREE.MeshBasicMaterial({ transparent: true, opacity: .55, depthWrite: false, toneMapped: false }), 1); this.cells.visible = false; this.cells.frustumCulled = false; this.cells.renderOrder = 2;
