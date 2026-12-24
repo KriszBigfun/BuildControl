@@ -55,6 +55,6 @@ export class Mayor {
   }
 }
 /** The town behind the start menu: a healthy one with spare capacity everywhere. */
-export const SAMPLE = { seed: 2030, months: 42 };
+export const SAMPLE = { seed: 2031, months: 42 };
 /** Simulates a town for some months. */
 export function town(g: Game, months: number, onMonth?: (m: number, y: Mayor) => void): Mayor { const s = g.start(), y = new Mayor(g, s.x, s.z); y.first(); for (let m = 1; m <= months; m++) { for (let i = 0; i < 30; i++) g.step(); y.tick(); if (m === 10) y.buses(); onMonth?.(m, y); } return y; }

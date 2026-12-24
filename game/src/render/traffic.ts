@@ -6,13 +6,14 @@ import type { Game, Trip } from '../sim/game';
 import { right, type Edge } from '../sim/net';
 import type { Line } from '../sim/transit';
 import { WATER_Y } from '../sim/map';
+import { along } from '../sim/water';
 import { geometry, painted, walker } from './material';
 import { arms, lit, signal } from './roadmesh';
 import { MODELS, PARTS, type Model } from './vehicles';
 
 interface Veh {
   m: Model; col: THREE.Color; path: [number, boolean][]; k: number; u: number; end: number; v: number; lane: number; x: number; key: number; kind: string; line?: number; leg: number; wait: number; age: number; off: number; dead?: boolean;
-  j?: { p: number[]; len: number; t: number }; tr: number[]; X: number; Y: number; Z: number; dx: number; dz: number; pitch: number; stuck: number; bus?: boolean; id: number; goal?: number;
+  j?: { p: number[]; len: number; t: number }; tr: number[]; X: number; Y: number; Z: number; dx: number; dz: number; pitch: number; stuck: number; bus?: boolean; id: number; goal?: number; out?: boolean;
 }
 const COLS = ['#f1f1ed', '#dfe3e5', '#a9b1b7', '#3a4047', '#23272c', '#d0463a', '#c23b30', '#2f6fb5', '#5b9bd5', '#4d8a6c', '#eadfc4', '#e8a03c', '#7d8790'].map(c => new THREE.Color(...srgb(c)));
 const CLOTH = ['#e0604f', '#3f7fc4', '#efbf45', '#4f9f78', '#f0ece2', '#9a68ad', '#4b5966', '#ee8a55', '#86b0c8', '#d2608a'].map(c => new THREE.Color(...srgb(c)));
@@ -90,13 +91,15 @@ export class Traffic {
   }
 
   // ---- public transport -----------------------------------------------------------
+  /** Between half past midnight and half past four only night services run, with a third of their vehicles. */
+  asleep = false; clock(hour: number) { const s = hour > .5 && hour < 4.5; if (s !== this.asleep) { this.asleep = s; if (this.g) this.transit(); } }
   /** Lines changed: rebuild vehicles, stops and cables. */
   transit() {
     for (const v of this.veh) if (v.line !== undefined) v.dead = true; this.sweep(); const g = this.g; let k = 0; const col = new THREE.Color();
-    for (const s of g.tr.allStops()) { const e = g.net.edges[s.e]; if (s.b !== undefined || !e || k > 86) continue; const p = g.net.at(e, s.s), [rx, rz] = right(p.dx, p.dz), T = g.net.type(e); for (const sd of [-1, 1]) { const o = sd * (T.width / 2 - 1.35); this.M.makeRotationY(Math.atan2(-rx * sd, -rz * sd)).setPosition(p.x + rx * o, p.y + .14, p.z + rz * o); this.stops.setMatrixAt(k, this.M); this.stops.setColorAt(k++, col.setRGB(...srgb(s.mode === 'busz' ? '#2f7fd0' : s.mode === 'troli' ? '#d0463a' : '#efb12d'))); } } this.stops.count = k; this.stops.instanceMatrix.needsUpdate = true; this.stops.instanceColor!.needsUpdate = true;
+    for (const s of g.tr.allStops()) { const e = g.net.edges[s.e]; if (s.b !== undefined || s.ext || !e || k > 86) continue; const p = g.net.at(e, s.s), [rx, rz] = right(p.dx, p.dz), T = g.net.type(e); for (const sd of [-1, 1]) { const o = sd * (T.width / 2 - 1.35); this.M.makeRotationY(Math.atan2(-rx * sd, -rz * sd)).setPosition(p.x + rx * o, p.y + .14, p.z + rz * o); this.stops.setMatrixAt(k, this.M); this.stops.setColorAt(k++, col.setRGB(...srgb(s.mode === 'busz' ? '#2f7fd0' : s.mode === 'troli' ? '#d0463a' : '#efb12d'))); } } this.stops.count = k; this.stops.instanceMatrix.needsUpdate = true; this.stops.instanceColor!.needsUpdate = true;
     for (const c of [...this.lines.children]) { this.lines.remove(c); (c as THREE.Mesh).geometry.dispose(); }
-    for (const l of g.tr.allLines()) if (l.ok && l.on && l.mode !== 'metro') {
-      const vis = Math.min(l.n, l.mode === 'felvono' ? 40 : 14); for (let i = 0; i < vis; i++) this.addLine(l, i / vis);
+    for (const l of g.tr.allLines()) if (l.ok && l.on) {
+      const vis = this.asleep ? l.night ? Math.ceil(l.n / 3) : 0 : Math.min(l.n, l.mode === 'felvono' ? 40 : 14); for (let i = 0; i < vis; i++) this.addLine(l, i / vis);
       if (l.mode === 'felvono') for (const leg of l.legs) if (leg.pts) { const [a, b] = leg.pts, L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 110)), pos: number[] = [], ang = Math.atan2(b[0] - a[0], b[1] - a[1]); for (let i = 1; i < n; i++) { const t = i / n, m = new THREE.Mesh(new THREE.CylinderGeometry(.5, 1.1, 24, 8), new THREE.MeshStandardMaterial({ color: 0x8d9698, roughness: .6 })); m.position.set(a[0] + (b[0] - a[0]) * t, 12, a[1] + (b[1] - a[1]) * t); m.castShadow = true; this.lines.add(m); const c = new THREE.Mesh(new THREE.BoxGeometry(7, .6, .8), m.material); c.position.set(m.position.x, 24, m.position.z); c.rotation.y = ang; this.lines.add(c); } for (const o of [-3, 3]) { const x = Math.cos(ang) * o, z = -Math.sin(ang) * o; for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) for (const f of [j / 4, (j + 1) / 4]) { const t = (i + f) / n; pos.push(a[0] + (b[0] - a[0]) * t + x, this.sag(t, n), a[1] + (b[1] - a[1]) * t + z); } } const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.lines.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2f33 }))); }
     }
   }
@@ -108,7 +111,7 @@ export class Traffic {
     const v = this.make(l.mode, m, col, leg.path, leg.s0, leg.s1); if (!v) return; v.bus = true; v.line = l.id; v.leg = i; if (k) { v.k = k; v.u = 0; } const e = N.edges[leg.path[k][0]]!, last = k === leg.path.length - 1; if (last) v.end = leg.path[k][1] ? leg.s1 : e.len - leg.s1; this.enter(v); if (v.dead) return; v.u = Math.min(v.end - 1, (k ? 0 : v.u) + Math.max(0, d)); this.place(v); this.put(v); this.veh.push(v);
   }
   private nextLeg(v: Veh) {
-    const l = this.g.tr.lines[v.line!]; if (!l || !l.ok) { v.dead = true; return; } this.take(v); v.leg = (v.leg + 1) % l.legs.length; const leg = l.legs[v.leg]; v.wait = l.mode === 'felvono' ? .5 : 3.5;
+    const l = this.g.tr.lines[v.line!]; if (!l || !l.ok) { v.dead = true; return; } this.take(v); v.leg = (v.leg + 1) % l.legs.length; const leg = l.legs[v.leg]; v.wait = l.mode === 'felvono' ? .5 : 3.5; if (this.g.tr.stops[this.g.tr.seq(l)[v.leg]]?.ext) { v.wait = 14; v.out = true; v.tr = []; }
     if (leg.pts) { v.u = 0; v.end = leg.len; return; }
     v.path = leg.path; v.k = 0; const e = this.g.net.edges[leg.path[0][0]]; if (!e) { v.dead = true; return; } v.u = leg.path[0][1] ? leg.s0 : e.len - leg.s0; v.end = leg.path.length === 1 ? (leg.path[0][1] ? leg.s1 : e.len - leg.s1) : 0; this.enter(v); if (!v.dead) this.put(v);
   }
@@ -117,8 +120,8 @@ export class Traffic {
   private spot(e: Edge, f: boolean, u: number, x: number): [number, number, number, number, number, number] { const p = this.g.net.at(e, f ? u : e.len - u), [rx, rz] = right(p.dx, p.dz), s = f ? 1 : -1; let pitch = 0; if (Math.abs(e.py[0] - e.py[e.n]) > .1) { const q = this.g.net.at(e, f ? u + 2 : e.len - u - 2); pitch = (q.y - p.y) / 2; } return [p.x + rx * x, p.y, p.z + rz * x, p.dx * s, p.dz * s, pitch]; }
   private place(v: Veh) { const e = this.g.net.edges[v.path[v.k][0]]; if (!e) { v.dead = true; return; } [v.X, v.Y, v.Z, v.dx, v.dz, v.pitch] = this.spot(e, v.path[v.k][1], v.u, v.x); }
   private move(v: Veh, dt: number) {
-    const N = this.g.net; v.age += dt; if (v.wait > 0) { v.wait -= dt; v.v = 0; return; }
-    if (!v.path.length) { const l = this.g.tr.lines[v.line!]; if (!l?.legs[v.leg]?.pts) { v.dead = true; return; } const [a, b] = l.legs[v.leg].pts!, sp = this.g.tr.vehicle(l).speed; v.v = Math.min(sp, v.v + dt * 1.2, .6 + Math.sqrt(Math.max(0, v.end - v.u)) * 1.1); v.u += v.v * dt; if (v.u >= v.end - .5) this.nextLeg(v); const t = Math.min(1, v.u / Math.max(1, v.end)), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1, o = l.mode === 'felvono' ? 3 : 9 * Math.min(1, Math.min(t, 1 - t) * 6), s = Math.min(1, dt * 1.6); v.X = a[0] + dx * t - dz / d * o; v.Z = a[1] + dz * t + dx / d * o; v.Y = l.mode === 'felvono' ? this.sag(t, Math.max(1, Math.round(d / 110))) : WATER_Y - .1; v.dx += (dx / d - v.dx) * s; v.dz += (dz / d - v.dz) * s; return; }
+    const N = this.g.net; v.age += dt; if (v.wait > 0) { v.wait -= dt; v.v = 0; return; } v.out = false;
+    if (!v.path.length) { const l = this.g.tr.lines[v.line!]; if (!l?.legs[v.leg]?.pts) { v.dead = true; return; } const leg = l.legs[v.leg], sp = this.g.tr.vehicle(l).speed; v.v = Math.min(sp, v.v + dt * 1.2, .6 + Math.sqrt(Math.max(0, v.end - v.u)) * 1.1); v.u += v.v * dt; if (v.u >= v.end - .5) this.nextLeg(v); const t = Math.min(1, v.u / Math.max(1, v.end)), q = along(leg.pts!, leg.cum!, v.u), o = l.mode === 'felvono' ? 3 : l.mode === 'metro' ? 2.5 : 9 * Math.min(1, Math.min(v.u, v.end - v.u) / 60), s = Math.min(1, dt * 1.6); v.X = q.x - q.dz * o; v.Z = q.z + q.dx * o; v.Y = l.mode === 'felvono' ? this.sag(t, Math.max(1, Math.round(v.end / 110))) : l.mode === 'metro' ? -17 : WATER_Y - .1; v.dx += (q.dx - v.dx) * s; v.dz += (q.dz - v.dz) * s; return; }
     const [id, f] = v.path[v.k], e = N.edges[id]; if (!e) { v.dead = true; return; } const T = N.type(e), walk = v.kind === 'gyalog', bike = v.kind === 'bringa';
     if (v.j) { const J = v.j; v.v += Math.max(-6 * dt, Math.min(2.2 * dt, (walk ? 1.35 : bike ? 3.6 : Math.min(8.5, T.speed / 3.6)) - v.v)); J.t += v.v * dt / J.len; if (J.t < 1) { const p = J.p, t = J.t, q = 1 - t; v.X = q * q * p[0] + 2 * q * t * p[3] + t * t * p[6]; v.Y = q * p[1] + t * p[7]; v.Z = q * q * p[2] + 2 * q * t * p[5] + t * t * p[8]; const dx = q * (p[3] - p[0]) + t * (p[6] - p[3]), dz = q * (p[5] - p[2]) + t * (p[8] - p[5]), l = Math.hypot(dx, dz); if (l > .01) { v.dx = dx / l; v.dz = dz / l; } return; } v.u += (J.t - 1) * J.len; v.j = undefined; }
     let want = walk ? 1.1 + (v.id % 7) * .07 : bike ? 4.2 : Math.min(T.speed / 3.6 * (.82 + (v.id % 9) * .03), v.kind === 'vonat' ? 24 : v.bus ? 14 : 99), last = v.k === v.path.length - 1, gap = 1e9;
@@ -145,7 +148,7 @@ export class Traffic {
     for (const k in this.inst) if (k !== 'rotor' && k !== 'stop') this.n[k] = 0; let gl = 0; const M = this.M, G = this.glow, R = range * range, P = R * .12;
     for (const v of this.veh) {
       const D = (v.X - cam.x) ** 2 + (v.Z - cam.z) ** 2 + cam.y * cam.y; if (v.m.parts.length > 1) { const t = v.tr, n = t.length; if (!n || Math.hypot(v.X - t[n - 3], v.Z - t[n - 1]) > .7) { t.push(v.X, v.Y, v.Z); const max = Math.ceil(v.m.len * 1.5) * 3; if (t.length > max) t.splice(0, t.length - max); } }
-      if (D > R || (v.kind === 'gyalog' && D > P)) continue;
+      if (D > R || v.out || v.kind === 'metro' || (v.kind === 'gyalog' && D > P)) continue;
       const grow = v.line === undefined ? Math.min(1, v.age * 1.6) : 1;
       for (let p = 0; p < v.m.parts.length; p++) {
         const id = v.m.parts[p] + (D > (v.m.len > 7 ? 26000 : v.m.len > 1.8 ? 9000 : 2600) * this.fine ? '~' : ''), I = this.inst[id], i = this.n[id]; if (i >= I.instanceMatrix.count) continue; let x = v.X, y = v.Y, z = v.Z, dx = v.dx, dz = v.dz;

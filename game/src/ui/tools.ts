@@ -4,6 +4,8 @@ import { ROAD, type RoadType } from '../data/roads';
 import { MODES, ZONES } from '../data/rules';
 import { fmt, PROBLEMS, type Bld } from '../sim/game';
 import type { Edge } from '../sim/net';
+import { TUNNEL } from '../sim/transit';
+import { curve, lengths, sail } from '../sim/water';
 import type { UI } from './ui';
 
 export interface Pt { x: number; z: number; mx: number; my: number }
@@ -128,28 +130,38 @@ export class RazeTool implements Tool {
 
 export class LineTool implements Tool {
   id = 'jarat'; stops: number[] = []; private fresh = new Set<number>();
-  constructor(private ui: UI, public mode: Mode) { this.draw(); }
-  private near(p: Pt): number { let best = -1, bd = MODES[this.mode].station ? 40 : 12; for (const s of this.ui.g.tr.allStops()) if (s.mode === this.mode) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; best = s.id; } } return best; }
-  private draw() { const T = this.ui.g.tr; this.ui.w.showRoutes(true, -2, this.stops.map(i => T.stops[i]).filter(s => !!s)); }
+  /** Bends of a metro tunnel after each stop; the last list still waits for its station. */
+  private via: [number, number][][] = [];
+  constructor(private ui: UI, public mode: Mode) { const had = new Set([...ui.g.tr.allStops()].map(s => s.id)), q = ui.g.gate(mode); if (q && !had.has(q.id)) this.fresh.add(q.id); ui.w.metro.show(mode === 'metro'); this.draw(); }
+  private near(p: Pt): number { let best = -1, br = 1; for (const s of this.ui.g.tr.allStops()) if (s.mode === this.mode) { const r = Math.hypot(s.x - p.x, s.z - p.z) / (s.ext ? 60 : s.b !== undefined ? 40 : 12); if (r < br) { br = r; best = s.id; } } return best; }
+  private at(i: number): [number, number] { const s = this.ui.g.tr.stops[i]!; return [s.x, s.z]; }
+  /** The course so far, with the pointer as its end when given. */
+  private trace(end?: [number, number]): [number, number][][] {
+    const S = this.stops.filter(i => this.ui.g.tr.stops[i]); if (this.mode === 'metro') { const P = S.flatMap((s, i) => [this.at(s), ...(this.via[i] ?? [])]); if (end) P.push(end); return P.length > 1 ? curve(P) : []; }
+    if (this.mode === 'hajo') return S.slice(1).map((s, i) => sail(this.ui.g.map, ...this.at(S[i]), ...this.at(s)) ?? [this.at(S[i]), this.at(s)]); return [];
+  }
+  private draw(end?: [number, number]) { const T = this.ui.g.tr; this.ui.w.showRoutes(true, -2, this.stops.map(i => T.stops[i]).filter(s => !!s), this.trace(end), this.via.flat()); }
   move(p: Pt) {
     const { g, w } = this.ui, M = MODES[this.mode], s = this.near(p); w.hideGhost();
     if (s >= 0) { const q = g.tr.stops[s]!; w.brush(q.x, q.z, 7, M.color, 1); const i = this.stops.indexOf(s); this.ui.tip(i === 0 && this.stops.length > 2 ? 'Körjárat bezárása' : i === this.stops.length - 1 && i > 0 ? 'Járat befejezése' : q.name); return; }
+    if (this.mode === 'metro' && this.stops.length) { const L = this.trace([p.x, p.z]), m = L.reduce((s, q) => s + lengths(q)[q.length - 1], 0); this.draw([p.x, p.z]); this.ui.tip(`Alagút: ${Math.round(m)} m, ${fmt(m * TUNNEL)}. Kattints ide egy kanyarhoz, vagy a következő állomásra.`); return; }
     if (M.station) { this.ui.tip(`Kattints egy ${M.stop === 'állomás' ? 'állomásra' : M.stop === 'kikötő' ? 'hajóállomásra' : 'pályaudvarra'}`, true); return; }
     const e = g.net.pickEdge(p.x, p.z, 6); if (!e) { this.ui.tip('Megállót út mellé tehetsz', true); return; } const ok = g.tr.fits(this.mode, e.e), at = g.net.at(e.e, e.s); w.brush(at.x, at.z, 6, ok ? M.color : '#e5533c', at.y + .5); this.ui.tip(ok ? `Új megálló: ${g.street(e.e.id)}` : this.mode === 'villamos' ? 'Ezen az úton nincs villamospálya' : this.mode === 'troli' ? 'Ezen az úton nincs felsővezeték' : 'Itt nem jár busz', !ok);
   }
   down(p: Pt) {
     const { g } = this.ui, s = this.near(p); if (s >= 0) { const i = this.stops.indexOf(s); if (i === 0 && this.stops.length > 2) { this.finish(true); return; } if (i >= 0 && i === this.stops.length - 1 && i > 0) { this.finish(); return; } if (i < 0) this.stops.push(s); }
+    else if (this.mode === 'metro' && this.stops.length) (this.via[this.stops.length - 1] ??= []).push([p.x, p.z]);
     else { if (MODES[this.mode].station) { this.ui.toast(`Előbb építs ${this.mode === 'metro' ? 'metróállomásokat' : this.mode === 'vonat' ? 'vasútállomásokat a sínek mellé' : this.mode === 'hajo' ? 'hajóállomásokat a vízpartra' : 'felvonóállomásokat'} az Épületek menüből.`, 'baj'); return; } const e = g.net.pickEdge(p.x, p.z, 6); if (!e || !g.tr.fits(this.mode, e.e)) { this.ui.toast('Ide nem kerülhet megálló', 'baj'); return; } const at = g.net.at(e.e, e.s), q = g.tr.addStop(this.mode, e.e.id, e.s, at.x, at.z, g.street(e.e.id)); this.fresh.add(q.id); this.stops.push(q.id); g.emit({ t: 'line' }); }
     this.draw(); this.ui.refreshTray();
   }
   finish(loop = false) {
     const g = this.ui.g; if (this.stops.length < 2) { this.ui.toast('Legalább két megálló kell', 'baj'); return; }
-    const l = g.newLine(this.mode, [...this.stops], loop); if (typeof l === 'string') { this.ui.toast(l, 'baj'); return; }
-    this.fresh.clear(); this.stops = []; this.ui.toast(`Elindult a ${l.name} ${MODES[this.mode].line}`, 'jo'); this.ui.setTool(null); this.ui.lineId = l.id; this.ui.openPanel('jaratok');
+    const S = this.stops, bends = this.via.flatMap((pts, i) => pts?.length && (S[i + 1] !== undefined || loop) ? [{ a: S[i], b: S[i + 1] ?? S[0], pts }] : []), l = g.newLine(this.mode, [...S], loop, bends); if (typeof l === 'string') { this.ui.toast(l, 'baj'); return; }
+    for (const id of l.stops) this.fresh.delete(id); this.stops = []; this.via = []; this.ui.toast(`Elindult a ${l.name} ${MODES[this.mode].line}`, 'jo'); this.ui.setTool(null); this.ui.lineId = l.id; this.ui.openPanel('jaratok');
   }
   key(k: string) { if (k === 'Enter') { this.finish(); return true; } return false; }
-  cancel() { const id = this.stops.pop(); if (id === undefined) return false; if (this.fresh.delete(id)) this.ui.g.dropStop(id); this.draw(); this.ui.refreshTray(); return true; }
-  close() { for (const id of this.fresh) this.ui.g.dropStop(id); this.ui.w.hideGhost(); this.ui.w.showRoutes(false); }
+  cancel() { const bend = this.via[this.stops.length - 1]; if (bend?.length) { bend.pop(); this.draw(); return true; } const id = this.stops.pop(); if (id === undefined) return false; if (this.fresh.delete(id)) this.ui.g.dropStop(id); this.draw(); this.ui.refreshTray(); return true; }
+  close() { for (const id of this.fresh) this.ui.g.dropStop(id); this.ui.w.hideGhost(); this.ui.w.showRoutes(false); this.ui.w.metro.show(false); }
 }
 
 export class DistrictTool implements Tool {
