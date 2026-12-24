@@ -1,7 +1,7 @@
 // Boots the renderer, grows the town shown behind the menu, then runs the game loop.
 import './ui/style.css';
 import { World } from './render/world';
-import { town } from './sim/demo';
+import { SAMPLE, town } from './sim/demo';
 import { Game } from './sim/game';
 import { problemAtlas } from './ui/art';
 import { UI } from './ui/ui';
@@ -17,7 +17,7 @@ async function boot() {
   try { world = new World(canvas); } catch (e) { console.error(e); $('boot-bar').remove(); $('boot-text').textContent = 'A játékhoz WebGL 2 kell. Kapcsold be a hardveres gyorsítást a böngésző beállításaiban, vagy próbáld másik böngészővel.'; return; }
   const phone = matchMedia('(pointer: coarse)').matches; world.quality = phone ? 'alacsony' : 'magas';
   await step('Anyagok és textúrák', 20); await world.init(); (world.city.icons.material as import('three').ShaderMaterial).uniforms.tI.value = await problemAtlas();
-  await step('Mintaváros építése', 45); const sample = new Game('folyo', 3); sample.city = 'Mintaváros'; town(sample, 34); sample.msgs.length = 0; const json = sample.save();
+  await step('Mintaváros építése', 45); const sample = new Game('folyo', SAMPLE.seed); sample.city = 'Mintaváros'; town(sample, SAMPLE.months); sample.msgs.length = 0; const json = sample.save();
   await step('Házak felállítása', 75); const ui = new UI(world, $('ui'), canvas); ui.demo = () => Game.load(json);
   const show = (g: Game) => { world.setGame(g); world.hour = 16.6; world.autoTime = false; world.look(-440, 100, 560); world.p.copy(world.pT); world.dist = 560; world.tilt = world.tiltT = .42; world.yaw = world.yawT = .4; };
   show(sample); const showMenu = ui.menu.bind(ui); ui.menu = (sub = '') => { const back = ui.playing; showMenu(sub); if (back) show(Game.load(json)); };

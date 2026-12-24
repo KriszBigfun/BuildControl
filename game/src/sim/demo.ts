@@ -5,9 +5,21 @@ import type { Game } from './game';
 
 export class Mayor {
   log: string[] = []; private ring = 0; private was = 0; private ind = 0;
-  constructor(public g: Game, public ox: number, public oz: number) {}
+  constructor(public g: Game, public ox: number, public oz: number) { this.lines = this.plan(); }
   road(x0: number, z0: number, x1: number, z1: number, t: string, c?: [number, number]): boolean { const n = this.g.net, a = n.snap(x0, z0, 0), b = n.snap(x1, z1, 0), p = n.plan(a, b, c?.[0] ?? (a.x + b.x) / 2, c?.[1] ?? (a.z + b.z) / 2, ROAD[t]); const ok = this.g.buildRoad(p); if (!ok) this.log.push(`road ${t} ${x0},${z0}-${x1},${z1}: ${p.why || 'pénz'}`); return ok; }
-  put(id: string, x: number, z: number, r = 260): boolean { const g = this.g, d = DEF[id]; for (let q = 0; q <= r; q += 14) for (let a = 0; a < 6.28; a += q ? Math.max(.25, 14 / q) : 9) { const X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q, m = g.aim(d, X, Z); if (m.ok && !m.doomed.length) { const b = g.place(d, X, Z); if (typeof b !== 'string') return true; this.log.push(`${id}: ${b}`); return false; } } this.log.push(`${id}: nincs hely`); return false; }
+  /** Streets this town will still need: [x0, z0, x1, z1, type]. Buildings must not block them. */
+  private plan(): [number, number, number, number, string][] {
+    const { ox: x, oz: z } = this, s = z + 88, L: [number, number, number, number, string][] = [];
+    for (const k of [80, 200, 320, 440, 560]) L.push([x + k, s, x + k, s + 528, k === 320 ? 'gyujto_ker' : 'lako_fas']); for (let n = 1; n <= 6; n++) L.push([x + 80, s + n * 88, x + 560, s + n * 88, n % 2 ? 'lakoutca' : 'gyujto']);
+    for (const k of [80, 320]) L.push([x + k, z - 330, x + k, z - 730, 'ipari']); for (let n = 1; n <= 4; n++) L.push([x + 80, z - 330 - n * 100, x + 320, z - 330 - n * 100, 'ipari']);
+    for (const k of [176, 264, 352, 440, 528]) L.push([x + 80, z + k, x - 520, z + k, 'lako_park']); for (let n = 1; n <= 5; n++) L.push([x + 80 - n * 120, z + 176, x + 80 - n * 120, z + 528, 'gyujto_fa']); return L;
+  }
+  private lines: ReturnType<Mayor['plan']>;
+  private blocks(id: string, m: { x: number; z: number; rot: number }): boolean {
+    const l = DEF[id].lot, W = l[0] * 4 - .3, D = l[1] * 4 - .3, c = Math.cos(m.rot), s = Math.sin(m.rot), nu = Math.ceil(W / 2), nv = Math.ceil(D / 2);
+    for (let i = -nu; i <= nu; i++) for (let j = -nv; j <= nv; j++) { const u = W * i / nu, v = D * j / nv, X = m.x + u * c + v * s, Z = m.z - u * s + v * c; for (const [a, b, e, f, t] of this.lines) { const w = ROAD[t].width / 2 - .1; if (X > Math.min(a, e) - w && X < Math.max(a, e) + w && Z > Math.min(b, f) - w && Z < Math.max(b, f) + w) return true; } } return false;
+  }
+  put(id: string, x: number, z: number, r = 260): boolean { const g = this.g, d = DEF[id]; for (let q = 0; q <= r; q += 14) for (let a = 0; a < 6.28; a += q ? Math.max(.25, 14 / q) : 9) { const X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q, m = g.aim(d, X, Z); if (m.ok && !m.doomed.length && !this.blocks(id, m)) { const b = g.place(d, X, Z); if (typeof b !== 'string') return true; this.log.push(`${id}: ${b}`); return false; } } this.log.push(`${id}: nincs hely`); return false; }
   /** Main avenue with side streets; blocks are about 88 x 104 m. */
   core() {
     const { ox: x, oz: z } = this; this.road(x, z, x + 300, z, 'gyujto_fa'); this.road(x + 300, z, x + 620, z, 'gyujto_fa');
@@ -40,5 +52,7 @@ export class Mayor {
     if (L.length > 1) g.tr.addLine('busz', L); if (M.length > 1) g.tr.addLine('busz', M);
   }
 }
+/** The town behind the start menu: a healthy one with spare capacity everywhere. */
+export const SAMPLE = { seed: 11, months: 40 };
 /** Simulates a town for some months. */
 export function town(g: Game, months: number, onMonth?: (m: number, y: Mayor) => void): Mayor { const s = g.start(), y = new Mayor(g, s.x, s.z); y.first(); for (let m = 1; m <= months; m++) { for (let i = 0; i < 30; i++) g.step(); y.tick(); if (m === 10) y.buses(); onMonth?.(m, y); } return y; }

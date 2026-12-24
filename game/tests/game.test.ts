@@ -17,7 +17,7 @@ describe('city simulation', () => {
     const s = g.save(), h = Game.load(s); expect([...h.all()].length).toBe([...g.all()].length); expect([...h.net.all()].length).toBe([...g.net.all()].length); expect(h.money).toBeCloseTo(g.money, 1); expect(h.pop).toBeCloseTo(g.pop, -1); expect([...h.tr.allLines()].filter(l => l.ok).length).toBe([...g.tr.allLines()].filter(l => l.ok).length);
     for (let i = 0; i < 60; i++) h.step(); expect(h.pop).toBeGreaterThan(g.pop * .85); expect(s.length).toBeLessThan(3e6);
   });
-  it('reacts to high taxes', () => { const h = Game.load(g.save()), p = h.pop, inc = sum(h.last.in); h.tax.R = 20; for (let i = 0; i < 30; i++) h.step(); expect(sum(h.last.in)).toBeGreaterThan(inc); for (let i = 0; i < 300; i++) h.step(); expect(h.hap).toBeLessThan(g.hap - 6); expect(h.pop).toBeLessThan(p); });
+  it('reacts to high taxes', () => { const h = Game.load(g.save()), p = h.pop, inc = h.last.in.lakossagi; h.tax.R = 20; for (let i = 0; i < 30; i++) h.step(); expect(h.last.in.lakossagi).toBeGreaterThan(inc); for (let i = 0; i < 300; i++) h.step(); expect(h.hap).toBeLessThan(g.hap - 6); expect(h.pop).toBeLessThan(p); });
   it('suffers without power', () => { const h = Game.load(g.save()); for (const b of [...h.all()]) if (DEF[b.def].stats.power) h.raze(b.id); for (let i = 0; i < 40; i++) h.step(); expect([...h.all()].some(b => b.prob.includes('aram'))).toBe(true); expect(h.hap).toBeLessThan(g.hap); });
   it('customizes, extends and upgrades a building', () => {
     const h = Game.load(g.save()); h.money = 9000; h.best = 1e5; const b = [...h.all()].find(q => q.def === 'altalanos')!; expect(b).toBeDefined(); const c0 = h.mul(b), m0 = h.money;
