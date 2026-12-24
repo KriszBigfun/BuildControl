@@ -63,7 +63,10 @@ export class Game {
 
   constructor(public map: MapId = 'folyo', public seed = 7) {
     this.net = new Net(map); this.tr = new Transit(this.net); this.rand = rng(seed);
-    this.net.onBlocked = id => { const b = this.blds[id]; return !b ? null : b.own ? 'fixed' : 'grow'; };
+    this.net.onBlocked = id => {
+      const b = this.blds[id]; if (!b) return null; const l = DEF[b.def].lot, W = l[0] * 4 - .3, D = l[1] * 4 - .3, c = Math.cos(b.rot), s = Math.sin(b.rot), nu = Math.ceil(W * 2 / 1.2), nv = Math.ceil(D * 2 / 1.2), pts: [number, number][] = [];
+      for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = -W + 2 * W * i / nu, v = -D + 2 * D * j / nv; pts.push([b.x + u * c + v * s, b.z - u * s + v * c]); } return { fixed: b.own, pts };
+    };
     const z = <T>(f: (k: Good) => T) => Object.fromEntries((Object.keys(GOODS) as Good[]).map(k => [k, f(k)])) as Record<Good, T>;
     this.stock = z(() => 20); this.market = z(() => 1); this.flow = z(() => ({ made: 0, used: 0, net: 0 }));
     for (const k of ZONE_IDS) this.vac[k] = [];
@@ -101,7 +104,7 @@ export class Game {
     const t = this.net.settle(); for (const l of this.tr.allLines()) this.tr.route(l);
     this.dirty = true; this.emit({ t: 'net', ...t }); this.emit({ t: 'line' }); this.vacancies();
   }
-  private railStop(s: Stop) { let best = 40; for (const e of this.net.near(s.x, s.z, 90)) if (this.net.type(e).rail) { const q = this.net.nearest(e, s.x, s.z); if (q.d < best) { best = q.d; s.e = e.id; s.s = q.s; } } }
+  private railStop(s: Stop) { let best = 50; for (const e of this.net.near(s.x, s.z, 100)) if (this.net.type(e).rail) { const q = this.net.nearest(e, s.x, s.z); if (q.d < best) { best = q.d; s.e = e.id; s.s = q.s; } } }
   buildRoad(p: Plan): boolean { if (!p.ok || !this.pay('epitkezes', p.cost)) return false; for (const i of p.doomed) this.remove(i); this.made = { edges: this.net.build(p), cost: this.free ? 0 : p.cost }; this.commit(); return true; }
   /** What the last buildRoad created, so that the player can take it back. */
   made: { edges: number[]; cost: number } = { edges: [], cost: 0 };
@@ -113,7 +116,7 @@ export class Game {
   newLine(mode: Mode, stops: number[], loop = false): Line | string {
     if (!this.open(MODES[mode].unlock)) return `${MODES[mode].unlock} lakosnál nyílik meg`; if (new Set(stops).size < 2) return 'Legalább két megálló kell';
     const l = this.tr.addLine(mode, stops); l.loop = loop; l.n = 2; this.tr.route(l); const cost = this.tr.vehicle(l).cost * 2;
-    if (!l.ok) { this.tr.lines[l.id] = undefined; return 'A megállók között nincs járható útvonal'; } if (!this.pay('epitkezes', cost)) { this.tr.lines[l.id] = undefined; return 'Nincs elég pénz a járművekre'; }
+    if (!l.ok) { this.tr.lines[l.id] = undefined; return mode === 'vonat' ? 'Az állomásokat nem köti össze sín. A vágány legyen legfeljebb 50 méterre az állomástól.' : 'A megállók között nincs járható útvonal'; } if (!this.pay('epitkezes', cost)) { this.tr.lines[l.id] = undefined; return 'Nincs elég pénz a járművekre'; }
     this.emit({ t: 'line' }); return l;
   }
   setFleet(l: Line, n: number): string | null { n = clamp(Math.round(n), 1, 30); const c = this.tr.vehicle(l).cost, d = n - l.n; if (d > 0 && !this.pay('epitkezes', c * d)) return 'Nincs elég pénz'; if (d < 0 && !this.free) this.money += -d * c * .4; l.n = n; this.emit({ t: 'line' }); return null; }
@@ -138,18 +141,32 @@ export class Game {
     for (let i = -W; i <= W + .01; i += W / Math.ceil(W / .75)) for (let j = -D; j <= D + .01; j += D / Math.ceil(D / .75)) { const k = ras(x + i * c + j * s, z - i * s + j * c); if (k < 0) return null; out.add(k); }
     return [...out];
   }
+  /** The place of a building at one side of a road, set back far enough that a bend does not cut into its front. */
+  private stand(d: Def, e: Edge, s: number, side: 1 | -1): { x: number; z: number; rot: number } {
+    const p = this.net.at(e, s), [rx, rz] = right(p.dx, p.dz), nx = rx * side, nz = rz * side, half = this.net.type(e).width / 2 + .2, W = d.lot[0] * 4 - .3; let back = 0;
+    for (let i = -4; i <= 4; i++) { const u = W * i / 4; back = Math.max(back, half - this.net.nearest(e, p.x + nx * half + p.dx * u, p.z + nz * half + p.dz * u).d); }
+    const off = half + (back > .05 ? Math.min(7, back * 1.15) : 0) + d.lot[1] * 4; return { x: p.x + nx * off, z: p.z + nz * off, rot: Math.atan2(-nx, -nz) };
+  }
+  /** Exact overlap of a footprint with roads and other buildings; null outside the map. */
+  private clash(d: Def, x: number, z: number, rot: number): { road: boolean; ids: number[] } | null {
+    const c = Math.cos(rot), s = Math.sin(rot), W = d.lot[0] * 4 - .3, D = d.lot[1] * 4 - .3, near = this.foot(d, x, z, rot, -2.2); if (!near) return null; const ids = new Set<number>();
+    for (const k of near) { const id = this.net.bld[k]; if (!id || ids.has(id)) continue; const b = this.blds[id]; if (!b) continue; const l = DEF[b.def].lot, w2 = l[0] * 4 - .3, d2 = l[1] * 4 - .3, c2 = Math.cos(b.rot), s2 = Math.sin(b.rot), dx = b.x - x, dz = b.z - z;
+      let apart = false; for (const [ax, az] of [[c, -s], [s, c], [c2, -s2], [s2, c2]]) { const r = W * Math.abs(ax * c - az * s) + D * Math.abs(ax * s + az * c) + w2 * Math.abs(ax * c2 - az * s2) + d2 * Math.abs(ax * s2 + az * c2); if (Math.abs(dx * ax + dz * az) >= r) { apart = true; break; } } if (!apart) ids.add(id); }
+    const nu = Math.ceil(W / .75), nv = Math.ceil(D / .75); for (let i = -nu; i <= nu; i++) for (let j = -nv; j <= nv; j++) { const u = W * i / nu, v = D * j / nv; if (this.net.onRoad(x + u * c + v * s, z - u * s + v * c)) return { road: true, ids: [...ids] }; }
+    return { road: false, ids: [...ids] };
+  }
   /** Where a building would stand for a cursor position, snapped to the nearest road. */
   aim(d: Def, x: number, z: number): { ok: boolean; why: string; x: number; z: number; rot: number; e: number; s: number; doomed: number[] } {
     const no = (why: string, o = {}) => ({ ok: false, why, x, z, rot: 0, e: -1, s: 0, doomed: [], ...o }), D = d.lot[1] * 8;
     let best: { e: Edge; s: number; d: number; side: 1 | -1 } | null = null;
     for (const e of this.net.near(x, z, D + 40)) { const t = this.net.type(e); if (t.cat === 'palya' || t.rail || e.py[0] > .5 || e.py[e.n] > .5) continue; const q = this.net.nearest(e, x, z), dd = Math.abs(q.d - t.width / 2 - D / 2); if (q.d < D + t.width / 2 + 24 && (!best || dd < best.d)) best = { e, s: q.s, d: dd, side: q.side }; }
     if (!best) return no('Út mellé kell építeni');
-    const e = best.e, W = d.lot[0] * 4, s = e.len > 2 * W ? clamp(best.s, W + Math.max(1, e.cutA * .6), e.len - W - Math.max(1, e.cutB * .6)) : e.len / 2, p = this.net.at(e, s), [rx, rz] = right(p.dx, p.dz), nx = rx * best.side, nz = rz * best.side, off = this.net.type(e).width / 2 + .2 + D / 2, X = p.x + nx * off, Z = p.z + nz * off, rot = Math.atan2(-nx, -nz), at = { x: X, z: Z, rot, e: e.id, s };
-    const cells = this.foot(d, X, Z, rot); if (!cells || !inMap(X, Z, 12)) return no('A térkép szélén kívül', at);
-    const doomed = new Set<number>(); for (const k of cells) { if (this.net.road[k]) return no('Út van a helyén', at); const id = this.net.bld[k]; if (id) { if (this.blds[id]?.own) return no('Foglalt terület', at); doomed.add(id); } }
+    const e = best.e, W = d.lot[0] * 4, s = e.len > 2 * W ? clamp(best.s, W + Math.max(1, e.cutA * .6), e.len - W - Math.max(1, e.cutB * .6)) : e.len / 2, { x: X, z: Z, rot } = this.stand(d, e, s, best.side), at = { x: X, z: Z, rot, e: e.id, s };
+    const hit = this.clash(d, X, Z, rot); if (!hit || !inMap(X, Z, 12)) return no('A térkép szélén kívül', at);
+    if (hit.road) return no('Út van a helyén', at); if (hit.ids.some(id => this.blds[id]?.own)) return no('Foglalt terület', at);
     let wet = 1e9; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = X + (i * Math.cos(rot) * W + j * Math.sin(rot) * D / 2), b = Z + (-i * Math.sin(rot) * W + j * Math.cos(rot) * D / 2); if (height(this.map, a, b) < -.3) return no('Vízben nem lehet építeni', at); wet = Math.min(wet, shore(this.map, X - Math.sin(rot) * D / 2, Z - Math.cos(rot) * D / 2)); }
     if (d.stats.needsWater && wet > 34) return no('Vízpartra kell építeni, a víz felé háttal', at);
-    return { ok: true, why: '', ...at, doomed: [...doomed] };
+    return { ok: true, why: '', ...at, doomed: hit.ids };
   }
   price(d: Def, custom: Partial<Params> = {}): number { const p = params(d, custom); return Math.round(d.cost * (.4 + .6 * p.floors / d.floors[0]) * p.sx * (1 + p.mods.reduce((s, m) => s + (MODS[m]?.cost ?? 0), 0))); }
   place(d: Def, x: number, z: number, custom: Partial<Params> = {}): Bld | string {
@@ -163,7 +180,7 @@ export class Game {
   street(e: number): string { const E = this.net.edges[e]; if (!E) return 'Névtelen'; const h = Math.abs(Math.round(E.cx / 90) * 31 + Math.round(E.cz / 90) * 17), t = this.net.type(E); return `${this.streets[h % this.streets.length]} ${t.cat === 'fout' ? 'út' : t.cat === 'gyalogos' ? 'sétány' : t.cat === 'palya' ? 'pálya' : 'utca'}`; }
   private stopName(e: number) { return this.street(e).replace(/ (út|utca|sétány|pálya)$/, (_m, k) => k === 'utca' ? ' utca' : k === 'út' ? ' út' : ''); }
   private spawn(d: Def, x: number, z: number, rot: number, e: number, s: number, own: boolean, custom: Partial<Params> = {}, lk = 0): Bld {
-    const b: Bld = { id: this.blds.length, def: d.id, x, z, rot, e, s, look: lk, custom, level: 1, own, pop: 0, work: 0, edu: this.edu, hap: 60, xp: 0, age: 0, built: 0, eff: 1, prob: [], fire: 0, bad: 0, dead: false, cust: 0, cov: SVC_IDS.map(() => 0), load: 0, cells: this.foot(d, x, z, rot, .4) ?? [] };
+    const b: Bld = { id: this.blds.length, def: d.id, x, z, rot, e, s, look: lk, custom, level: 1, own, pop: 0, work: 0, edu: this.edu, hap: 60, xp: 0, age: 0, built: 0, eff: 1, prob: [], fire: 0, bad: 0, dead: false, cust: 0, cov: SVC_IDS.map(() => 0), load: 0, cells: this.foot(d, x, z, rot) ?? [] };
     this.blds.push(b); for (const k of b.cells) if (!this.net.bld[k]) this.net.bld[k] = b.id; this.emit({ t: 'bld+', id: b.id }); return b;
   }
   remove(id: number) {
@@ -217,8 +234,8 @@ export class Game {
     const opts: [Def, number][] = []; for (const d of DEFS) if (d.zone === zone && this.open(d.unlock) && d.lot[0] <= run.length) for (let i = 0; i + d.lot[0] <= run.length; i++) if (Math.min(...ds.slice(i, i + d.lot[0])) >= d.lot[1]) { opts.push([d, i]); break; }
     if (!opts.length) return false;
     const wgt = opts.map(([d]) => (1 + d.lot[0] * d.lot[1] * .12) * (d.unlock ? 1 + Math.min(1, this.best / (d.unlock * 6)) : .9)), tot = wgt.reduce((a, b) => a + b, 0); let r = this.rand() * tot, k = 0; while (k < wgt.length - 1 && (r -= wgt[k]) > 0) k++;
-    const [d, at] = opts[k], cs = run.slice(at, at + d.lot[0]), s = (cs[0].s + cs[cs.length - 1].s) / 2, p = this.net.at(e, s), [rx, rz] = right(p.dx, p.dz), nx = rx * c0.side, nz = rz * c0.side, off = this.net.type(e).width / 2 + .2 + d.lot[1] * 4, x = p.x + nx * off, z = p.z + nz * off, rot = Math.atan2(-nx, -nz), cells = this.foot(d, x, z, rot, 1);
-    if (!cells || cells.some(q => this.net.road[q] || this.net.bld[q])) return false;
+    const [d, at] = opts[k], cs = run.slice(at, at + d.lot[0]), s = (cs[0].s + cs[cs.length - 1].s) / 2, { x, z, rot } = this.stand(d, e, s, c0.side), hit = this.clash(d, x, z, rot);
+    if (!hit || hit.road || hit.ids.length) return false;
     this.spawn(d, x, z, rot, e.id, s, false, {}, this.rand() * 6 | 0); this.vac[zone] = V.filter(c => !cs.includes(c)); return true;
   }
 
@@ -454,7 +471,7 @@ export class Game {
     for (const [x, z, y, ext] of o.nodes) g.net.addNode(x, z, y, !!ext); for (const [a, b, cx, cz, t, v0, v1] of o.edges) g.net.addEdge(a, b, cx, cz, ROAD[t] ? t : 'lakoutca').vol = [v0, v1];
     un(o.zone, g.zone); un(o.dist, g.dist); const nofl = ['v', 'map', 'seed', 'nodes', 'edges', 'blds', 'stops', 'lines', 'zone', 'dist', 'roads', 'F']; for (const k of Object.keys(o)) if (!nofl.includes(k)) (g as unknown as Record<string, unknown>)[k] = o[k];
     [g.soil, g.noise, g.beauty, g.land, g.crime].forEach((f, i) => f.set(o.F[i]));
-    for (const b of o.blds as Bld[]) { if (!DEF[b.def]) { g.blds.push(undefined); continue; } const q = { ...b, id: g.blds.length, cells: g.foot(DEF[b.def], b.x, b.z, b.rot, .4) ?? [] }; g.blds.push(q); for (const k of q.cells) if (!g.net.bld[k]) g.net.bld[k] = q.id; }
+    for (const b of o.blds as Bld[]) { if (!DEF[b.def]) { g.blds.push(undefined); continue; } const q = { ...b, id: g.blds.length, cells: g.foot(DEF[b.def], b.x, b.z, b.rot) ?? [] }; g.blds.push(q); for (const k of q.cells) if (!g.net.bld[k]) g.net.bld[k] = q.id; }
     g.tr.stops = o.stops; g.tr.stops.forEach((s, i) => { if (s) s.id = i; }); g.tr.lines = (o.lines as Line[]).map((l, i) => ({ ...l, id: i, legs: [] }));
     g.sumFx(); g.commit(); g.utilities(); g.services(); g.labour(); g.ev.length = 0; g.rand = rng(g.seed + g.day); return g;
   }

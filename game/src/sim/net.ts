@@ -26,7 +26,8 @@ export class Net {
   bld = new Int32Array(RN * RN);             // building id over each square
   private hash = new Map<number, number[]>(); private claims = new Map<number, Col[]>();
   version = 0; dirtyE = new Set<number>(); dirtyN = new Set<number>();
-  onBlocked?: (building: number) => 'grow' | 'fixed' | null;
+  /** Whether a building may be cleared for a road, and points covering its footprint. */
+  onBlocked?: (building: number) => { fixed: boolean; pts: [number, number][] } | null;
   constructor(public map: MapId) {}
 
   *all(): Generator<Edge> { for (const e of this.edges) if (e) yield e; }
@@ -90,7 +91,7 @@ export class Net {
     if (c.len < 12) bad('Túl rövid');
     if (Math.abs(a.y - b.y) / c.len > .13) bad('Túl meredek, kezdd távolabbról');
     if (a.node !== undefined && a.node === b.node) bad('Ugyanaz a csomópont');
-    let bridge = 0; const doomed = new Set<number>(), ends = [a, b], ds = c.len / c.n;
+    let bridge = 0; const doomed = new Set<number>(),  ends = [a, b], ds = c.len / c.n;
     for (let i = 0; i <= c.n; i++) {
       if (!inMap(c.px[i], c.pz[i], -1)) bad('A térkép határán kívül');
       if (height(this.map, c.px[i], c.pz[i]) < -.6 || c.py[i] > 2) bridge += ds;
@@ -118,10 +119,10 @@ export class Net {
     for (let i = 0; i <= hits.length; i++) if (((hits[i]?.t ?? 1) - (hits[i - 1]?.t ?? 0)) * c.len < 9) bad('Túl közeli csomópontok');
     // squeezing in beside another road, water at the ends, buildings underneath
     for (let i = 0; i <= c.n; i++) {
-      const [rx, rz] = right(c.tx[i], c.tz[i]), joint = Math.min(...[...ends.map(q => [q.x, q.z]), ...hits.map(h => [h.x, h.z])].map(q => Math.hypot(q[0] - c.px[i], q[1] - c.pz[i])));
+      const joint = Math.min(...[...ends.map(q => [q.x, q.z]), ...hits.map(h => [h.x, h.z])].map(q => Math.hypot(q[0] - c.px[i], q[1] - c.pz[i])));
       for (const e of cand) { const q = this.nearest(e, c.px[i], c.pz[i]), lim = (type.width + this.type(e).width) / 2 - .6; if (q.d < lim && joint > lim * 2.3 + 5 && Math.abs(this.at(e, q.s).y - c.py[i]) < 5) bad('Túl közel egy másik úthoz'); }
-      for (let o = -type.width / 2 + .6; o <= type.width / 2; o += 1.8) { const k = ras(c.px[i] + rx * o, c.pz[i] + rz * o), id = k < 0 ? 0 : this.bld[k]; if (id) { const kind = this.onBlocked?.(id); if (kind === 'fixed') bad('Egy épület útban van'); else if (kind) doomed.add(id); } }
     }
+    for (const [id, fixed] of this.under(c as Edge, type.width / 2 - .15)) if (fixed) bad('Egy épület útban van'); else doomed.add(id);
     for (const q of [[a, c.tx[0], c.tz[0]], [b, -c.tx[c.n], -c.tz[c.n]]] as [End, number, number][]) if (q[0].node !== undefined || q[0].edge !== undefined) for (const [dx, dz] of this.dirs(q[0])) if (dx * q[1] + dz * q[2] > .92) bad('Túl éles szögben csatlakozik');
     P.doomed = [...doomed]; P.bridge = bridge; P.cost = Math.round(type.cost * (c.len + bridge * 5) * 10) / 10; P.ok = !P.why;
     return P;
@@ -197,9 +198,13 @@ export class Net {
   }
   /** Buildings a wider replacement road would hit. */
   widen(e: Edge, t: RoadType): number[] {
-    const hit = new Set<number>(), k = Math.ceil(e.len / 2);
-    for (let i = 0; i <= k; i++) { const p = this.at(e, e.len * i / k), [rx, rz] = right(p.dx, p.dz); for (let o = -t.width / 2 + .8; o <= t.width / 2 - .6; o += 1.6) { const q = ras(p.x + rx * o, p.z + rz * o); if (q >= 0 && this.bld[q]) hit.add(this.bld[q]); } }
-    return [...hit];
+    return this.under(e, t.width / 2 - 1.5).map(q => q[0]);   // a wider street may take a strip of the front gardens
+  }
+  /** Buildings within r of a road's centre line, and whether the player placed them. */
+  private under(c: Edge, r: number): [number, boolean][] {
+    const near = new Set<number>(), k = Math.ceil(c.len / 1.5), out: [number, boolean][] = [];
+    for (let i = 0; i <= k; i++) { const p = this.at(c, c.len * i / k), [rx, rz] = right(p.dx, p.dz); for (let o = -r - 2; o <= r + 2; o += 1.5) { const q = ras(p.x + rx * o, p.z + rz * o), id = q < 0 ? 0 : this.bld[q]; if (id) near.add(id); } }
+    for (const id of near) { const b = this.onBlocked?.(id); if (b?.pts.some(([x, z]) => this.nearest(c, x, z).d < r)) out.push([id, b.fixed]); } return out;
   }
 
   /** Refresh junction setbacks and the building columns around everything that changed. Returns the touched ids. */
@@ -241,6 +246,8 @@ export class Net {
   private cellAt(c: Col, j: number): [number, number] { return [c.x + c.nx * (4 + 8 * j), c.z + c.nz * (4 + 8 * j)]; }
   cell = this.cellAt;
   private release(e: Edge) { for (const c of e.cols) for (let j = 0; j < c.n; j++) { const [x, z] = this.cellAt(c, j), k = this.ck(x, z), l = this.claims.get(k); if (l) { const r = l.filter(q => q !== c); if (r.length) this.claims.set(k, r); else this.claims.delete(k); } } e.cols = []; }
+  /** Whether a point lies on a carriageway or pavement. The raster only rules points out: its 2 m cells overhang slanted roads. */
+  onRoad(x: number, z: number, m = .15): boolean { const k = ras(x, z); if (k < 0 || !this.road[k]) return false; for (const e of this.near(x, z, 30)) if (this.nearest(e, x, z).d < this.type(e).width / 2 - m) return true; return false; }
   private columns(e: Edge) {
     const T = this.type(e); if (!T.zone || Math.max(this.nodes[e.a]!.y, this.nodes[e.b]!.y) > .5) return;
     const u = e.len - Math.max(e.cutA, 1) - Math.max(e.cutB, 1), n = Math.floor((u + .5) / 8); if (n < 1) return;
@@ -249,7 +256,7 @@ export class Net {
       const p = this.at(e, s0 + i * 8), [rx, rz] = right(p.dx, p.dz), nx = rx * side, nz = rz * side, off = T.width / 2 + .2, c: Col = { e: e.id, side, i, s: s0 + i * 8, x: p.x + nx * off, z: p.z + nz * off, nx, nz, n: 0 };
       for (let j = 0; j < DEPTH; j++) {
         const [x, z] = this.cellAt(c, j); let ok = inMap(x, z, 10) && height(this.map, x, z) > -.15;
-        if (ok) for (const [a, b] of [[0, 0], [-3, -3], [3, -3], [3, 3], [-3, 3]]) { const X = x + p.dx * a + nx * b, Z = z + p.dz * a + nz * b, k = ras(X, Z); if (k < 0 || this.road[k] || height(this.map, X, Z) < -.3) { ok = false; break; } }
+        if (ok) for (const [a, b] of [[0, 0], [-3, -3], [3, -3], [3, 3], [-3, 3]]) { const X = x + p.dx * a + nx * b, Z = z + p.dz * a + nz * b, k = ras(X, Z); if (k < 0 || this.onRoad(X, Z) || height(this.map, X, Z) < -.3) { ok = false; break; } }
         if (ok) loop: for (let q = -1; q <= 1; q++) for (let r = -1; r <= 1; r++) for (const o of this.claims.get(this.ck(x + q * 8, z + r * 8)) ?? []) for (let m = 0; m < o.n; m++) { if (o === c) continue; const [X, Z] = this.cellAt(o, m); if (Math.hypot(X - x, Z - z) < 6.6) { ok = false; break loop; } }
         if (!ok) break;
         c.n++; const k = this.ck(x, z), l = this.claims.get(k); if (l) l.push(c); else this.claims.set(k, [c]);
