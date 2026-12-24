@@ -17,6 +17,7 @@ export const chamfer = (w: number, d: number, c: number, x = 0, y = 0): [number,
   return ([[-X + c, -Y], [X - c, -Y], [X, -Y + c], [X, Y - c], [X - c, Y], [-X + c, Y], [-X, Y - c], [-X, -Y + c]] as [number, number][]).map(p => [p[0] + x, p[1] + y]);
 };
 
+const DOORS: Record<string, string> = { frame_brown: '#8a5a3a', frame_green: '#4a7a62', green: '#3f7a58', blue: '#2f6aa8', red: '#c4473a', frame_dark: '#3b4148' };
 /** Calls fn(side index, length) in the local frame of every wall of a CCW footprint. */
 export function sides(g: Geo, poly: [number, number][], z: number, fn: (i: number, L: number) => void) {
   poly.forEach((a, i) => {
@@ -101,10 +102,10 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
       for (let j = 0; j < n; j++) {
         const a = j * bw, b = a + bw, m = (a + b) / 2, acc = s.accent && s.checker && (j * 7 + f * 3 + i) % 4 === 0 ? s.accent : s.wall;
         if (f === 0 && front && s.door !== false && j === n >> 1) {      // entrance
-          const dw = Math.min(.9, bw * .3);
-          win(g, a, b, zz, zz + fh, [m - dw, m + dw, zz + .02, zz + Math.min(fh - .3, 2.6)], { ...s, frame: s.trim ?? 'white' }, s.wall, 2, 1);
-          g.quad(m - dw + .08, m + dw - .08, zz + .04, zz + 2.0, g.lod ? -.07 : (s.depth ?? .2) - .07, s.shutters || 'frame_brown');
-          if (!g.lod) { g.box(m - dw - .25, -1.1, zz + 2.75, m + dw + .25, 0, zz + 2.88, trim, 'k'); g.light(m, -1, zz + 2.6, 5); }
+          const base = f0 === 0 ? 0 : 0, sw = (bw - 1.5) / 2;
+          if (sw > .75) { g.quad(m - .75, m + .75, zz, zz + fh, 0, s.wall); for (const q of [-1, 1]) win(g, q < 0 ? a : m + .75, q < 0 ? m - .75 : b, zz, zz + fh, [q < 0 ? a + sw * .22 : m + .75 + sw * .22, q < 0 ? m - .75 - sw * .22 : b - sw * .22, zz + fh * .3, zz + Math.min(fh - .3, 2.3)], s, s.wall, 1, 1); } else g.quad(a, b, zz, zz + fh, 0, s.wall);
+          g.prop('door', m, base, zz + .02, 0, 1, DOORS[s.shutters ?? ''] ?? DOORS[s.frame ?? ''] ?? ['#3d6b73', '#b5533c', '#4a6b4f', '#2f4a6d', '#d9a441'][g.pos.length % 5]); g.light(m, -1, zz + 2.6, 5);
+          if (!g.lod) { g.box(m - .95, -1.0, zz + 2.62, m + .95, 0, zz + 2.72, trim, 'k'); }
           continue;
         }
         const bal = s.balcony && !(i & 1) && f > 0 && (j + (s.checker ? f : 0)) % (s.every ?? 2) === 0;
@@ -228,16 +229,13 @@ export function barrel(g: Geo, x: number, y: number, w: number, d: number, z: nu
 
 // ---- roof equipment and yard -------------------------------------------
 
-export function hvac(g: Geo, x: number, y: number, z: number, w = 2.4, d = 1.5, h = 1.3) {
-  g.cbox(x, y, z + .15, w, d, h, 'pvc', '');
-  if (!g.lod) { g.cyl(x - w * .22, y, z + h + .15, z + h + .3, .4, 'steel_dark', .4, 10, 'black'); g.cyl(x + w * .22, y, z + h + .15, z + h + .3, .4, 'steel_dark', .4, 10, 'black'); }
-}
+export function hvac(g: Geo, x: number, y: number, z: number, w = 2.4, d = 1.5, h = 1.3) { g.prop('hvac', x, y, z, 0, [w / 2.2, d / 1.4, h / 1.25]); g.prop('vent', x + w * .5 + .7, y - d * .3, z); }
 export function roofKit(g: Geo, n = 3) {
   const f = g.roofs[g.roofs.length - 1];
   if (!f || f.w < 5 || f.d < 4) return;
   for (let i = 0; i < n; i++) hvac(g, f.x + (i - (n - 1) / 2) * Math.min(4.5, f.w / n), f.y + f.d * .18, f.z, 1.8 + g.r(), 1.3, 1 + g.r() * .5);
 }
-export function chimney(g: Geo, x: number, y: number, z: number, h: number, key = 'brick_red') { g.cbox(x, y, z, .75, .75, h, key); g.cbox(x, y, z + h, .9, .9, .12, 'concrete', ''); g.cyl(x, y, z + h + .1, z + h + .45, .14, 'rust', .12, 8); }
+export function chimney(g: Geo, x: number, y: number, z: number, h: number, key = 'brick_red') { if (key === 'brick_red') { g.prop('chimney', x, y, z + Math.max(0, h - 1)); if (h > 1.05) g.cbox(x, y, z, .74, .74, h - .98, key); return; } g.cbox(x, y, z, .75, .75, h, key); g.cbox(x, y, z + h, .9, .9, .12, 'concrete', ''); g.cyl(x, y, z + h + .1, z + h + .45, .14, 'rust', .12, 8); }
 export function stack(g: Geo, x: number, y: number, z: number, h: number, r: number, key = 'brick_red') {
   const at = (t: number) => r * (1 - .42 * t);
   g.cyl(x, y, z, z + h * .7, r, key, at(.7), 22, null);
@@ -258,9 +256,13 @@ export function fence(g: Geo, pts: [number, number][], h = 1.1, key = 'wood_warm
     });
   }
 }
-export function hedge(g: Geo, x0: number, y0: number, x1: number, y1: number, h = 1.1) { g.box(x0, y0, 0, x1, y1, h, 'hedge'); }
-export function lamp(g: Geo, x: number, y: number, h = 4.5) { g.cyl(x, y, 0, h, .06, 'steel_dark', .05, 6); g.sphere(x, y, h + .15, .2, 'lamp', 1, false, 8); g.light(x, y, h, 10); }
-export function bench(g: Geo, x: number, y: number, rot = 0) { g.at(x, y, 0, rot, () => { g.box(-.9, -.22, .4, .9, .22, .47, 'wood_warm', ''); g.box(-.9, .2, .55, .9, .26, .9, 'wood_warm', ''); g.box(-.75, -.2, 0, -.68, .24, .4, 'steel_dark'); g.box(.68, -.2, 0, .75, .24, .4, 'steel_dark'); }); }
+/** Clipped hedge: a plain core for the distance and leafy pieces near the camera. */
+export function hedge(g: Geo, x0: number, y0: number, x1: number, y1: number, h = 1.1) {
+  g.box(x0 + .06, y0 + .06, 0, x1 - .06, y1 - .06, h - .07, 'hedge'); const X = x1 - x0, Y = y1 - y0, along = X > Y, L = along ? X : Y, W = along ? Y : X, n = Math.max(1, Math.round(L / 1.5)); if (n > 60) return;
+  for (let i = 0; i < n; i++) { const t = (i + .5) / n; g.prop('hedge', along ? x0 + X * t : (x0 + x1) / 2, along ? (y0 + y1) / 2 : y0 + Y * t, 0, (along ? 0 : 90) + (i % 2) * 180, [L / n, W / .7, h]); }
+}
+export function lamp(g: Geo, x: number, y: number, h = 4.5) { const k = h / 4.05; g.prop('lampP', x, y, 0, 0, k); g.light(x, y, h, 10); }
+export function bench(g: Geo, x: number, y: number, rot = 0) { g.prop('bench', x, y, 0, rot); }
 export function bed(g: Geo, x0: number, y0: number, x1: number, y1: number, c = '#c8506a') {
   g.box(x0, y0, 0, x1, y1, .16, 'soil');
   const n = g.lod ? 0 : Math.min(60, (x1 - x0) * (y1 - y0) * 6);
@@ -269,30 +271,16 @@ export function bed(g: Geo, x0: number, y0: number, x1: number, y1: number, c = 
 /** Marked car park with a few parked cars. */
 export function parking(g: Geo, x0: number, y0: number, x1: number, y1: number, fill = .6) {
   g.box(x0, y0, 0, x1, y1, .06, 'asphalt');
-  const cols = ['#b9bcc0', '#22262b', '#8f1d1a', '#27456b', '#e8e8e4', '#4d5257'], n = Math.floor((x1 - x0) / 2.6), rows = Math.max(1, Math.floor((y1 - y0) / 8.5));
+  const cols = ['#d5d9dc', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c'], n = Math.floor((x1 - x0) / 2.6), rows = Math.max(1, Math.floor((y1 - y0) / 8.5));
   for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) {
     const x = x0 + 1.3 + i * 2.6 + ((x1 - x0) - n * 2.6) / 2, y = y0 + 2.7 + r * 8.5;
     g.flat(x - 1.33, y - 2.4, x - 1.25, y + 2.4, .075, 'paint_white');
     if (g.r() < fill) carBox(g, x, y, cols[g.r() * 6 | 0]);
   }
 }
-/** A parked car: shaped body, glass cabin with pillars, lamps and wheels; about ninety triangles. */
-export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.round(x * 7.3 + y * 3.1)) % 3) {
-  const L = k === 1 ? 2 : 2.25, w = .89, tall = k === 2, wz = tall ? 1.02 : .9, h = tall ? 1.68 : 1.43, bk = k === 0 ? L - .8 : L - .12;
-  type P = [number, number, number];
-  g.at(x, y, .06, 0, () => {
-    const pr: [number, number][] = [[-L, .42], [-L + .1, .28], [L - .1, .28], [L, .45], [L - .02, wz - .08], [L - .14, wz], [-L + 1, wz], [-L + .18, wz - .17], [-L, wz - .32]], n = pr.length;
-    for (let i = 0; i < n; i++) { if (i === 1) continue; const [a0, a1] = pr[(i + 1) % n], [b0, b1] = pr[i]; g.face([[-w, a0, a1], [w, a0, a1], [w, b0, b1], [-w, b0, b1]], c); }
-    g.face(pr.map(([a, z]) => [w, a, z] as P), c); g.face(pr.map(([a, z]) => [-w, a, z] as P).reverse(), c);
-    const f0 = -L + .95, f1 = -L + 1.65, r1 = bk - (k === 0 ? .55 : .34), X = w * .94, T = w * .78, A: P = [-X, f0, wz], B: P = [X, f0, wz], C: P = [X, bk, wz], D: P = [-X, bk, wz], a: P = [-T, f1, h], b: P = [T, f1, h], q: P = [T, r1, h], d: P = [-T, r1, h];
-    g.face([A, B, b, a], 'black'); g.face([B, C, q, b], 'black'); g.face([C, D, d, q], 'black'); g.face([D, A, a, d], 'black'); g.face([a, b, q, d], c);
-    if (g.lod) return;
-    const m = (f0 + bk) / 2 + .12, M = f1 + (r1 - f1) * (m - f0) / (bk - f0); for (const s of [-1, 1]) { const e = .012 * s, p: P[] = [[s * X + e, m - .06, wz], [s * X + e, m + .06, wz], [s * T + e, M + .05, h], [s * T + e, M - .05, h]]; g.face(s > 0 ? p : p.reverse(), c); }
-    for (const s of [-1, 1]) { g.quad(s * w * .7 - .2, s * w * .7 + .2, wz - .36, wz - .22, -L - .012, 'offwhite'); g.box(s * w * .72 - .17, L - .02, wz - .3, s * w * .72 + .17, L + .02, wz - .14, 'red', 'bf'); }
-    for (const s of [-1, 1]) for (const v of [-L + .82, L - .78]) { const R = .32, o = Array.from({ length: 8 }, (_, i): P => [s * (w + .02), v + Math.cos(i * .785 + .39) * R, R + Math.sin(i * .785 + .39) * R]), u = o.map((_, i): P => [s * (w + .032), v + Math.cos(i * .785 + .39) * R * .5, R + Math.sin(i * .785 + .39) * R * .5]); g.face(s > 0 ? o : o.reverse(), 'rubber'); g.face(s > 0 ? u : u.reverse(), 'steel'); }
-  });
-}
-const CARS = ['#c9ccd0', '#23272c', '#8f1d1a', '#2b4f7d', '#ecece8', '#565b61', '#3c5a48', '#b88a3a', '#6b2f3a', '#7fa3bd'];
+/** A parked car. */
+export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.round(x * 7.3 + y * 3.1)) % 3) { g.prop(['sedan', 'hatch', 'suv'][k], x, y, .06, 0, 1, c); }
+const CARS = ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c', '#a9483f', '#8fb7d3'];
 /** Paved strip from the street with, more often than not, a car on it. `y1` is where it ends. */
 export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length]); }
 /** What people keep behind the house: terrace, vegetables, shed, swing, trampoline, washing line, sandpit. */
@@ -300,10 +288,10 @@ export function garden(g: Geo, x0: number, y0: number, x1: number, y1: number) {
   const w = x1 - x0, d = y1 - y0, n = Math.min(4, Math.floor(w / 4.2)), R = Array.from({ length: 9 }, () => g.r()); if (n < 1 || d < 2.6) return; const all = ['terasz', 'agyas', 'kamra', 'hinta', 'trambulin', 'kotel', 'homok', 'agyas'], s = w / n, k0 = Math.floor(R[0] * 8);
   for (let i = 0; i < n; i++) {
     const t = i ? all[(k0 + i * 3) % 8] : 'terasz', x = x0 + (i + .5) * s, y = y0 + 1.7 + R[i + 1] * Math.max(0, d - 3.4), e = Math.min(1.5, d / 2 - .1);
-    if (t === 'terasz') { g.box(x - 1.9, y0 - .2, 0, x + 1.9, y0 + 2.6, .1, 'wood_grey'); if (!g.lod) { g.cbox(x, y0 + 1.2, .1, 1.3, .8, .72, 'wood_warm'); for (const [a, b] of [[-1, .9], [1, .9], [0, 2], [0, .3]]) g.cbox(x + a, y0 + b, .1, .42, .42, .46, 'white'); umbrella(g, x + 1.3, y0 + 2, ['canvas_red', 'canvas_cream'][Math.floor(R[5] * 2)]); } }
+    if (t === 'terasz') { g.box(x - 1.9, y0 - .2, 0, x + 1.9, y0 + 2.6, .1, 'wood_grey'); g.at(0, 0, .1, 0, () => umbrella(g, x, y0 + 1.2, ['canvas_red', 'canvas_cream', 'canvas_green'][Math.floor(R[5] * 3)])); }
     else if (t === 'agyas') { const L = Math.min(4.6, d - .6); for (let r = 0; r < 3; r++) { const X = x - 1.5 + r * 1.15; g.box(X, y0 + .4, 0, X + .8, y0 + .4 + L, .22, 'wood_grey', 'b', 'soil'); if (!g.lod) for (let q = 0; q < L / .52 - 1; q++) g.cbox(X + .4, y0 + .8 + q * .52, .2, .34, .34, .2 + (q * 7 + r) % 3 * .1, r === 1 && q % 3 === 0 ? '#c8402f' : 'leaf', 'b'); } }
     else if (t === 'kamra') { g.cbox(x, y1 - 1.5, 0, 2.6, 2.1, 2, R[6] < .5 ? 'wood_warm' : 'wood_grey'); g.face([[x - 1.5, y1 - 2.8, 1.95], [x + 1.5, y1 - 2.8, 1.95], [x + 1.5, y1 - 1.5, 2.75], [x - 1.5, y1 - 1.5, 2.75]], 'slate'); g.face([[x + 1.5, y1 - .2, 1.95], [x - 1.5, y1 - .2, 1.95], [x - 1.5, y1 - 1.5, 2.75], [x + 1.5, y1 - 1.5, 2.75]], 'slate'); g.quad(x - .45, x + .45, .05, 1.8, y1 - 2.57, 'frame_dark'); }
-    else if (t === 'hinta') { if (g.lod) continue; for (const a of [-1.4, 1.4]) { g.tube([x + a, y - 1, 0], [x + a, y, 2.2], .05, 'red', 4); g.tube([x + a, y + 1, 0], [x + a, y, 2.2], .05, 'red', 4); } g.tube([x - 1.4, y, 2.2], [x + 1.4, y, 2.2], .05, 'red', 4); for (const a of [-.6, .6]) { for (const b of [-.2, .2]) g.tube([x + a + b, y, 2.2], [x + a + b, y, .5], .015, 'steel', 3); g.cbox(x + a, y, .45, .5, .2, .05, 'wood_warm', ''); } }
+    else if (t === 'hinta') g.prop(R[7] < .6 ? 'swing' : 'slide', x, y, 0, R[7] < .6 ? 0 : 180, .92, ['#e8604c', '#3f9fd8', '#f0b429'][Math.floor(R[8] * 3)]);
     else if (t === 'trambulin') { g.cyl(x, y, .62, .72, e, 'blue', e, 16, null); g.cyl(x, y, .7, .72, e - .22, 'black', e - .22, 16); if (!g.lod) for (let q = 0; q < 6; q++) { const a = q * 1.047; g.cyl(x + Math.cos(a) * e, y + Math.sin(a) * e, 0, 2.1, .03, 'steel', .03, 4, null); } }
     else if (t === 'kotel') { if (g.lod) continue; for (const a of [-1.7, 1.7]) g.cyl(x + a, y, 0, 1.9, .05, 'steel', .05, 5); g.tube([x - 1.7, y, 1.8], [x + 1.7, y, 1.8], .012, 'white', 3); ['#e8e4da', '#5b86b0', '#c9574a', '#e6d9a8'].forEach((c, q) => { const a = x - 1.4 + q * .75; g.box(a, y - .015, 1, a + .6, y + .015, 1.78, c, ''); }); }
     else { g.box(x - 1.2, y - 1.1, 0, x + 1.2, y + 1.1, .22, 'wood_warm', 'b', 'sand'); if (!g.lod) { g.cbox(x + .4, y, .2, .3, .3, .22, 'red'); g.cbox(x - .5, y + .4, .2, .22, .22, .18, 'paint_yellow'); } }
@@ -312,8 +300,8 @@ export function garden(g: Geo, x0: number, y0: number, x1: number, y1: number) {
 export function silo(g: Geo, x: number, y: number, r: number, h: number, key = 'corrugated') { g.cyl(x, y, 0, h, r, key, r, 20, null); g.cyl(x, y, h, h + r * .55, r * 1.03, 'steel', .2, 20); }
 export function tank(g: Geo, x: number, y: number, r: number, h: number, key = 'white') { g.cyl(x, y, 0, h, r, key, r, 24); g.cyl(x, y, h * .8, h * .84, r + .06, 'steel_dark', r + .06, 24, null); if (!g.lod) railing(g, Array.from({ length: 13 }, (_, i) => [x + r * .97 * Math.cos(i * Math.PI / 6), y + r * .97 * Math.sin(i * Math.PI / 6)] as [number, number]), h, .9, 'paint_yellow'); }
 export function basin(g: Geo, x: number, y: number, r: number, liquid = 'water') { g.cyl(x, y, 0, 1.3, r, 'concrete', r, 28, null); g.cyl(x, y, 1.0, 1.02, r - .35, liquid, r - .35, 28); g.cyl(x, y, 1.02, 1.3, r - .35, 'concrete', r, 28, null); g.box(x - r, y - .35, 1.35, x + r, y + .35, 1.5, 'steel_dark', ''); g.cyl(x, y, 1, 2, .5, 'concrete', .5, 10); }
-export function container(g: Geo, x: number, y: number, z: number, c: string, rot = 0) { g.at(x, y, z, rot, () => g.box(-3, -1.2, 0, 3, 1.2, 2.6, 'corrugated' + c, '')); }
-export function flag(g: Geo, x: number, y: number, h = 9) { g.cyl(x, y, 0, h, .07, 'steel', .04, 7); ['#3f7a4d', '#f2f0ea', '#b8323a'].forEach((c, i) => { for (const s of [0, 1]) g.face(s ? [[x + 2, y + .3, h - 1.6 + i * .5], [x, y, h - 1.6 + i * .5], [x, y, h - 1.1 + i * .5], [x + 2, y + .3, h - 1.1 + i * .5]] : [[x, y, h - 1.6 + i * .5], [x + 2, y + .3, h - 1.6 + i * .5], [x + 2, y + .3, h - 1.1 + i * .5], [x, y, h - 1.1 + i * .5]], c); }); }
+export function container(g: Geo, x: number, y: number, z: number, c: string, rot = 0) { g.prop('container', x, y, z, rot, 1, c); }
+export function flag(g: Geo, x: number, y: number, h = 9) { g.prop('flag', x, y, 0, 0, h / 9); }
 export function helipad(g: Geo, x: number, y: number, z: number, r = 5) { g.cyl(x, y, z, z + .35, r, 'concrete', r, 24, 'court_green'); g.flat(x - 1.5, y - 1.9, x - .9, y + 1.9, z + .37, 'paint_white'); g.flat(x + .9, y - 1.9, x + 1.5, y + 1.9, z + .37, 'paint_white'); g.flat(x - .9, y - .3, x + .9, y + .3, z + .37, 'paint_white'); }
 export function columns(g: Geo, x0: number, x1: number, y: number, z: number, h: number, n: number, key = 'stone', r = .42) { for (let i = 0; i < n; i++) { const x = x0 + (x1 - x0) * i / (n - 1); g.cbox(x, y, z, r * 2.5, r * 2.5, .3, key); g.cyl(x, y, z + .3, z + h - .3, r, key, r * .86, 14, null); g.cbox(x, y, z + h - .3, r * 2.5, r * 2.5, .3, key, ''); } }
 /** Classical portico with a pediment, projecting from y towards -y. */
@@ -326,6 +314,6 @@ export function portico(g: Geo, x: number, y: number, w: number, z: number, h: n
 }
 export function clock(g: Geo, x: number, y: number, z: number, r = 1) { g.at(x, y, z, 0, () => { const n = 20; g.face(Array.from({ length: n }, (_, i) => [Math.cos(2 * Math.PI * i / n) * r, -.08, Math.sin(2 * Math.PI * i / n) * r] as [number, number, number]), 'offwhite'); g.box(-.05, -.12, 0, .05, -.09, r * .8, 'black', ''); g.box(0, -.12, -.05, r * .55, -.09, .05, 'black', ''); }); }
 export function crane(g: Geo, x: number, y: number, h: number, arm: number, key = 'paint_yellow') { for (const [a, b] of [[-.7, -.7], [.7, -.7], [.7, .7], [-.7, .7]]) g.box(x + a - .08, y + b - .08, 0, x + a + .08, y + b + .08, h, key); for (let z = 0; z < h - 2; z += 2.4) { g.tube([x - .7, y - .7, z], [x + .7, y - .7, z + 2.4], .04, key, 3); g.tube([x + .7, y + .7, z], [x - .7, y + .7, z + 2.4], .04, key, 3); } g.box(x - arm * .3, y - .5, h, x + arm, y + .5, h + .25, key, ''); g.tube([x, y, h + 3.5], [x + arm * .9, y, h + .3], .05, key, 4); g.tube([x, y, h + 3.5], [x - arm * .28, y, h + .3], .05, key, 4); g.box(x - .4, y - .4, h, x + .4, y + .4, h + 3.6, key); g.cbox(x - arm * .26, y, h - 1, 1.6, 1.2, 1.4, 'concrete', ''); }
-export function fountain(g: Geo, x: number, y: number, r = 3) { g.cyl(x, y, 0, .6, r, 'stone', r, 24); g.cyl(x, y, .6, .62, r - .35, 'water', r - .35, 24); g.cyl(x, y, .5, 1.6, .35, 'stone', .25, 10); g.cyl(x, y, 1.6, 1.8, .3, 'stone', 1.1, 16, 'water'); g.cyl(x, y, 1.8, 2.5, .12, 'glass', .02, 6); }
+export function fountain(g: Geo, x: number, y: number, r = 3) { g.prop('fountain', x, y, 0, 0, [r, r, r * .62 + .6]); }
 export function pool(g: Geo, x0: number, y0: number, x1: number, y1: number) { g.box(x0 - .9, y0 - .9, 0, x1 + .9, y1 + .9, .18, 'wood_grey'); g.flat(x0, y0, x1, y1, .2, 'water'); }
-export function umbrella(g: Geo, x: number, y: number, c = 'canvas_red') { g.cyl(x, y, 0, 2.2, .03, 'steel', .03, 5); g.cyl(x, y, 2.0, 2.6, 1.3, c, .05, 8); g.cyl(x, y, .7, .75, .5, 'wood_warm', .5, 10); for (const [a, b] of [[.8, 0], [-.8, 0], [0, .8]]) g.cbox(x + a, y + b, 0, .4, .4, .45, 'wood_grey'); }
+export function umbrella(g: Geo, x: number, y: number, c = 'canvas_red') { const p = c.includes('green') ? '#5fae8b' : c.includes('cream') ? '#f3e6c4' : '#e8604c'; g.prop('cafe', x, y, 0, (x * 37 + y * 11) % 360, 1, p); }

@@ -21,13 +21,13 @@ async function boot() {
   await step('Házak felállítása', 75); const ui = new UI(world, $('ui'), canvas); ui.demo = () => Game.load(json);
   const show = (g: Game) => { world.setGame(g); world.hour = 16.6; world.autoTime = false; world.look(-440, 100, 560); world.p.copy(world.pT); world.dist = 560; world.tilt = world.tiltT = .42; world.yaw = world.yawT = .4; };
   show(sample); const showMenu = ui.menu.bind(ui); ui.menu = (sub = '') => { const back = ui.playing; showMenu(sub); if (back) show(Game.load(json)); };
-  const begin = ui.start.bind(ui); ui.start = (g, story) => { begin(g, story); world.hour = 9.5; world.autoTime = true; };
+  const begin = ui.start.bind(ui); ui.start = (g, story, hold) => { begin(g, story, hold); world.hour = 9.5; world.autoTime = true; };
 
   let last = performance.now();
   const loop = (now: number) => {
     const dt = Math.min(.1, (now - last) / 1000); last = now;
     if (ui.playing) ui.tick(dt); else { world.speed = 1; world.yawT += dt * .025; world.drain(() => { }); }
-    world.frame(dt); requestAnimationFrame(loop);
+    ui.snd.tick(dt, ui.playing ? ui.amb : null); world.frame(dt); requestAnimationFrame(loop);
   };
   addEventListener('resize', () => world.resize());
   Object.assign(window, { BC: { ui, world } });   // handy for tests and tinkering

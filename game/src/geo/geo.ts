@@ -1,10 +1,12 @@
 // Geometry builder. Authoring space: x right, y INTO the building (front faces -y), z up, metres.
 // finish() converts to three.js space (x, z, -y), so a building's front faces +Z there.
 
+import { stamp } from './kit';
+
 export const LAYERS = ['plain', 'brick_red', 'brick_yellow', 'brick_dark', 'plaster', 'concrete', 'stone', 'slate', 'seam', 'corrugated', 'tile_red',
   'tile_brown', 'wood_warm', 'wood_grey', 'asphalt', 'pavers', 'grass', 'gravel', 'bark', 'solar', 'cobble', 'sand', 'crops', 'panel', 'alu', 'tile_light', 'brick_white'];
 const TILE: Record<string, number> = {
-  brick_red: 2.1, brick_yellow: 2.1, brick_dark: 2.1, brick_white: 2.1, plaster: 4, concrete: 5, stone: 3.2, slate: 3.2, seam: 3, corrugated: 2.4, tile_red: 3.6,
+  brick_red: 2.1, brick_yellow: 2.1, brick_dark: 2.1, brick_white: 2.1, plaster: 4, concrete: 6, stone: 3.2, slate: 3.2, seam: 3, corrugated: 2.4, tile_red: 3.6,
   tile_brown: 3.6, tile_light: 3.6, wood_warm: 1.4, wood_grey: 1.4, asphalt: 6, pavers: 3, grass: 9, gravel: 3, bark: 1.2, solar: 1.7, cobble: 2.6, sand: 6, crops: 9, panel: 5.8, alu: 3.6,
 };
 const METAL: Record<string, number> = { seam: 0.55, corrugated: 0.4, alu: 0.35 };
@@ -14,15 +16,17 @@ export const WIN_HOME = 100, WIN_OFFICE = 101, SIGN = 102;
 type Flat = [number, number, number, number, number, number];
 const FLAT: Record<string, Flat> = {
   paint: [1, 1, 1, .28, .1, 0], head: [1, .95, .85, .3, 0, 1], tail: [1, .05, .03, .4, 0, .8],
-  white: [.82, .82, .80, .45, 0, 0], offwhite: [.70, .66, .58, .55, 0, 0], frame_dark: [.035, .037, .04, .4, .2, 0], frame_brown: [.12, .062, .035, .5, 0, 0],
-  frame_green: [.05, .11, .085, .45, 0, 0], black: [.015, .015, .016, .5, 0, 0], steel: [.52, .53, .54, .35, .8, 0], steel_dark: [.085, .086, .088, .5, .25, 0],
+  white: [.82, .82, .80, .45, 0, 0], offwhite: [.70, .66, .58, .55, 0, 0], frame_dark: [.052, .06, .07, .45, .1, 0], frame_brown: [.12, .062, .035, .5, 0, 0],
+  frame_green: [.05, .11, .085, .45, 0, 0], black: [.03, .035, .042, .35, .1, 0], steel: [.52, .53, .54, .35, .8, 0], steel_dark: [.11, .12, .135, .5, .15, 0],
   copper: [.27, .47, .40, .62, .2, 0], gold: [.72, .50, .20, .3, .9, 0], rubber: [.02, .02, .02, .85, 0, 0], paint_white: [.78, .78, .75, .7, 0, 0],
-  paint_yellow: [.75, .52, .06, .7, 0, 0], red: [.52, .035, .025, .35, 0, 0], blue: [.035, .12, .34, .4, 0, 0], green: [.05, .20, .10, .5, 0, 0], orange: [.68, .22, .03, .5, 0, 0],
-  soil: [.075, .05, .034, .95, 0, 0], hedge: [.055, .125, .03, .8, 0, 0], leaf: [.10, .19, .04, .8, 0, 0], water: [.03, .17, .22, .06, 0, 0], glass: [.30, .40, .42, .05, .2, 0],
-  pvc: [.60, .61, .60, .5, 0, 0], rust: [.23, .09, .04, .85, .2, 0], canvas_red: [.45, .06, .05, .9, 0, 0], canvas_green: [.06, .20, .13, .9, 0, 0], canvas_cream: [.70, .62, .46, .9, 0, 0],
-  court_red: [.36, .10, .055, .9, 0, 0], court_blue: [.05, .14, .30, .9, 0, 0], court_green: [.06, .19, .09, .9, 0, 0], sludge: [.07, .075, .045, .25, 0, 0],
+  paint_yellow: [.75, .52, .06, .7, 0, 0], red: [.65, .085, .055, .4, 0, 0], blue: [.06, .24, .56, .4, 0, 0], green: [.09, .34, .19, .5, 0, 0], orange: [.80, .31, .06, .5, 0, 0],
+  soil: [.21, .135, .085, .95, 0, 0], hedge: [.135, .255, .065, .85, 0, 0], leaf: [.23, .39, .09, .85, 0, 0], water: [.06, .36, .43, .06, 0, 0], glass: [.30, .40, .42, .05, .2, 0],
+  pvc: [.60, .61, .60, .5, 0, 0], rust: [.23, .09, .04, .85, .2, 0], canvas_red: [.68, .13, .10, .9, 0, 0], canvas_green: [.14, .42, .28, .9, 0, 0], canvas_cream: [.82, .74, .58, .9, 0, 0],
+  court_red: [.62, .20, .11, .9, 0, 0], court_blue: [.10, .30, .55, .9, 0, 0], court_green: [.16, .40, .22, .9, 0, 0], sludge: [.07, .075, .045, .25, 0, 0],
   lamp: [1, .74, .42, .5, 0, 1], glow_warm: [1, .66, .30, .5, 0, .6], glow_cool: [.45, .75, 1, .5, 0, .6], glow_red: [1, .08, .05, .5, 0, 1], strip: [1, .82, .60, .5, 0, .45],
   tl_red: [1, .04, .02, .5, 0, 1], tl_green: [.05, 1, .30, .5, 0, 1],
+  gloss: [.022, .024, .028, .32, .1, 0], carglass: [.055, .095, .13, .08, .45, 0], chrome: [.72, .73, .75, .18, .9, 0], alloy: [.50, .52, .55, .3, .55, 0], roofwhite: [.80, .80, .77, .5, 0, 0], bellows: [.04, .043, .05, .8, 0, 0],
+  deck: [.52, .30, .13, .7, 0, 0], graphite: [.055, .062, .072, .5, .1, 0],
 };
 
 export const srgb = (hex: string): [number, number, number] => {
@@ -57,6 +61,8 @@ export function rng(seed: number) {
 
 export interface Packed { pos: Float32Array; nor: Int8Array; uv: Float32Array; col: Uint8Array; aM: Uint8Array; idx: Uint32Array }
 export interface Spot { x: number; z: number; kind: number; s: number }
+/** A model from the Blender kit standing in the world: three.js coordinates, turned about the vertical axis. `c` is the paint. */
+export interface Prop { n: string; x: number; y: number; z: number; r: number; s: [number, number, number]; c: [number, number, number] }
 export interface Light { x: number; y: number; z: number; r: number }
 type P3 = [number, number, number];
 
@@ -65,7 +71,7 @@ export const signs = { slot: (_text: string, _bg: string, _fg: string): [number,
 
 export class Geo {
   pos: number[] = []; nor: number[] = []; uvs: number[] = []; col: number[] = []; aM: number[] = []; idx: number[] = [];
-  trees: Spot[] = []; lights: Light[] = []; smoke: P3[] = [];
+  props: Prop[] = []; trees: Spot[] = []; lights: Light[] = []; smoke: P3[] = [];
   roofs: { x: number; y: number; w: number; d: number; z: number }[] = [];
   r: () => number;
   private st: [number, number, number, number, number][] = [[0, 0, 0, 1, 0]];   // x y z cos sin
@@ -192,6 +198,13 @@ export class Geo {
   tree(x: number, y: number, kind = 0, s = 1) { const [a, b] = this.world(x, y, 0); this.trees.push({ x: a, z: -b, kind, s: s * (.85 + this.r() * .3) }); }
   light(x: number, y: number, z: number, r = 9) { const [a, b, c] = this.world(x, y, z); this.lights.push({ x: a, y: c, z: -b, r }); }
   puff(x: number, y: number, z: number) { const [a, b, c] = this.world(x, y, z); this.smoke.push([a, c, -b]); }
+
+  /** Places a kit model; `s` scales it (authoring axes: width, depth, height). */
+  prop(n: string, x: number, y: number, z = 0, rot = 0, s: number | [number, number, number] = 1, paint = '#ffffff') {
+    const [a, b, c] = this.world(x, y, z), t = this.st[this.st.length - 1], k = typeof s === 'number' ? [s, s, s] : s; this.props.push({ n, x: a, y: c, z: -b, r: Math.atan2(t[4], t[3]) + rot * Math.PI / 180, s: [k[0], k[2], k[1]], c: srgb(paint) });
+  }
+  /** Turns the kit models into plain geometry, for previews. */
+  bake(far = false): this { for (const p of this.props) stamp(this, p, far); this.props = []; return this; }
 
   finish(): Packed {
     return { pos: new Float32Array(this.pos), nor: new Int8Array(this.nor), uv: new Float32Array(this.uvs), col: new Uint8Array(this.col), aM: new Uint8Array(this.aM), idx: new Uint32Array(this.idx) };

@@ -1,4 +1,6 @@
 // Contents of the side panel. Each panel returns markup; values marked data-l are refreshed while the city runs.
+import { BUS, SPEAKER, type Bus } from '../audio/audio';
+import { STATIONS } from '../audio/script';
 import { DEF, MODS, params, type Mode, type Params } from '../data/buildings';
 import { ROAD, STRIPS, SURFACES, type StripKind, type Surface } from '../data/roads';
 import { GOODS, LOANS, MILESTONES, MODES, POLICIES, STYLES, SVCS, SVC_IDS, VEHICLES, type Policy } from '../data/rules';
@@ -6,7 +8,7 @@ import { fmt, MONTH, type Bld, type BudKey, type District, type TaxKey } from '.
 import { MAPS } from '../sim/map';
 import type { Line } from '../sim/transit';
 import { QUALITY, type Quality } from '../render/world';
-import { section } from './art';
+import { section, sprite } from './art';
 import { bars, lineChart, parts } from './chart';
 import { button, clamp, el, esc, icon, meter, num, pct, slider } from './dom';
 import { BuildTool, LineTool, problemsOf, RoadTool } from './tools';
@@ -110,7 +112,7 @@ const plan: PanelFn = ui => {
 
 const building: PanelFn = ui => {
   const g = ui.g, b = g.blds[ui.sel]; if (!b) return { title: 'Épület', html: '<p>Ez az épület már nem áll.</p>' };
-  const d = DEF[b.def], t = ui.tab.epulet ?? 'adat', look = g.looks(b), k = `b${b.id}`; let h = `<div class="who"><small>${esc(g.street(b.e))}${b.own ? '' : ', magántulajdon'}</small><span class="stars" aria-label="${b.level}. szint">${[1, 2, 3, 4, 5].map(i => icon('star', i <= b.level ? 'full' : '')).join('')}</span></div>${tabs('tab:epulet', t, [['adat', 'Adatok'], ['kulso', 'Megjelenés'], ['bovit', 'Bővítés']])}`;
+  const d = DEF[b.def], t = ui.tab.epulet ?? 'adat', look = g.looks(b), k = `b${b.id}`; let h = `${sprite('epuletek', b.def, 'hero')}<div class="who"><small>${esc(g.street(b.e))}${b.own ? '' : ', magántulajdon'}</small><span class="stars" aria-label="${b.level}. szint">${[1, 2, 3, 4, 5].map(i => icon('star', i <= b.level ? 'full' : '')).join('')}</span></div>${tabs('tab:epulet', t, [['adat', 'Adatok'], ['kulso', 'Megjelenés'], ['bovit', 'Bővítés']])}`;
   if (t === 'adat') {
     const cat = live(ui, k + 'p', () => b.prob.length ? `<ul class="probs">${problemsOf(b).map(q => `<li>${icon('triangle-alert')} ${q}</li>`).join('')}</ul>` : (d.stats.svc || d.stats.power || d.stats.water || d.stats.sewage) && b.load > 1 ? `<ul class="probs"><li>${icon('triangle-alert')} Túlterhelt. Bővítsd, vagy építs mellé még egyet.</li></ul>` : `<p class="good">${icon('check')} Minden rendben.</p>`);
     h += b.built < 1 ? row('Építkezés', live(ui, k + 'e', () => pct(b.built))) : cat; if (d.stats.homes) h += row('Lakók', live(ui, k + 'l', () => `${num(b.pop)} / ${num(g.capHome(b))}`)); if (d.stats.jobs) h += row('Dolgozók', live(ui, k + 'w', () => `${num(b.work)} / ${num(g.capJob(b))}`));
@@ -153,7 +155,15 @@ const settings: PanelFn = ui => {
 
 const ranks: PanelFn = ui => { const g = ui.g; return { title: 'Városi rangok', html: `<p>Minden új rang jutalmat ad, és a lakosság növekedésével új épületek és utak nyílnak meg.</p><ol class="ranks">${MILESTONES.map((m, i) => `<li class="${i < g.mile ? 'done' : i === g.mile ? 'now' : ''}"><b>${m.name}</b><small>${num(m.pop)} lakos${m.bonus ? `, ${fmt(m.bonus)}` : ''}</small></li>`).join('')}</ol>` }; };
 
-export const PANELS = { penz: money, stat: stats, jaratok: transit, rendelet: policies, kerulet: districts, hirek: news, terv: plan, epulet: building, ut: road, tervezo: designer, beall: settings, rangok: ranks };
+const radio: PanelFn = ui => {
+  const S = ui.snd, p = S.prefs, on = (k: 'ads' | 'subs' | 'helper', b: string, t: string) => `<div class="item"><div><b>${b}</b><small>${t}</small></div><button type="button" class="switch" role="switch" aria-checked="${p[k]}" aria-label="${b}" data-a="sound" data-v="${k}"><i></i></button></div>`, st = STATIONS.find(q => q.id === p.station)!, FACE: Record<string, string> = { rev: 'zsofi', kikoto: 'bela', neon: 'volt' }, say = S.speaking;
+  return { title: 'Rádió és hang', html: `<div class="playing"><div><b>${p.radio ? S.title || st.name : 'A rádió ki van kapcsolva'}</b><small>${say ? `${SPEAKER[say.v]} beszél` : p.radio ? `${st.name} ${st.freq}` : 'Csak a város hangja szól'}</small></div>${button('skip', '', icon('skip-forward'), 'sq', `title="Következő szám" aria-label="Következő szám" ${p.radio ? '' : 'disabled'}`)}${button('radio', '', icon('power'), 'sq', `title="Rádió be vagy ki" aria-label="Rádió" aria-pressed="${p.radio}"`)}${button('mute', '', icon(p.mute ? 'volume-x' : 'volume-2'), 'sq', `title="${p.mute ? 'Hang vissza' : 'Minden hang némítása'}" aria-label="Némítás" aria-pressed="${p.mute}"`)}</div>
+    ${STATIONS.map(q => button('station', q.id, `${FACE[q.id] ? sprite('arcok', FACE[q.id]) : `<i class="mute0">${icon('music')}</i>`}<span><b>${q.name} ${q.freq}</b><small>${q.host ? `${q.host}, ` : ''}${q.mood.toLowerCase()}</small></span>`, 'station', `style="--c:${q.hue}" aria-pressed="${p.radio && q.id === p.station}"`)).join('')}
+    <h3>Hangerő</h3>${(Object.entries(BUS) as [Bus, string][]).map(([k, n]) => `<label class="slide"><span>${n}</span>${slider(`vol:${k}`, p.vol[k], 0, 1, .05, n)}<output>${pct(p.vol[k])}</output></label>`).join('')}
+    ${on('helper', 'Tanácsadók beszélnek', 'Szólnak, ha baj van vagy valami elkészült.')}${on('ads', 'Reklámok a rádióban', 'Kitalált helyi hirdetések.')}${on('subs', 'Feliratok', 'A rádió és a tanácsadók szövege is olvasható.')}` };
+};
+
+export const PANELS = { radio, penz: money, stat: stats, jaratok: transit, rendelet: policies, kerulet: districts, hirek: news, terv: plan, epulet: building, ut: road, tervezo: designer, beall: settings, rangok: ranks };
 export type PanelId = keyof typeof PANELS;
 export const isPlacing = (ui: UI) => ui.tool instanceof BuildTool || ui.tool instanceof RoadTool || ui.tool instanceof LineTool;
 export { clamp, el, ROAD, MODE_ICON };

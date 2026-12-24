@@ -14,22 +14,23 @@ interface Veh {
   m: Model; col: THREE.Color; path: [number, boolean][]; k: number; u: number; end: number; v: number; lane: number; x: number; key: number; kind: string; line?: number; leg: number; wait: number; age: number; off: number; dead?: boolean;
   j?: { p: number[]; len: number; t: number }; tr: number[]; X: number; Y: number; Z: number; dx: number; dz: number; pitch: number; stuck: number; bus?: boolean; id: number; goal?: number;
 }
-const COLS = ['#e9eaec', '#c3c7cb', '#8c9196', '#2a2e33', '#16181b', '#7d1a1a', '#b3261e', '#1f3f6e', '#2f6fb0', '#2f5a41', '#d9cbb0', '#c97b2a', '#5b6470'].map(c => new THREE.Color(...srgb(c)));
-const CLOTH = ['#b3423a', '#2f5d8a', '#e0b13a', '#3c7a55', '#e8e4da', '#7a4a86', '#38424c', '#d9774a', '#6d8fa3', '#a83a62'].map(c => new THREE.Color(...srgb(c)));
+const COLS = ['#f1f1ed', '#dfe3e5', '#a9b1b7', '#3a4047', '#23272c', '#d0463a', '#c23b30', '#2f6fb5', '#5b9bd5', '#4d8a6c', '#eadfc4', '#e8a03c', '#7d8790'].map(c => new THREE.Color(...srgb(c)));
+const CLOTH = ['#e0604f', '#3f7fc4', '#efbf45', '#4f9f78', '#f0ece2', '#9a68ad', '#4b5966', '#ee8a55', '#86b0c8', '#d2608a'].map(c => new THREE.Color(...srgb(c)));
 const KINDS: Record<string, string> = { auto: 'd', teher: 'd', busz: 'bd', troli: 'bd', villamos: 'rq', vonat: 'k' };
 
 export class Traffic {
   group = new THREE.Group(); veh: Veh[] = []; private lanes = new Map<number, Veh[]>(); private inst: Record<string, THREE.InstancedMesh> = {}; private n: Record<string, number> = {}; private sig: THREE.InstancedMesh; private sigs: { n: number; g: number; x: number; y: number; z: number; dx: number; dz: number }[] = []; private sigOf = new Map<number, number>(); private M = new THREE.Matrix4(); private t = 0; private uid = 1;
-  max = 420; maxPed = 260; stops: THREE.InstancedMesh; private g!: Game; lines = new THREE.Group(); private glow: THREE.InstancedMesh;
+  fine = 1; max = 420; maxPed = 260; stops: THREE.InstancedMesh; private g!: Game; lines = new THREE.Group(); private glow: THREE.InstancedMesh;
   constructor() {
-    const cap: Record<string, number> = { hatch: 400, sedan: 400, suv: 300, van: 160, person: 420, bike: 160, truck: 120, tractor: 90, trailer: 90 };
-    for (const id of Object.keys(PARTS)) { const c = cap[id] ?? 90, m = new THREE.InstancedMesh(geometry(PARTS[id]()), id === 'person' ? walker : painted, c); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, COLS[0]); this.inst[id] = m; if (id !== 'rotor' && id !== 'stop') this.group.add(m); }
+    const cap: Record<string, number> = { hatch: 400, sedan: 400, suv: 300, van: 160, person: 160, person2: 160, person3: 160, person4: 160, bike: 160, truck: 120, tractor: 90, trailer: 90 };
+    for (const id of Object.keys(PARTS)) { const c = cap[id.replace('~', '')] ?? 90, m = new THREE.InstancedMesh(geometry(PARTS[id]()), id.startsWith('person') ? walker : painted, c); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, COLS[0]); this.inst[id] = m; if (id !== 'rotor' && id !== 'stop') this.group.add(m); }
     this.stops = this.inst.stop; this.group.add(this.stops, this.lines); const sg = new THREE.SphereGeometry(.15, 8, 6); this.sig = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ toneMapped: false }), 1200); this.sig.count = 0; this.sig.frustumCulled = false; this.sig.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(this.sig);
     const gg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, .5); this.glow = new THREE.InstancedMesh(gg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform float k; void main(){float y=1.-u.y;float d=abs(u.x-.5)*2.;float w=mix(.35,1.,y);gl_FragColor=vec4(vec3(1.,.9,.7)*pow(1.-y,1.4)*smoothstep(w,w*.2,d)*smoothstep(0.,.08,y)*.42*k,1.);}' }), 600); this.glow.count = 0; this.glow.frustumCulled = false; this.glow.renderOrder = 3; this.group.add(this.glow);
   }
   get rotor() { return this.inst.rotor; }
   setGame(g: Game) { this.g = g; this.veh = []; this.lanes.clear(); this.netChanged(); this.transit(); }
 
+  private walkerOf() { return MODELS[['person', 'person2', 'person3', 'person4'][Math.random() * 4 | 0]]; }
   // ---- lanes and lights ---------------------------------------------------------
   private strips(e: Edge, fwd: boolean, kinds: string): Strip[] { const d = fwd ? 1 : -1, S = this.g.net.type(e).strips; for (const k of kinds) { const r = S.filter(s => s.k === k && (s.dir === d || s.dir === 0)); if (r.length) return r; } return []; }
   netChanged() {
@@ -62,7 +63,7 @@ export class Traffic {
   }
   spawn(t: Trip) {
     if (this.veh.length > this.max + this.maxPed) return; const r = Math.random(); let m = MODELS.hatch, col = COLS[Math.random() * COLS.length | 0];
-    if (t.mode === 'gyalog') { if (this.veh.filter(v => v.kind === 'gyalog').length > this.maxPed) return; m = MODELS.person; col = CLOTH[Math.random() * CLOTH.length | 0]; } else if (t.mode === 'bringa') { m = MODELS.bike; col = CLOTH[Math.random() * CLOTH.length | 0]; }
+    if (t.mode === 'gyalog') { if (this.veh.filter(v => v.kind === 'gyalog').length > this.maxPed) return; m = this.walkerOf(); col = CLOTH[Math.random() * CLOTH.length | 0]; } else if (t.mode === 'bringa') { m = MODELS.bike; col = CLOTH[Math.random() * CLOTH.length | 0]; }
     else if (t.mode === 'teher') m = r < .45 ? MODELS.van : r < .8 ? MODELS.truck : MODELS.semi; else m = r < .4 ? MODELS.hatch : r < .7 ? MODELS.sedan : r < .93 ? MODELS.suv : r < .97 ? MODELS.taxi : r < .985 ? MODELS.police : MODELS.van;
     const v = this.make(t.mode, m, col, t.path, t.s0, t.s1); if (!v) return; if (v.key >= 0) { const L = this.lanes.get(v.key); if (L?.some(o => Math.abs(o.u - v.u) < 7)) return; } this.put(v); this.veh.push(v);
   }
@@ -73,7 +74,7 @@ export class Traffic {
     if (cam.y > 260) return; const N = this.g.net; if (this.t > this.strollT) { this.strollT = this.t + 2; this.near = [...N.all()].filter(e => { const T = N.type(e); return T.walk && T.speed <= 60 && !T.rail && Math.hypot(e.cx - focus.x, e.cz - focus.z) < 190; }); }
     if (!this.near.length) return; const len = this.near.reduce((s, e) => s + e.len, 0), want = Math.min(this.maxPed * .75, len / 15 * Math.min(1, this.g.pop / 500) * (1 - .8 * night)); let n = 0; for (const v of this.veh) if (v.kind === 'gyalog') n++; if (n >= want) return;
     for (let q = 0; q < 3; q++) { const e = this.near[Math.floor(Math.random() * this.near.length)]; if (!N.edges[e.id]) continue; const path: [number, boolean][] = [[e.id, Math.random() < .5]]; for (let k = 0; k < 3; k++) { const [id, f] = path[path.length - 1], c = N.edges[id]!, node = N.nodes[f ? c.b : c.a], next = node?.e.filter(i => i !== id && N.edges[i] && N.type(N.edges[i]!).walk) ?? []; if (!next.length) break; const i = next[Math.floor(Math.random() * next.length)]; path.push([i, N.edges[i]!.a === node!.id]); }
-      const l = N.edges[path[path.length - 1][0]]!, v = this.make('gyalog', MODELS.person, CLOTH[Math.random() * CLOTH.length | 0], path, e.len * (.1 + Math.random() * .8), l.len * (path[path.length - 1][1] ? .8 : .2)); if (v) this.veh.push(v); }
+      const l = N.edges[path[path.length - 1][0]]!, v = this.make('gyalog', this.walkerOf(), CLOTH[Math.random() * CLOTH.length | 0], path, e.len * (.1 + Math.random() * .8), l.len * (path[path.length - 1][1] ? .8 : .2)); if (v) this.veh.push(v); }
   }
 
   /** Cars passing through the part of town in view, so that streets are not empty right after loading. */
@@ -92,7 +93,7 @@ export class Traffic {
   /** Lines changed: rebuild vehicles, stops and cables. */
   transit() {
     for (const v of this.veh) if (v.line !== undefined) v.dead = true; this.sweep(); const g = this.g; let k = 0; const col = new THREE.Color();
-    for (const s of g.tr.allStops()) { const e = g.net.edges[s.e]; if (s.b !== undefined || !e || k > 86) continue; const p = g.net.at(e, s.s), [rx, rz] = right(p.dx, p.dz), T = g.net.type(e); for (const sd of [-1, 1]) { const o = sd * (T.width / 2 - 1.35); this.M.makeRotationY(Math.atan2(-rx * sd, -rz * sd)).setPosition(p.x + rx * o, p.y + .14, p.z + rz * o); this.stops.setMatrixAt(k, this.M); this.stops.setColorAt(k++, col.setRGB(...srgb(s.mode === 'busz' ? '#1d4e89' : s.mode === 'troli' ? '#b3202c' : '#e0a514'))); } } this.stops.count = k; this.stops.instanceMatrix.needsUpdate = true; this.stops.instanceColor!.needsUpdate = true;
+    for (const s of g.tr.allStops()) { const e = g.net.edges[s.e]; if (s.b !== undefined || !e || k > 86) continue; const p = g.net.at(e, s.s), [rx, rz] = right(p.dx, p.dz), T = g.net.type(e); for (const sd of [-1, 1]) { const o = sd * (T.width / 2 - 1.35); this.M.makeRotationY(Math.atan2(-rx * sd, -rz * sd)).setPosition(p.x + rx * o, p.y + .14, p.z + rz * o); this.stops.setMatrixAt(k, this.M); this.stops.setColorAt(k++, col.setRGB(...srgb(s.mode === 'busz' ? '#2f7fd0' : s.mode === 'troli' ? '#d0463a' : '#efb12d'))); } } this.stops.count = k; this.stops.instanceMatrix.needsUpdate = true; this.stops.instanceColor!.needsUpdate = true;
     for (const c of [...this.lines.children]) { this.lines.remove(c); (c as THREE.Mesh).geometry.dispose(); }
     for (const l of g.tr.allLines()) if (l.ok && l.on && l.mode !== 'metro') {
       const vis = Math.min(l.n, l.mode === 'felvono' ? 40 : 14); for (let i = 0; i < vis; i++) this.addLine(l, i / vis);
@@ -147,7 +148,7 @@ export class Traffic {
       if (D > R || (v.kind === 'gyalog' && D > P)) continue;
       const grow = v.line === undefined ? Math.min(1, v.age * 1.6) : 1;
       for (let p = 0; p < v.m.parts.length; p++) {
-        const id = v.m.parts[p], I = this.inst[id], i = this.n[id]; if (i >= I.instanceMatrix.count) continue; let x = v.X, y = v.Y, z = v.Z, dx = v.dx, dz = v.dz;
+        const id = v.m.parts[p] + (D > (v.m.len > 7 ? 26000 : v.m.len > 1.8 ? 9000 : 2600) * this.fine ? '~' : ''), I = this.inst[id], i = this.n[id]; if (i >= I.instanceMatrix.count) continue; let x = v.X, y = v.Y, z = v.Z, dx = v.dx, dz = v.dz;
         if (p) { const g0 = v.m.gap[p], a = this.back(v, g0 - 3), b = this.back(v, g0 + 3); x = (a[0] + b[0]) / 2; y = (a[1] + b[1]) / 2; z = (a[2] + b[2]) / 2; const l = Math.hypot(a[0] - b[0], a[2] - b[2]) || 1; dx = (a[0] - b[0]) / l; dz = (a[2] - b[2]) / l; }
         const lift = v.kind === 'gyalog' ? .14 : v.kind === 'vonat' ? .24 : .02, c = grow, s = Math.sin(Math.atan(v.pitch)); M.set(dz * c, -dx * s * 0, dx * c, x, 0, c, s * c, y + lift, -dx * c, 0, dz * c, z, 0, 0, 0, 1); I.setMatrixAt(i, M); I.setColorAt(i, v.col); this.n[id] = i + 1;
       }

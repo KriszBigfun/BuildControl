@@ -78,3 +78,5 @@ export function suggest(g: Game): { id: string; why: string }[] {
   const zoned = new Set(['lako', 'keresk', 'iroda', 'ipar']), fresh = Object.values(DEF).filter(d => !zoned.has(d.cat) && g.open(d.unlock) && d.unlock > 0).sort((a, b) => b.unlock - a.unlock); for (const d of fresh) { if (out.length >= 7) break; if (![...g.all()].some(b => b.def === d.id)) add(d.id, 'Új lehetőség'); }
   for (const id of ['kispark', 'szelturbina', 'viztorony', 'ovoda', 'jatszoter']) if (out.length < 6 && g.open(DEF[id].unlock)) add(id, 'Mindig jól jön'); return out.slice(0, 9);
 }
+/** Load of the busiest road, 1 is full. */
+export const worstJam = (g: Game) => { let j = 0; for (const e of g.net.all()) { const t = g.net.type(e); j = Math.max(j, t.fwd ? e.vol[0] / (t.cap * t.fwd) : 0, t.back ? e.vol[1] / (t.cap * t.back) : 0); } return j; };

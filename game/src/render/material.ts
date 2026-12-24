@@ -54,7 +54,7 @@ function signAtlas() {
   signs.slot = (text, bg, fg) => {
     const k = text + bg + fg, o = slots.get(k); if (o) return o;
     const w = Math.min(1024, Math.round(H * (1 + text.length * .62))); if (cx + w > S) { cx = 0; cy += H; } if (cy + H > S) { cx = 0; cy = 0; slots.clear(); }
-    const css = (v: string) => v.startsWith('#') ? v : '#20252b'; x.fillStyle = css(bg); x.fillRect(cx, cy, w, H); x.fillStyle = css(fg); x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `700 ${H * .62}px "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif`; x.fillText(text, cx + w / 2, cy + H * .54, w - 16);
+    const css = (v: string) => v.startsWith('#') ? v : '#20252b'; x.fillStyle = css(bg); x.fillRect(cx, cy, w, H); x.fillStyle = css(fg); x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `700 ${H * .62}px Geist, "Arial Narrow", Arial, sans-serif`; x.fillText(text, cx + w / 2, cy + H * .54, w - 16);
     t.needsUpdate = true; const r: [number, number, number, number] = [cx / S + .0008, cy / S + .0008, (cx + w) / S - .0008, (cy + H) / S - .0008]; cx += w; slots.set(k, r); return r;
   };
 }
@@ -73,9 +73,9 @@ float L = floor(vM.x + .5); vec3 gGlow = vec3(0.); vec3 tint = vC.rgb; bool isWi
     tint *= mix(vColor.rgb, vec3(1.), vC.a);
   #endif
 #endif
-if (isWin) { vec3 room = texture2D(tWin, vU).rgb; vec3 lit = texture2D(tWin, vU + vec2(0., .5)).rgb; diffuseColor.rgb = room * tint * .8; gGlow = lit * mix(.03, 1.5, uNight); }
+if (isWin) { vec3 room = texture2D(tWin, vU).rgb; vec3 lit = texture2D(tWin, vU + vec2(0., .5)).rgb; vec3 wv = normalize(vWp - cameraPosition); diffuseColor.rgb = mix(room * .85, vec3(.20, .33, .42), .42 + .3 * clamp(-wv.y, 0., 1.)) * tint; gGlow = lit * mix(.05, 1.35, uNight); }
 else if (isSign) { vec3 s = texture2D(tSign, vU).rgb; diffuseColor.rgb = s; gGlow = s * uNight * 1.1; }
-else { vec3 uvL = vec3(vU.x, -vU.y, L); if (L > .5) { diffuseColor.rgb = texture(tCol, uvL).rgb * tint; if (L > 14.5 && L < 15.5) diffuseColor.rgb *= 1.7; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .6, .1))), .24) * vec3(1.04, .98, .95); nrm = texture(tNr, uvL).rgb; } else diffuseColor.rgb = tint; gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight); }
+else { vec3 uvL = vec3(vU.x, -vU.y, L); if (L > .5) { diffuseColor.rgb = texture(tCol, uvL).rgb * tint; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, textureLod(tCol, uvL, 9.).rgb * tint, .62) * vec3(.97, .77, 1.03); nrm = texture(tNr, uvL).rgb; } else diffuseColor.rgb = tint; gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight); }
 #ifdef USE_BATCHING_COLOR
   diffuseColor.rgb *= vColor.rgb;
 #endif
@@ -86,14 +86,14 @@ if (L > .5 && L < 99.) {
   if (d > 0.) { float k = inversesqrt(d); vec2 n = (nrm.xy * 2. - 1.) * 1.15; normal = normalize(T * k * n.x + B * k * n.y + N0); }
 }
 vec3 wN = inverseTransformDirection(normal, viewMatrix);
-float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.54, .585, .67), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);
+float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .77, .85), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);
 #ifndef PAINT
 if (L > .5 && L < 99.) { // weathering: broad tone changes, streaks down the walls, dirt near the ground, patched asphalt
-  float up = abs(wN.y), wl = 1. - smoothstep(.3, .7, up), n1 = bcN(vWp.xz * .13 + vWp.y * .11), n2 = bcN(vec2((vWp.x + vWp.z) * 1.7, vWp.y * .16)); diffuseColor.rgb *= .9 + .2 * n1; diffuseColor.rgb *= 1. - wl * (.13 * n2 + .26 * exp(-max(0., vWp.y) * 1.1));
-  if (L > 13.5 && L < 14.5) { float p1 = bcN(vWp.xz * .045), p2 = bcN(vWp.xz * .55); vec2 cell = floor(vWp.xz / vec2(5.5, 3.6)); diffuseColor.rgb *= (.8 + .42 * p1) * (.92 + .16 * p2) * (bcH(cell) > .955 ? .74 : 1.); }
+  float up = abs(wN.y), wl = 1. - smoothstep(.3, .7, up), n1 = bcN(vWp.xz * .13 + vWp.y * .11), n2 = bcN(vec2((vWp.x + vWp.z) * 1.7, vWp.y * .16)); diffuseColor.rgb *= .95 + .1 * n1; diffuseColor.rgb *= 1. - wl * (.035 * n2 + .10 * exp(-max(0., vWp.y) * 1.3));
+  if (L > 13.5 && L < 14.5) { float p1 = bcN(vWp.xz * .045), p2 = bcN(vWp.xz * .55); vec2 cell = floor(vWp.xz / vec2(5.5, 3.6)); diffuseColor.rgb *= (.9 + .2 * p1) * (.96 + .08 * p2) * (bcH(cell) > .975 ? .9 : 1.); }
 }
 #endif`;
-const ROUGH = /* glsl */`float roughnessFactor = vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .07; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
+const ROUGH = /* glsl */`float roughnessFactor = vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
 const METAL = /* glsl */`float metalnessFactor = vM.z / 255.; if (isWin) metalnessFactor = .34;`;
 const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2.;`;
 

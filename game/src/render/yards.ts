@@ -53,7 +53,7 @@ export class Grass {
     for (let j = 0; j < W && k < 9000; j++) for (let i = 0; i < W && k < 9000; i++) {
       const a = n0 + i, b = m0 + j, r = h1(a * 1.37 + b * 57.3), x = (a + h1(r * 91)) * st, z = (b + h1(r * 47)) * st, D = Math.hypot(x - p.x, z - p.z); if (D > R || r > .62) continue; const q = ras(x, z); if (q < 0 || g.net.road[q] || g.net.bld[q] || shore(g.map, x, z) < 10) continue;
       const c = (Math.floor((z + HALF) / S) * N + Math.floor((x + HALF) / S)) * 4, soil = y.data[c], works = y.data[c + 1] > 205, mown = y.data[c + 3] > 180 && !works && y.data[c + 2] < 90; if (soil > 90 ? r > .3 : works ? r > .12 : mown && r > .34) continue; const s = (mown && soil < 90 ? .42 : .85) * (.6 + h1(r * 13) * .7) * Math.min(1, (R - D) / 14), an = r * 40, cs = Math.cos(an) * s * 1.2, sn = Math.sin(an) * s * 1.2; M.set(cs, 0, sn, x, 0, s * .9, 0, -.12, -sn, 0, cs, z, 0, 0, 0, 1); this.mesh.setMatrixAt(k, M);
-      const f = h1(r * 771), w = .75 + h1(r * 5) * .5; if (f > .965 && !mown) col.setRGB(...([[.9, .75, .12], [.85, .85, .8], [.55, .2, .5], [.8, .15, .12]][Math.floor(h1(r * 3) * 4)] as [number, number, number])); else col.setRGB(.25 * w, .33 * w, .085 * w); this.mesh.setColorAt(k++, col);
+      const f = h1(r * 771), w = .75 + h1(r * 5) * .5; if (f > .965 && !mown) col.setRGB(...([[.9, .75, .12], [.85, .85, .8], [.55, .2, .5], [.8, .15, .12]][Math.floor(h1(r * 3) * 4)] as [number, number, number])); else col.setRGB(.42 * w, .84 * w, .17 * w); this.mesh.setColorAt(k++, col);
     }
     this.mesh.count = k; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor!.needsUpdate = true;
   }

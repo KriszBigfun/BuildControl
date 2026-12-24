@@ -3,7 +3,8 @@
 Magyar nyelvű 3D városépítő játék, amely böngészőben fut, telepítés nélkül.
 
 - `game/`: a játék (TypeScript, three.js, Vite)
-- `blender/`: a korábbi Blender-mintakészlet modelljei és renderelő szkriptjei
+- `blender/modern/`: a játék grafikája Blenderben: felületek, fák, járművek, menüképek, ikonok, arcképek
+- `blender/` többi része: a korábbi mintakészlet
 
 ## Indítás
 
@@ -11,7 +12,7 @@ Magyar nyelvű 3D városépítő játék, amely böngészőben fut, telepítés 
 cd game
 npm install
 npm run dev      # fejlesztői szerver
-npm run build    # egyetlen önálló fájl: game/dist/index.html
+npm run build    # game/dist: index.html, art/ (képek) és audio/ (hang); a három együtt kell
 npm test         # szimulációs és geometriai tesztek
 ```
 
@@ -25,7 +26,8 @@ WebGL 2-t támogató böngésző és hardveres gyorsítás kell hozzá.
 - öt adófajta, költségvetés, hitelek, nyersanyagláncok és kereskedelem, 18 rendelet, kerületek
 - nyolcfejezetes kampány öt döntéssel, valamint szabad játék négy térképen
 - napszakok, eső, hó, térképnézetek, mentés a böngészőbe vagy fájlba
-- „Következő lépés” tanácsadó, kereshető épületlista, egyszerű és haladó kezelőfelület (Menü)
+- négy rádióadó műsorvezetőkkel, hírekkel és kitalált reklámokkal, magyarul beszélő szereplők, narrált kampány
+- „Mi a következő lépés?” tanácsadó, kereshető épületlista, egyszerű és haladó kezelőfelület (Menü)
 - élő telkek: kertek, sövények, kocsibeállók, sétálók és forgalom a kamera körül
 
 ## A kód felépítése
@@ -37,5 +39,22 @@ WebGL 2-t támogató böngésző és hardveres gyorsítás kell hozzá.
 | `src/geo` | az épületek geometriáját előállító kód |
 | `src/render` | three.js megjelenítés |
 | `src/ui` | kezelőfelület |
+| `src/audio` | rádió, beszéd, hanghatások; a szövegek a `script.ts`-ben |
+| `tools/audio` | a zene, a hatások és a beszéd előállítása (Piper TTS, CC0 magyar hangok) |
+| `tools/art` | az épületek és utak kiadása a Blender-képekhez |
 
 Új épület felvételéhez a `src/data/buildings.ts`, új úthoz a `src/data/roads.ts` bővítése elég.
+
+## Blender-grafika újragenerálása
+
+A `blender` mappából, a `bpy` Python-modullal:
+
+```sh
+python -m modern.tiles           # felületek (egy is megadható: python -m modern.tiles grass)
+python -m modern.forest          # fák és levelek
+python -m modern.kit             # járművek, utcabútorok
+(cd ../game && ART_OUT=/tmp/art npx vitest run --config tools/art/vitest.config.ts)
+python -m modern.thumbs /tmp/art /tmp/lap/th b   # épületképek; utak: /tmp/lap/tr r
+python -m modern.icons /tmp/lap/ic icons         # ikonok; arcképek: /tmp/lap/pe people
+python -m modern.sheet /tmp/lap ../game/public/art
+```

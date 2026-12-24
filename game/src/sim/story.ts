@@ -11,7 +11,7 @@ export const PEOPLE: Record<Who, { name: string; role: string; skin: string; hai
   nora: { name: 'Szalai Nóra', role: 'újságíró, Révi Hírlap', skin: '#c98f68', hair: '#26201c', coat: '#b5493a', style: 'bob' },
   feri: { name: 'Feri bácsi', role: 'gazda a Gát utcából', skin: '#d6a17a', hair: '#cfcac2', coat: '#7a5a38', style: 'kalap', beard: '#d8d4cc' },
 };
-export interface Line { who: Who; text: string }
+export interface Line { who: Who; text: string; /** What the voice says when the text holds numbers. */ say?: string }
 export interface Option { label: string; hint: string; flag: string; run?: (g: Game) => void; reply: Line[] }
 export interface Goal { text: string; now: number; need: number; money?: boolean; pct?: boolean; /** Advisor command that helps with this goal. */ go?: string }
 export interface Chapter { title: string; intro: Line[]; choice?: { ask: Line; options: Option[] }; goals: (g: Game, s: State) => Goal[]; done: Line[]; reward: number }
@@ -135,7 +135,7 @@ export class Story {
   private flood() {
     const g = this.g, s = this.s, f = s.flags, reach = f.includes('gat') ? 16 : f.includes('magas') ? 34 : 52, risk = f.includes('gat') ? .2 : .75; let lost = 0; const wet = [...g.all()].filter(b => shore(g.map, b.x, b.z) < reach + 14 && !DEF[b.def].stats.needsWater && DEF[b.def].cat !== 'park' && g.rand() < risk);
     for (const b of wet) { g.remove(b.id); lost++; } if (f.includes('adu') && !f.includes('igaz')) { g.exp('egyeb', 900); } const save = Math.round(cov(g, 0) * 100); s.lost = lost; s.phase = 'end'; s.flood = g.day; g.inc('jutalom', CHAPTERS[7].reward); g.say('hir', lost ? `Levonult az árvíz. ${lost} épület elveszett, senki sem halt meg.` : 'Levonult az árvíz. Egyetlen ház sem veszett el.', { who: 'Révi Hírlap' });
-    const L: Line[] = [{ who: 'gergo', text: 'Hajnali négykor tetőzött. Tizenegy méter hatvan. Soha nem mértünk ennyit.' }, lost ? { who: 'ilona', text: `${lost} épületet elvitt a víz. Embert egyet sem. A tűzoltók a lakosok ${save} százalékához időben odaértek.` } : { who: 'ilona', text: 'Egyetlen ház sem ment el. Egy sem, polgármester.' }];
+    const L: Line[] = [{ who: 'gergo', text: 'Hajnali négykor tetőzött. Tizenegy méter hatvan. Soha nem mértünk ennyit.' }, lost ? { who: 'ilona', text: `${lost} épületet elvitt a víz. Embert egyet sem. A tűzoltók a lakosok ${save} százalékához időben odaértek.`, say: 'Házakat elvitt a víz. Embert egyet sem. A tűzoltók időben odaértek.' } : { who: 'ilona', text: 'Egyetlen ház sem ment el. Egy sem, polgármester.' }];
     if (f.includes('part')) L.push(lost ? { who: 'feri', text: 'A Gát utca megint odalett. Tudtam, mit kérek. Most a magasabb részen kérek egy kis házat, erkéllyel a folyóra.' } : { who: 'feri', text: 'A Gát utca áll. A barackfa is. Az első szem az öné, megígértem.' }); else L.push({ who: 'feri', text: 'A magasabb részről néztük végig. Igaza volt. Ezt ritkán mondom.' });
     if (f.includes('igaz')) L.push({ who: 'nora', text: 'A holnapi címlap két szó: „Itthon maradtunk.” Az ön nevét is leírom alá.' }); else if (f.includes('csend')) L.push({ who: 'viktor', text: 'A tornyom megdőlt, a szerződéseink nyilvánosak lettek. Úgy tűnik, mindketten rosszul számoltunk.' }, { who: 'nora', text: 'Megírtam mindent. A jót is. A várost ön építette fel, a döntéseit is önnek kell cipelnie.' });
     L.push({ who: 'ilona', text: 'Három éve két ház állt itt. Nézzen ki az ablakon. Most pedig… építsünk tovább.' }); this.queue.push({ title: 'Az új árvíz', lines: L, end: true, reward: CHAPTERS[7].reward });

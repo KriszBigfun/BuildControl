@@ -2,7 +2,7 @@
 import type { RoadType, StripKind } from '../data/roads';
 import { SURFACES } from '../data/roads';
 import { Geo } from '../geo/geo';
-import { bench, carBox } from '../geo/parts';
+import { carBox } from '../geo/parts';
 import { height } from '../sim/map';
 import { right, type Edge, type Net, type Node } from '../sim/net';
 
@@ -105,10 +105,10 @@ export function edgeMesh(net: Net, e: Edge): Geo {
   for (const [k, s] of SS.entries()) {
     if (s.k === 't') each(9.5, 3.2 + (k % 2) * 3, (c, i) => { const p = pt(c, s.x, 0); g.trees.push({ x: p[0], z: -p[1], kind: hash(e.id * 7.3 + k) < .3 ? 1 : 0, s: .74 + hash(i * 3.1 + e.id + k) * .26 }); });
     if (s.k === 'f') each(1.1, .3, (c, i) => { const p = pt(c, s.x + (hash(i + e.id) - .5) * s.w * .5, top('f') + .3), col = ['#e0496b', '#f2c94c', '#f4f0f7', '#a259c4', '#ee7b3a'][(hash(i * 1.7 + e.id) * 5) | 0]; g.box(p[0] - .16, p[1] - .16, p[2], p[0] + .16, p[1] + .16, p[2] + .12, col); });
-    if (s.k === 's' && s.w >= 2.4 && T.speed <= 50 && !air.some(Boolean)) each(44, 17 + (k % 2) * 13, (c, i) => { const sd = s.x > 0 ? 1 : -1, x = s.x + sd * (s.w / 2 - .45), p = pt(c, x, top('s')); if (hash(i * 2.3 + e.id + k) < .6) { g.at(p[0], p[1], p[2], rotOf(c) + (sd > 0 ? 90 : -90), () => bench(g, 0, 0)); const q = pt(section(net, e, Math.min(s1, c.s + 1.6)), x, top('s')); g.cyl(q[0], q[1], q[2], q[2] + .85, .22, 'steel_dark', .26, 8); } });
+    if (s.k === 's' && s.w >= 2.4 && T.speed <= 50 && !air.some(Boolean)) each(44, 17 + (k % 2) * 13, (c, i) => { const sd = s.x > 0 ? 1 : -1, x = s.x + sd * (s.w / 2 - .45), p = pt(c, x, top('s')); if (hash(i * 2.3 + e.id + k) < .6) { g.prop('bench', p[0], p[1], p[2], rotOf(c) + (sd > 0 ? 180 : 0)); const q = pt(section(net, e, Math.min(s1, c.s + 1.6)), x, top('s')); g.prop('bin', q[0], q[1], q[2]); } });
     if (s.k === 'p') each(5.6, 3, (c, i) => {
       const a = pt(c, s.x - s.w / 2, MARK), b = pt(c, s.x + s.w / 2, MARK), d = .05; g.face([[a[0] - c.dx * d, a[1] + c.dz * d, a[2]], [b[0] - c.dx * d, b[1] + c.dz * d, b[2]], [b[0] + c.dx * d, b[1] - c.dz * d, b[2]], [a[0] + c.dx * d, a[1] - c.dz * d, a[2]]], 'paint_white');
-      if (hash(i * 5.3 + e.id * 1.9 + k) < .74) { const m = section(net, e, Math.min(s1, c.s + 2.8)), p = pt(m, s.x, -.05); g.at(p[0], p[1], p[2], rotOf(m) + 90 + (s.x > 0 ? 0 : 180), () => carBox(g, 0, 0, ['#c9ccd0', '#23272c', '#8f1d1a', '#2b4f7d', '#ecece8', '#565b61', '#3c5a48', '#b88a3a'][(hash(i + e.id * 3.7) * 8) | 0], (hash(i * 3.1 + e.id) * 3) | 0)); }
+      if (hash(i * 5.3 + e.id * 1.9 + k) < .74) { const m = section(net, e, Math.min(s1, c.s + 2.8)), p = pt(m, s.x, -.05); g.at(p[0], p[1], p[2], rotOf(m) + 90 + (s.x > 0 ? 0 : 180), () => carBox(g, 0, 0, ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c'][(hash(i + e.id * 3.7) * 8) | 0], (hash(i * 3.1 + e.id) * 3) | 0)); }
     }, s0 + 6, s1 - 9);
   }
   if (T.lamps) {
@@ -116,8 +116,7 @@ export function edgeMesh(net: Net, e: Edge): Geo {
     each(step, 9, (c, i) => {
       for (const sd of [-1, 1]) {
         if (T.lamps === 1 && (i % 2 ? 1 : -1) !== sd) continue;
-        const x = T.fwd + T.back === 0 && T.cat === 'gyalogos' ? sd * (w2 - .4) : has(sd) ? (sd > 0 ? r + .42 : l - .42) : sd * (w2 + .15), p = pt(c, x, 0), q = pt(c, x - sd * over, H); g.cyl(p[0], p[1], p[2], p[2] + H, .09, 'steel_dark', .055, 6, null); g.tube([p[0], p[1], p[2] + H - .05], q, .04, 'steel_dark', 4);
-        g.at(q[0], q[1], q[2] - .06, rotOf(c), () => { g.box(-.17, -.36, -.03, .17, .36, .06, 'steel_dark', 'b'); g.face([[-.13, .3, -.035], [.13, .3, -.035], [.13, -.3, -.035], [-.13, -.3, -.035]], 'lamp'); }); g.light(q[0], q[1], 0, T.lamps === 2 ? 17 : 13);
+        const x = T.fwd + T.back === 0 && T.cat === 'gyalogos' ? sd * (w2 - .4) : has(sd) ? (sd > 0 ? r + .42 : l - .42) : sd * (w2 + .15), p = pt(c, x, 0), q = pt(c, x - sd * over, H); g.prop(T.cat === 'palya' ? 'lamp3' : T.lamps === 2 ? 'lamp2' : 'lamp1', p[0], p[1], p[2], rotOf(c) + (sd > 0 ? 180 : 0)); g.light(q[0], q[1], 0, T.lamps === 2 ? 17 : 13);
       }
     });
   }
@@ -183,7 +182,7 @@ export function nodeMesh(net: Net, n: Node): Geo | null {
   }
   // deck under a raised junction
   if (n.y - ground(net, n.x, n.z) > .9) { const B = O.map(p => [p[0], p[1], p[2] - 1.15] as P3); for (let i = 0; i < O.length; i++) { const a = O[i], b = O[(i + 1) % O.length]; g.face([b, a, [a[0], a[1], a[2] - 1.15], [b[0], b[1], b[2] - 1.15]].reverse() as P3[], 'concrete#c3c2bc'); g.face([[c[0], c[1], c[2] - 1.15], B[i], B[(i + 1) % B.length]], 'concrete#a9a8a2'); } g.box(n.x - 1.6, -n.z - 1.6, ground(net, n.x, n.z) - .6, n.x + 1.6, -n.z + 1.6, n.y - 1.1, 'concrete#b5b3ad'); }
-  if (lit(net, n)) for (const a of L) { if (!(a.f ? a.T.back : a.T.fwd)) continue; const s = signal(a); g.cyl(s.x, -s.z, a.c.y, a.c.y + 5.4, .08, 'steel_dark', .06, 6); const q = pt(a.c, a.l + 2.2, 5.3); g.tube([s.x, -s.z, a.c.y + 5.3], q, .05, 'steel_dark', 4); for (const [x, y, z] of [[s.x, -s.z, a.c.y + 3.2], [q[0], q[1], q[2] - .35]]) g.at(x, y, z, Math.atan2(-a.dz, a.dx) * 180 / Math.PI, () => g.box(.05, -.17, -.5, .3, .17, .5, 'black', '')); }
+  if (lit(net, n)) for (const a of L) { if (!(a.f ? a.T.back : a.T.fwd)) continue; const s = signal(a); g.cyl(s.x, -s.z, a.c.y, a.c.y + 5.4, .08, 'steel_dark', .06, 6); const q = pt(a.c, a.l + 2.2, 5.3); g.tube([s.x, -s.z, a.c.y + 5.3], q, .05, 'steel_dark', 4); for (const [x, y, z] of [[s.x, -s.z, a.c.y + 3.2], [q[0], q[1], q[2] - .35]]) g.at(x, y, z, Math.atan2(-a.dz, a.dx) * 180 / Math.PI, () => g.prop('signal', .17, 0, 0, 90)); }
   else if (n.e.length > 2 && L.some(a => a.T.lamps)) { const s = L[0], p = pt(s.c, s.w - .5, 0); g.light(p[0], p[1], 0, 14); }
   return g;
 }
