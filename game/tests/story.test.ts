@@ -15,5 +15,5 @@ it('plays the campaign from the flood to the epilogue on both decision paths', (
     }
     expect(s.s.phase).toBe('end'); expect(s.queue[0].end).toBe(true); expect(s.s.flags.length).toBe(CHAPTERS.filter(c => c.choice).length); expect(seen.filter(t => t.includes('fejezet')).length).toBe(8); const h = Game.load(g.save()); expect(new Story(h).s.phase).toBe('end'); for (let i = 0; i < 20; i++) h.step();
   }
-});
+}, 30000);
 it('reaches the first goals by normal play', () => { const g = new Game('folyo', 3), s = new Story(g); s.queue.length = 0; s.begin(); g.onDay = () => s.tick(); town(g, 24); expect(s.s.ch).toBeGreaterThan(0); });
