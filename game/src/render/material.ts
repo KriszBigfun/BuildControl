@@ -69,7 +69,7 @@ if (L > .5 && L < 99.) {
   if (d > 0.) { float k = inversesqrt(d); vec2 n = (nrm.xy * 2. - 1.) * 1.15; normal = normalize(T * k * n.x + B * k * n.y + N0); }
 }
 vec3 wN = inverseTransformDirection(normal, viewMatrix);
-float snow = uSnow * smoothstep(.45, .8, wN.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .94), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);`;
+float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .94), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);`;
 const ROUGH = /* glsl */`float roughnessFactor = vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .07; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
 const METAL = /* glsl */`float metalnessFactor = vM.z / 255.; if (isWin) metalnessFactor = .34;`;
 const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 1.25;`;

@@ -59,7 +59,7 @@ export class Game {
   share = { auto: 1, tomeg: 0, gyalog: 0, bringa: 0 }; riders = 0; hist: Hist[] = []; led: Ledger = { in: {}, out: {} }; last: Ledger = { in: {}, out: {} }; msgs: Msg[] = [];
   mood = 1; boom = 0; epidemic = 0; onDay?: () => void; private seen: Record<string, number> = {};
   private comp: Int32Array = new Int32Array(0); private sup = new Map<number, { p: number; w: number; s: number }>(); private vac: Record<Zone, Col[]> = {} as never; private fill = [1, 1, 1]; private dirty = true; private pick = { home: [] as [Bld, number][], job: [] as [Bld, number][], shop: [] as [Bld, number][], school: [] as [Bld, number][], fun: [] as [Bld, number][] };
-  fxG: Partial<Record<Fx, number>> = {};
+  fxG: Partial<Record<Fx, number>> = {}; gift: Record<string, number> = {};   // gift: buildings the story lets the player place for free
 
   constructor(public map: MapId = 'folyo', public seed = 7) {
     this.net = new Net(map); this.tr = new Transit(this.net); this.rand = rng(seed);
@@ -102,7 +102,25 @@ export class Game {
     this.dirty = true; this.emit({ t: 'net', ...t }); this.emit({ t: 'line' }); this.vacancies();
   }
   private railStop(s: Stop) { let best = 40; for (const e of this.net.near(s.x, s.z, 90)) if (this.net.type(e).rail) { const q = this.net.nearest(e, s.x, s.z); if (q.d < best) { best = q.d; s.e = e.id; s.s = q.s; } } }
-  buildRoad(p: Plan): boolean { if (!p.ok || !this.pay('epitkezes', p.cost)) return false; for (const i of p.doomed) this.remove(i); this.net.build(p); this.commit(); return true; }
+  buildRoad(p: Plan): boolean { if (!p.ok || !this.pay('epitkezes', p.cost)) return false; for (const i of p.doomed) this.remove(i); this.made = { edges: this.net.build(p), cost: this.free ? 0 : p.cost }; this.commit(); return true; }
+  /** What the last buildRoad created, so that the player can take it back. */
+  made: { edges: number[]; cost: number } = { edges: [], cost: 0 };
+  unbuildRoad(m: { edges: number[]; cost: number }): boolean { const E = m.edges.filter(id => this.net.edges[id]); if (E.length !== m.edges.length) return false; for (const id of E) this.net.removeEdge(id); this.refund(m.cost); this.commit(); return true; }
+  refund(v: number) { this.money += v; this.led.out.epitkezes = Math.max(0, (this.led.out.epitkezes ?? 0) - v); }
+
+  // ---- running public transport ---------------------------------------------------
+  /** Opens a line with two vehicles. Returns the reason when it cannot. */
+  newLine(mode: Mode, stops: number[], loop = false): Line | string {
+    if (!this.open(MODES[mode].unlock)) return `${MODES[mode].unlock} lakosnál nyílik meg`; if (new Set(stops).size < 2) return 'Legalább két megálló kell';
+    const l = this.tr.addLine(mode, stops); l.loop = loop; l.n = 2; this.tr.route(l); const cost = this.tr.vehicle(l).cost * 2;
+    if (!l.ok) { this.tr.lines[l.id] = undefined; return 'A megállók között nincs járható útvonal'; } if (!this.pay('epitkezes', cost)) { this.tr.lines[l.id] = undefined; return 'Nincs elég pénz a járművekre'; }
+    this.emit({ t: 'line' }); return l;
+  }
+  setFleet(l: Line, n: number): string | null { n = clamp(Math.round(n), 1, 30); const c = this.tr.vehicle(l).cost, d = n - l.n; if (d > 0 && !this.pay('epitkezes', c * d)) return 'Nincs elég pénz'; if (d < 0 && !this.free) this.money += -d * c * .4; l.n = n; this.emit({ t: 'line' }); return null; }
+  setVehicle(l: Line, id: string): string | null { const v = VEHICLES[l.mode].find(q => q.id === id), o = this.tr.vehicle(l); if (!v || v === o) return null; if (!this.pay('epitkezes', Math.max(0, v.cost - o.cost * .4) * l.n)) return 'Nincs elég pénz'; l.veh = id; this.tr.route(l); this.emit({ t: 'line' }); return null; }
+  dropLine(l: Line) { if (!this.free) this.money += l.n * this.tr.vehicle(l).cost * .4; this.tr.lines[l.id] = undefined; for (const id of l.stops) this.dropStop(id); this.emit({ t: 'line' }); }
+  /** Removes a street-side stop that no line uses any more. */
+  dropStop(id: number) { const s = this.tr.stops[id]; if (s && s.b === undefined && ![...this.tr.allLines()].some(l => l.stops.includes(id))) { this.tr.removeStop(id); this.emit({ t: 'line' }); } }
   retype(e: Edge, t: RoadType): string | null {
     if (e.t === t.id) return 'Ez már ilyen típusú'; if (this.nodeExt(e)) return 'Az országos hálózat nem alakítható át';
     const old = this.net.type(e), cost = Math.max(0, t.cost - old.cost * .5) * e.len, hit = t.width > old.width ? this.net.widen(e, t) : [];
@@ -135,8 +153,8 @@ export class Game {
   }
   price(d: Def, custom: Partial<Params> = {}): number { const p = params(d, custom); return Math.round(d.cost * (.4 + .6 * p.floors / d.floors[0]) * p.sx * (1 + p.mods.reduce((s, m) => s + (MODS[m]?.cost ?? 0), 0))); }
   place(d: Def, x: number, z: number, custom: Partial<Params> = {}): Bld | string {
-    const a = this.aim(d, x, z); if (!a.ok) return a.why; if (!this.open(d.unlock)) return `${d.unlock} lakosnál nyílik meg`;
-    if (!this.pay('epitkezes', this.price(d, custom))) return 'Nincs elég pénz';
+    const a = this.aim(d, x, z); if (!a.ok) return a.why; const free = (this.gift[d.id] ?? 0) > 0; if (!free && !this.open(d.unlock)) return `${d.unlock} lakosnál nyílik meg`;
+    if (free) this.gift[d.id]--; else if (!this.pay('epitkezes', this.price(d, custom))) return 'Nincs elég pénz';
     for (const i of a.doomed) this.remove(i);
     const b = this.spawn(d, a.x, a.z, a.rot, a.e, a.s, true, custom); this.dirty = true; this.station(b); return b;
   }
@@ -426,7 +444,7 @@ export class Game {
     const nodes = [...this.net.allNodes()].map((n, i) => { nid.set(n.id, i); return [r2(n.x), r2(n.z), n.y, n.ext ? 1 : 0]; }), edges = [...this.net.all()].map((e, i) => { eid.set(e.id, i); return [nid.get(e.a), nid.get(e.b), r2(e.cx), r2(e.cz), e.t, r2(e.vol[0]), r2(e.vol[1])]; });
     const blds = [...this.all()].map((b, i) => { bid.set(b.id, i + 1); return { ...b, e: eid.get(b.e) ?? -1, x: r2(b.x), z: r2(b.z), rot: Math.round(b.rot * 1e4) / 1e4, s: r2(b.s), pop: r2(b.pop), work: r2(b.work), edu: r2(b.edu), hap: r2(b.hap), eff: r2(b.eff), cust: r2(b.cust), load: r2(b.load), cov: b.cov.map(r2), cells: undefined, id: undefined }; });
     const stops = [...this.tr.allStops()].map((s, i) => { sid.set(s.id, i); return { ...s, e: eid.get(s.e) ?? -1, b: s.b === undefined ? undefined : bid.get(s.b) }; }), lines = [...this.tr.allLines()].map(l => ({ ...l, stops: l.stops.map(s => sid.get(s)), legs: undefined }));
-    const keep = ['city', 'day', 'money', 'free', 'best', 'mile', 'over', 'tax', 'bud', 'loans', 'policies', 'districts', 'pop', 'jobs', 'unemp', 'hap', 'edu', 'tourists', 'commute', 'trash', 'dem', 'stock', 'market', 'flow', 'share', 'hist', 'led', 'last', 'msgs', 'mood', 'boom', 'epidemic', 'trade', 'extra'] as const;
+    const keep = ['city', 'day', 'money', 'free', 'best', 'mile', 'over', 'tax', 'bud', 'loans', 'policies', 'districts', 'pop', 'jobs', 'unemp', 'hap', 'edu', 'tourists', 'commute', 'trash', 'dem', 'stock', 'market', 'flow', 'share', 'hist', 'led', 'last', 'msgs', 'mood', 'boom', 'epidemic', 'trade', 'extra', 'gift'] as const;
     return JSON.stringify({ v: 1, map: this.map, seed: this.seed, nodes, edges, blds, stops, lines, zone: rle(this.zone), dist: rle(this.dist), roads: ROADS.filter(q => q.custom).map(q => [q.id, q.name, q.spec, q.speed / SURFACES[q.surface].speed, q.surface, q.wires]), F: [this.soil, this.noise, this.beauty, this.land, this.crime].map(f => Array.from(f, v => Math.round(v))), ...Object.fromEntries(keep.map(k => [k, (this as unknown as Record<string, unknown>)[k]])) });
   }
   extra: Record<string, unknown> = {};

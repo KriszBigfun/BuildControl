@@ -52,7 +52,7 @@ export function makeRoad(id: string, name: string, cat: RoadCat, spec: string, o
   const cost = strips.reduce((c, s) => c + STRIPS[s.k].cost * s.w / STRIPS[s.k].w[1] * ('dphxbc'.includes(s.k) ? sf.cost : 1), 0) / 1000 * (cat === 'palya' ? 2.2 : 1) + (o.wires ? .03 : 0);
   return {
     id, name, cat, spec, strips, surface, speed, unlock: o.unlock ?? 0, custom: o.custom, wires: !!o.wires, lamps: o.lamps ?? (width > 17 ? 2 : 1), zone: o.zone ?? cat !== 'palya', walls: strips.some(s => s.k === 'n'),
-    width, road: [strips[a].x - strips[a].w / 2, strips[b].x + strips[b].w / 2], fwd, back, cap: 9 * (speed >= 70 ? 1.8 : 1) * (strips.some(s => s.k === 'x') ? 1.25 : 1) * (sf.speed < .8 ? .6 : 1),
+    width, road: [strips[a].x - strips[a].w / 2, strips[b].x + strips[b].w / 2], fwd, back, cap: 11 * Math.min(3.4, Math.max(.8, (speed / 30) ** .95)) * (strips.some(s => s.k === 'x') ? 1.25 : 1) * (sf.speed < .8 ? .6 : 1),
     bus: n('db') > 0, tram: n('rq') > 0, rail: n('k') > 0, bike: n('c') ? 1 : n('w') ? .6 : 0, walk: n('sw') > 0 || (n('d') > 0 && speed <= 50), trees: n('t') > 0, parking: n('p') > 0,
     cost, upkeep: strips.reduce((c, s) => c + STRIPS[s.k].upkeep * s.w / STRIPS[s.k].w[1], 0) / 1000 * (cat === 'palya' ? 1.6 : 1),
     noise: Math.max(0, (fwd + back) * (speed / 50) * (sf.speed < .8 ? 1.2 : 1) * (strips.some(s => s.k === 'n' && s.w >= .5) ? .5 : 1) * (n('t') ? .85 : 1)),
