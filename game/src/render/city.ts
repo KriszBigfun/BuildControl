@@ -4,14 +4,15 @@ import { construct, DEF, type Params } from '../data/buildings';
 import { srgb, type Geo, type Light, type Packed, type Prop, type Spot } from '../geo/geo';
 import type { Bld, Game, Problem } from '../sim/game';
 import { HALF } from '../sim/map';
+import type { Rect } from '../sim/land';
 import { Net } from '../sim/net';
 import { Batch, LAMPN, lampMap, U } from './material';
 import { Props } from './props';
-import { edgeMesh, nodeMesh } from './roadmesh';
+import { edgeMesh, foundation, nodeMesh } from './roadmesh';
 import type { Trees } from './trees';
 
 interface Var { key: string; geo: [number, number]; refs: number; lights: Light[]; trees: Spot[]; props: Prop[]; done?: boolean; smoke: [number, number, number][]; top: number }
-interface View { id: number; key: string; def: string; look: Partial<Params>; seed: number; inst: number; lod: number; x: number; z: number; rot: number; rise: number; owned: boolean; dim: number; bare?: boolean }
+interface View { id: number; key: string; def: string; look: Partial<Params>; seed: number; inst: number; lod: number; x: number; y: number; z: number; rot: number; rise: number; owned: boolean; dim: number; bare?: boolean }
 const SEEDS = 4;
 
 export class City {
@@ -35,10 +36,14 @@ export class City {
   }
 
   // ---- roads ------------------------------------------------------------------------
+  /** The ground has changed shape: walls beside roads and plots are built again. */
+  ground(R: Rect[]) {
+    const N = this.g.net; if (!N.land.on) return; for (const r of R) { const x = (r[0] + r[2]) / 2, z = (r[1] + r[3]) / 2, hit = (b: Rect) => b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1]; for (const e of Math.hypot(r[2] - r[0], r[3] - r[1]) > 500 ? N.all() : N.near(x, z, Math.hypot(r[2] - r[0], r[3] - r[1]) / 2)) if (hit(e.box)) { this.netQ.add('e' + e.id); this.netQ.add('n' + e.a); this.netQ.add('n' + e.b); } for (const b of this.g.all()) if (hit([b.x - 30, b.z - 30, b.x + 30, b.z + 30])) this.netQ.add('f' + b.id); }
+  }
   net(edges: number[], nodes: number[]) { for (const e of edges) this.netQ.add('e' + e); for (const n of nodes) this.netQ.add('n' + n); }
   private buildRoads(budget: number) {
     const t0 = performance.now(), N = this.g.net; for (const k of this.netQ) {
-      this.netQ.delete(k); const id = +k.slice(1), old = this.roads.get(k); let geo: Geo | null = null; if (k[0] === 'e') { if (N.edges[id]) geo = edgeMesh(N, N.edges[id]!); } else if (N.nodes[id]) geo = nodeMesh(N, N.nodes[id]!);
+      this.netQ.delete(k); const id = +k.slice(1), old = this.roads.get(k); let geo: Geo | null = null; if (k[0] === 'f') { const b = this.g.blds[id]; if (b) geo = foundation(N, b, DEF[b.def].lot); } else if (k[0] === 'e') { if (N.edges[id]) geo = edgeMesh(N, N.edges[id]!); } else if (N.nodes[id]) geo = nodeMesh(N, N.nodes[id]!);
       if (old) { this.road.drop(old.geo); this.roads.delete(k); this.trees.set(k, null); this.props.set(k, null); this.lampDirty = true; }
       if (geo && geo.idx.length) { const p = geo.finish(), gi = this.road.add(p), inst = this.road.instance(gi, this.ident); this.roads.set(k, { geo: gi, inst, lights: geo.lights }); this.trees.set(k, geo.trees); this.props.set(k, geo.props); if (geo.lights.length) this.lampDirty = true; }
       if (performance.now() - t0 > budget) break;
@@ -49,23 +54,23 @@ export class City {
   private keyOf(b: Bld): { key: string; look: Partial<Params>; seed: number } { const look = this.g.looks(b), seed = 1 + (b.look || b.id) % SEEDS, o = { ...look } as Record<string, unknown>; delete o.level; if (b.level > 1) o.level = b.level; return { key: b.def + '|' + JSON.stringify(o, Object.keys(o).sort()) + '|' + seed, look, seed }; }
   see(b: Bld, instant = false) {
     const k = this.keyOf(b), o = this.views.get(b.id); if (o) { if (o.key !== k.key) { Object.assign(o, { look: k.look, seed: k.seed }); this.swap(o, k.key); } o.dim = -1; this.queue.add(b.id); return; }
-    const v: View = { id: b.id, key: k.key, def: b.def, look: k.look, seed: k.seed, inst: -1, lod: -1, x: b.x, z: b.z, rot: b.rot, rise: instant ? b.built : 0, owned: b.own, dim: -1 }; this.views.set(b.id, v); this.ref(k.key).refs++; this.queue.add(b.id); this.trees.touch(b.x, b.z, 24);
+    const v: View = { id: b.id, key: k.key, def: b.def, look: k.look, seed: k.seed, inst: -1, lod: -1, x: b.x, y: b.y, z: b.z, rot: b.rot, rise: instant ? b.built : 0, owned: b.own, dim: -1 }; this.views.set(b.id, v); this.ref(k.key).refs++; this.queue.add(b.id); this.trees.touch(b.x, b.z, 24);
   }
   private ref(key: string): Var { let v = this.vars.get(key); if (!v) this.vars.set(key, v = { key, geo: [-1, -1], refs: 0, lights: [], trees: [], props: [], smoke: [], top: 10 }); return v; }
   private unref(key: string) { const v = this.vars.get(key); if (v && --v.refs <= 0) { for (const g of v.geo) if (g >= 0) this.bat.drop(g); this.vars.delete(key); } }
   private swap(o: View, key: string) { const old = o.key; o.key = key; this.ref(key).refs++; o.lod = -1; this.old.push([old, o.id]); }
   private old: [string, number][] = [];
-  gone(id: number) { const v = this.views.get(id); if (!v) return; this.drop(v); this.views.delete(id); this.queue.delete(id); this.trees.touch(v.x, v.z, 30); this.lampDirty = this.smokeDirty = true; if (this.selected === id) this.selected = 0; }
+  gone(id: number) { const v = this.views.get(id); if (!v) return; this.drop(v); this.views.delete(id); this.netQ.add('f' + id); this.queue.delete(id); this.trees.touch(v.x, v.z, 30); this.lampDirty = this.smokeDirty = true; if (this.selected === id) this.selected = 0; }
   private drop(v: View) { if (v.inst >= 0) this.bat.mesh.deleteInstance(v.inst); v.inst = -1; this.trees.set('b' + v.id, null); this.props.set('b' + v.id, null); for (const [k, id] of this.old) if (id === v.id) this.unref(k); this.old = this.old.filter(q => q[1] !== v.id); this.unref(v.key); }
   private make(v: View, lod: number): Var {
     const r = this.ref(v.key); if (r.geo[lod] < 0) { const g = construct(DEF[v.def], v.look, v.seed, lod), p = g.finish(); r.geo[lod] = this.bat.add(p); if (!r.done) { r.done = true; r.props = g.props; r.trees = g.trees; r.lights = g.lights; r.smoke = g.smoke; } let t = 4; for (let i = 1; i < p.pos.length; i += 3) if (p.pos[i] > t) t = p.pos[i]; r.top = t; } return r;
   }
   topOf(id: number) { const v = this.views.get(id); return v ? this.vars.get(v.key)?.top ?? 10 : 10; }
-  private matrix(v: View) { return new THREE.Matrix4().makeRotationY(v.rot).scale(new THREE.Vector3(1, Math.max(.04, v.rise), 1)).setPosition(v.x, 0, v.z); }
+  private matrix(v: View) { return new THREE.Matrix4().makeRotationY(v.rot).scale(new THREE.Vector3(1, Math.max(.04, v.rise), 1)).setPosition(v.x, v.y, v.z); }
   private apply(v: View, lod: number) {
     const r = this.make(v, lod); if (v.inst < 0) { v.inst = this.bat.instance(r.geo[lod], this.matrix(v)); } else this.bat.mesh.setGeometryIdAt(v.inst, r.geo[lod]);
     v.lod = lod; if (this.old.length) { for (const [k, id] of this.old) if (id === v.id) this.unref(k); this.old = this.old.filter(q => q[1] !== v.id); }
-    const c = Math.cos(v.rot), s = Math.sin(v.rot); this.trees.set('b' + v.id, r.trees.map(t => ({ ...t, x: v.x + t.x * c + t.z * s, z: v.z - t.x * s + t.z * c }))); if (v.rise >= 1) this.props.set('b' + v.id, Props.move(r.props, v.x, v.z, v.rot)); else v.bare = true; this.lampDirty = this.smokeDirty = true;
+    const c = Math.cos(v.rot), s = Math.sin(v.rot); this.trees.set('b' + v.id, r.trees.map(t => ({ ...t, y: v.y, x: v.x + t.x * c + t.z * s, z: v.z - t.x * s + t.z * c }))); if (v.rise >= 1) this.props.set('b' + v.id, Props.move(r.props, v.x, v.y, v.z, v.rot)); else v.bare = true; this.lampDirty = this.smokeDirty = true;
   }
   /** Per-frame work: stream geometry within a time budget, raise new buildings. */
   update(dt: number, now: number, cam: THREE.Vector3, budget: number) {
@@ -73,7 +78,7 @@ export class City {
     if (now - this.lodT > .3) { this.lodT = now; for (const v of this.views.values()) { const want = Math.hypot(v.x - cam.x, v.z - cam.z, cam.y) < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want) this.queue.add(v.id); } }
     if (this.queue.size) { const L = [...this.queue].map(i => this.views.get(i)!).filter(Boolean).map(v => [Math.hypot(v.x - cam.x, v.z - cam.z, cam.y), v] as const).sort((a, b) => (a[1].inst < 0 ? 0 : 1) - (b[1].inst < 0 ? 0 : 1) || a[0] - b[0]); for (const [d, v] of L) { this.queue.delete(v.id); const want = d < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want || v.inst < 0) this.apply(v, v.inst < 0 && L.length > 60 ? 1 : want); if (performance.now() - t0 > budget) break; } }
     this.loading = this.queue.size + this.netQ.size; const C = new THREE.Color();
-    for (const v of this.views.values()) { if (v.inst < 0) continue; const b = this.g.blds[v.id]; if (!b) continue; if (v.rise < b.built) { v.rise = Math.min(b.built, v.rise + dt * .55); B.setMatrixAt(v.inst, this.matrix(v)); } if (v.bare && v.rise >= 1) { v.bare = false; const r = this.vars.get(v.key); if (r) this.props.set('b' + v.id, Props.move(r.props, v.x, v.z, v.rot)); } const d = b.dead ? .34 : b.fire ? .55 : b.off ? .6 : v.id === this.selected ? 1.5 : 1; if (d !== v.dim) { v.dim = d; B.setColorAt(v.inst, b.dead ? C.setRGB(.42, .39, .35) : v.id === this.selected ? C.setRGB(1.35, 1.5, 1.7) : C.setRGB(d, d, d)); } }
+    for (const v of this.views.values()) { if (v.inst < 0) continue; const b = this.g.blds[v.id]; if (!b) continue; if (v.rise < b.built) { v.rise = Math.min(b.built, v.rise + dt * .55); B.setMatrixAt(v.inst, this.matrix(v)); } if (v.bare && v.rise >= 1) { v.bare = false; const r = this.vars.get(v.key); if (r) this.props.set('b' + v.id, Props.move(r.props, v.x, v.y, v.z, v.rot)); } const d = b.dead ? .34 : b.fire ? .55 : b.off ? .6 : v.id === this.selected ? 1.5 : 1; if (d !== v.dim) { v.dim = d; B.setColorAt(v.inst, b.dead ? C.setRGB(.42, .39, .35) : v.id === this.selected ? C.setRGB(1.35, 1.5, 1.7) : C.setRGB(d, d, d)); } }
     if (this.lampDirty && now - this.lampT > .5) { this.lampT = now; this.lampDirty = false; this.lamps(); } if ((this.smokeDirty || this.fires !== this.countFires()) && now - this.smT > .6) { this.smT = now; this.smokeDirty = false; this.emitters(); } if (now - this.iconT > .7) { this.iconT = now; this.warn(); } this.turn(now);
   }
   private smT = 0; private fires = 0; private countFires() { let n = 0; for (const b of this.g.all()) if (b.fire) n += b.id; return n; }
@@ -82,16 +87,16 @@ export class City {
     for (const r of this.roads.values()) for (const l of r.lights) put(l.x, l.z, l.r); for (const v of this.views.values()) { const r = this.vars.get(v.key); if (!r) continue; const c = Math.cos(v.rot), s = Math.sin(v.rot); for (const l of r.lights) put(v.x + l.x * c + l.z * s, v.z - l.x * s + l.z * c, l.r); } if (U.tLamp.value) U.tLamp.value.needsUpdate = true;
   }
   private emitters() {
-    const pos: number[] = [], p: number[] = []; this.fires = this.countFires(); for (const v of this.views.values()) { const r = this.vars.get(v.key), b = this.g.blds[v.id]; if (!r || !b) continue; const c = Math.cos(v.rot), s = Math.sin(v.rot); if (b.built >= 1 && !b.dead && !b.off) for (const q of r.smoke) { const big = DEF[v.def].cat === 'lako' ? .55 : 2.1; for (let i = 0; i < 9; i++) { pos.push(v.x + q[0] * c + q[2] * s, q[1], v.z - q[0] * s + q[2] * c); p.push(i / 9 + v.id * .13, big > 1 ? .085 : .16, big, 0); } } if (b.fire) { const d = DEF[v.def]; for (let i = 0; i < 46; i++) { const a = Math.sin(i * 91.7) * .5, e = Math.cos(i * 47.3) * .5, x = a * d.lot[0] * 6, z = e * d.lot[1] * 4; pos.push(v.x + x * c + z * s, r.top * (.25 + (i % 7) / 9), v.z - x * s + z * c); p.push(i / 46, .3 + (i % 5) * .05, 1.7 + (i % 4) * .5, i % 3 ? 1 : 0); } } }
+    const pos: number[] = [], p: number[] = []; this.fires = this.countFires(); for (const v of this.views.values()) { const r = this.vars.get(v.key), b = this.g.blds[v.id]; if (!r || !b) continue; const c = Math.cos(v.rot), s = Math.sin(v.rot); if (b.built >= 1 && !b.dead && !b.off) for (const q of r.smoke) { const big = DEF[v.def].cat === 'lako' ? .55 : 2.1; for (let i = 0; i < 9; i++) { pos.push(v.x + q[0] * c + q[2] * s, v.y + q[1], v.z - q[0] * s + q[2] * c); p.push(i / 9 + v.id * .13, big > 1 ? .085 : .16, big, 0); } } if (b.fire) { const d = DEF[v.def]; for (let i = 0; i < 46; i++) { const a = Math.sin(i * 91.7) * .5, e = Math.cos(i * 47.3) * .5, x = a * d.lot[0] * 6, z = e * d.lot[1] * 4; pos.push(v.x + x * c + z * s, v.y + r.top * (.25 + (i % 7) / 9), v.z - x * s + z * c); p.push(i / 46, .3 + (i % 5) * .05, 1.7 + (i % 4) * .5, i % 3 ? 1 : 0); } } }
     const g = this.smoke.geometry; g.dispose(); this.smoke.geometry = new THREE.BufferGeometry(); this.smoke.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.smoke.geometry.setAttribute('aP', new THREE.Float32BufferAttribute(p, 4));
   }
   static ICON: Problem[] = ['aram', 'viz', 'szennyviz', 'szemet', 'ut', 'munkas', 'vevo', 'aru', 'tuz', 'elhagyott', 'bunozes', 'szennyezes', 'zaj', 'beteg'];
   showIcons = true;
-  private warn() { const pos: number[] = [], a: number[] = []; if (this.showIcons) for (const b of this.g.all()) { if (!b.prob.length || b.built < 1 || pos.length > 2400) continue; const q = b.prob.find(p => ['tuz', 'elhagyott', 'aram', 'viz', 'ut', 'szennyviz', 'szemet', 'beteg'].includes(p)) ?? (b.bad > 20 ? b.prob[0] : undefined); if (!q) continue; pos.push(b.x, this.topOf(b.id) + 5, b.z); a.push(City.ICON.indexOf(q)); } const g = this.icons.geometry; g.dispose(); this.icons.geometry = new THREE.BufferGeometry(); this.icons.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.icons.geometry.setAttribute('aI', new THREE.Float32BufferAttribute(a, 1)); this.icons.visible = pos.length > 0; }
-  private turn(now: number) { const R = this.rotors; if (!R) return; let k = 0; const M = new THREE.Matrix4(), Q = new THREE.Matrix4(); for (const v of this.views.values()) if (v.def === 'szelturbina' && v.rise >= 1 && k < 90) { M.makeRotationY(v.rot).setPosition(v.x + Math.sin(v.rot) * 2.5, 52.6, v.z + Math.cos(v.rot) * 2.5); Q.makeRotationZ(-now * 1.1 - v.id); M.multiply(Q); R.setMatrixAt(k, M); R.setColorAt(k++, new THREE.Color(1, 1, 1)); } if (R.count !== k || k) { R.count = k; R.instanceMatrix.needsUpdate = true; if (R.instanceColor) R.instanceColor.needsUpdate = true; } }
+  private warn() { const pos: number[] = [], a: number[] = []; if (this.showIcons) for (const b of this.g.all()) { if (!b.prob.length || b.built < 1 || pos.length > 2400) continue; const q = b.prob.find(p => ['tuz', 'elhagyott', 'aram', 'viz', 'ut', 'szennyviz', 'szemet', 'beteg'].includes(p)) ?? (b.bad > 20 ? b.prob[0] : undefined); if (!q) continue; pos.push(b.x, b.y + this.topOf(b.id) + 5, b.z); a.push(City.ICON.indexOf(q)); } const g = this.icons.geometry; g.dispose(); this.icons.geometry = new THREE.BufferGeometry(); this.icons.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.icons.geometry.setAttribute('aI', new THREE.Float32BufferAttribute(a, 1)); this.icons.visible = pos.length > 0; }
+  private turn(now: number) { const R = this.rotors; if (!R) return; let k = 0; const M = new THREE.Matrix4(), Q = new THREE.Matrix4(); for (const v of this.views.values()) if (v.def === 'szelturbina' && v.rise >= 1 && k < 90) { M.makeRotationY(v.rot).setPosition(v.x + Math.sin(v.rot) * 2.5, v.y + 52.6, v.z + Math.cos(v.rot) * 2.5); Q.makeRotationZ(-now * 1.1 - v.id); M.multiply(Q); R.setMatrixAt(k, M); R.setColorAt(k++, new THREE.Color(1, 1, 1)); } if (R.count !== k || k) { R.count = k; R.instanceMatrix.needsUpdate = true; if (R.instanceColor) R.instanceColor.needsUpdate = true; } }
   recolor() { for (const v of this.views.values()) v.dim = -1; }
   tris() { return this.bat.mesh.count; }
   /** Building under a ray: the closest lot whose box is hit. */
-  pick(ray: THREE.Ray): number { let best = 0, bd = 1e9; const inv = new THREE.Matrix4(), R = new THREE.Ray(), box = new THREE.Box3(), hit = new THREE.Vector3(); for (const v of this.views.values()) { const d = DEF[v.def], r = Math.hypot(d.lot[0], d.lot[1]) * 4, top = this.topOf(v.id); const to = Math.hypot(v.x - ray.origin.x, v.z - ray.origin.z); if (to - r > bd) continue; inv.makeRotationY(v.rot).setPosition(v.x, 0, v.z).invert(); R.copy(ray).applyMatrix4(inv); const w = d.lot[0] * 4 - (top > 9 ? 1.5 : 0), l = d.lot[1] * 4 - (top > 9 ? 1.5 : 0); box.min.set(-w, 0, -l); box.max.set(w, top * .92, l); if (R.intersectBox(box, hit)) { const t = hit.distanceTo(R.origin); if (t < bd) { bd = t; best = v.id; } } } return best; }
+  pick(ray: THREE.Ray): number { let best = 0, bd = 1e9; const inv = new THREE.Matrix4(), R = new THREE.Ray(), box = new THREE.Box3(), hit = new THREE.Vector3(); for (const v of this.views.values()) { const d = DEF[v.def], r = Math.hypot(d.lot[0], d.lot[1]) * 4, top = this.topOf(v.id); const to = Math.hypot(v.x - ray.origin.x, v.z - ray.origin.z); if (to - r > bd) continue; inv.makeRotationY(v.rot).setPosition(v.x, v.y, v.z).invert(); R.copy(ray).applyMatrix4(inv); const w = d.lot[0] * 4 - (top > 9 ? 1.5 : 0), l = d.lot[1] * 4 - (top > 9 ? 1.5 : 0); box.min.set(-w, 0, -l); box.max.set(w, top * .92, l); if (R.intersectBox(box, hit)) { const t = hit.distanceTo(R.origin); if (t < bd) { bd = t; best = v.id; } } } return best; }
 }
 export const tint = (h: string) => new THREE.Color(...srgb(h));

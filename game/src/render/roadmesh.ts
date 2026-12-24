@@ -3,7 +3,6 @@ import type { RoadType, StripKind } from '../data/roads';
 import { SURFACES } from '../data/roads';
 import { Geo } from '../geo/geo';
 import { carBox } from '../geo/parts';
-import { height } from '../sim/map';
 import { right, type Edge, type Net, type Node } from '../sim/net';
 
 type P3 = [number, number, number];
@@ -31,7 +30,7 @@ function matOf(k: StripKind, t: RoadType): string {
 const A = (x: number, z: number, y: number): P3 => [x, -z, y];           // world -> authoring space of Geo
 const pt = (c: Sec, off: number, h: number): P3 => A(c.x + c.rx * off, c.z + c.rz * off, c.y + h);
 /** Is this strip raised between the kerbs? */
-const ground = (net: Net, x: number, z: number) => height(net.map, x, z);
+const ground = (net: Net, x: number, z: number) => net.land.y(x, z);
 
 function section(net: Net, e: Edge, s: number): Sec {
   const p = net.at(e, s), [rx, rz] = right(p.dx, p.dz); return { x: p.x, z: p.z, y: p.y, rx, rz, dx: p.dx, dz: p.dz, s };
@@ -48,9 +47,12 @@ export function edgeMesh(net: Net, e: Edge): Geo {
   const st = [s0]; for (let i = 0; i <= e.n; i++) { const s = e.len * i / e.n; if (s > s0 + 1 && s < s1 - 1) st.push(s); } st.push(s1);
   const C = st.map(s => section(net, e, s)); if (na.smooth) mitre(C[0], na); if (nb.smooth) mitre(C[C.length - 1], nb);
   const N = C.length - 1, seg = (i: number, x0: number, x1: number, h: number, key: string) => g.face([pt(C[i], x0, h), pt(C[i], x1, h), pt(C[i + 1], x1, h), pt(C[i + 1], x0, h)], key);
+  /** A side wall that reaches down to the ground, however far that is. */
+  const skirt = (i: number, x: number, lo: number[], hi: number, side: -1 | 1, key: string) => side < 0 ? g.face([pt(C[i + 1], x, lo[i + 1]), pt(C[i], x, lo[i]), pt(C[i], x, hi), pt(C[i + 1], x, hi)], key) : g.face([pt(C[i], x, lo[i]), pt(C[i + 1], x, lo[i + 1]), pt(C[i + 1], x, hi), pt(C[i], x, hi)], key);
   const wall = (i: number, x: number, lo: number, hi: number, side: -1 | 1, key: string) => side < 0 ? g.face([pt(C[i + 1], x, lo), pt(C[i], x, lo), pt(C[i], x, hi), pt(C[i + 1], x, hi)], key) : g.face([pt(C[i], x, lo), pt(C[i + 1], x, lo), pt(C[i + 1], x, hi), pt(C[i], x, hi)], key);
-  const SS = T.strips, kerb = 'concrete#d6d6d2', air = C.map(c => Math.max(c.y - ground(net, c.x, c.z), c.y - ground(net, c.x + c.rx * w2, c.z + c.rz * w2), c.y - ground(net, c.x - c.rx * w2, c.z - c.rz * w2)) > .9), deck = (i: number) => air[i] || air[i + 1];
+  const SS = T.strips, kerb = 'concrete#d6d6d2', hilly = net.land.on, tun = C.map(c => net.tunnel(e, c.s)), hid = (i: number) => tun[i] && tun[i + 1], foot = (sd: -1 | 1) => C.map(c => Math.max(-16, Math.min(-.6, ground(net, c.x + c.rx * sd * (w2 + .4), c.z + c.rz * sd * (w2 + .4)) - c.y - .7))), footL = hilly ? foot(-1) : [], footR = hilly ? foot(1) : [], air = C.map(c => hilly ? c.y - ground(net, c.x, c.z) > .9 : Math.max(c.y - ground(net, c.x, c.z), c.y - ground(net, c.x + c.rx * w2, c.z + c.rz * w2), c.y - ground(net, c.x - c.rx * w2, c.z - c.rz * w2)) > .9), deck = (i: number) => air[i] || air[i + 1];
   for (let i = 0; i < N; i++) {
+    if (hid(i)) continue;
     for (const s of SS) {
       const a = s.x - s.w / 2, b = s.x + s.w / 2, h = top(s.k); seg(i, a, b, h, matOf(s.k, T));
       if (s.k === 'f') { const q = Math.min(.18, s.w * .16); wall(i, a + q, h, h + .3, -1, 'hedge'); wall(i, b - q, h, h + .3, 1, 'hedge'); seg(i, a + q, b - q, h + .3, 'leaf'); }
@@ -58,18 +60,19 @@ export function edgeMesh(net: Net, e: Edge): Geo {
     }
     for (let k = 0; k < SS.length - 1; k++) { const h0 = top(SS[k].k), h1 = top(SS[k + 1].k), x = SS[k].x + SS[k].w / 2; if (Math.abs(h0 - h1) > .01) wall(i, x, Math.min(h0, h1), Math.max(h0, h1), h1 > h0 ? -1 : 1, kerb); }
     const hl = top(SS[0].k), hr = top(SS[SS.length - 1].k), under = deck(i), lo = under ? -1.15 : -.6, side = under ? 'concrete#c3c2bc' : hl ? kerb : 'soil';
-    wall(i, -w2, lo, hl, -1, side); wall(i, w2, lo, hr, 1, side);
+    const dl = hilly && !under ? Math.min(footL[i], footL[i + 1]) : 0, dr = hilly && !under ? Math.min(footR[i], footR[i + 1]) : 0; if (dl < -.65) skirt(i, -w2, footL, hl, -1, dl < -1.9 ? 'stone#cfc8bb' : side); else wall(i, -w2, lo, hl, -1, side); if (dr < -.65) skirt(i, w2, footR, hr, 1, dr < -1.9 ? 'stone#cfc8bb' : side); else wall(i, w2, lo, hr, 1, side);
     if (under) g.face([pt(C[i], w2, lo), pt(C[i], -w2, lo), pt(C[i + 1], -w2, lo), pt(C[i + 1], w2, lo)], 'concrete#a9a8a2');
-    if (under && !T.walls) for (const x of [-w2 + .12, w2 - .12]) {
+    if (!T.walls) for (const x of [-w2 + .12, w2 - .12]) {
+      if (!under && (x < 0 ? dl : dr) > -2.2) continue;
       for (const h of [.6, .85, 1.1]) { g.face([pt(C[i], x, h + hl), pt(C[i + 1], x, h + hl), pt(C[i + 1], x, h + hl + .05), pt(C[i], x, h + hl + .05)], 'steel_dark'); g.face([pt(C[i + 1], x, h + hl), pt(C[i], x, h + hl), pt(C[i], x, h + hl + .05), pt(C[i + 1], x, h + hl + .05)], 'steel_dark'); }
       const L = C[i + 1].s - C[i].s, n = Math.max(1, Math.round(L / 2.4)); for (let q = 0; q < n; q++) { const c = section(net, e, C[i].s + L * q / n), p = pt(c, x, 0); g.box(p[0] - .04, p[1] - .04, p[2] + hl, p[0] + .04, p[1] + .04, p[2] + hl + 1.15, 'steel_dark'); }
     }
   }
-  const rotOf = (c: Sec) => Math.atan2(-c.dz, c.dx) * 180 / Math.PI, each = (step: number, off: number, fn: (c: Sec, i: number) => void, a = s0 + 1, b = s1 - 1) => { let i = 0; for (let s = a + off; s < b; s += step) fn(section(net, e, s), i++); };
+  const rotOf = (c: Sec) => Math.atan2(-c.dz, c.dx) * 180 / Math.PI, each = (step: number, off: number, fn: (c: Sec, i: number) => void, a = s0 + 1, b = s1 - 1) => { let i = 0; for (let s = a + off; s < b; s += step, i++) if (!net.tunnel(e, s)) fn(section(net, e, s), i); };
   // ---- markings
   const line = (x: number, w: number, dash = 0, gap = 0, a = s0, b = s1, key = 'paint_white') => {
-    if (!dash) { for (let i = 0; i < N; i++) if (C[i + 1].s > a && C[i].s < b) seg(i, x - w / 2, x + w / 2, MARK, key); return; }
-    for (let s = a + gap / 2; s + dash <= b; s += dash + gap) { const p = section(net, e, s), q = section(net, e, s + dash); g.face([pt(p, x - w / 2, MARK), pt(p, x + w / 2, MARK), pt(q, x + w / 2, MARK), pt(q, x - w / 2, MARK)], key); }
+    if (!dash) { for (let i = 0; i < N; i++) if (!hid(i) && C[i + 1].s > a && C[i].s < b) seg(i, x - w / 2, x + w / 2, MARK, key); return; }
+    for (let s = a + gap / 2; s + dash <= b; s += dash + gap) { if (net.tunnel(e, s)) continue; const p = section(net, e, s), q = section(net, e, s + dash); g.face([pt(p, x - w / 2, MARK), pt(p, x + w / 2, MARK), pt(q, x + w / 2, MARK), pt(q, x - w / 2, MARK)], key); }
   };
   const cross = (n: Node) => n.e.length > 2 && T.cat !== 'palya' && !T.rail && T.walk && SS.some(s => s.k === 's') && (T.fwd + T.back > 0), za = cross(na) ? 4.6 : 0, zb = cross(nb) ? 4.6 : 0, long = s1 - s0 > 13;
   if (T.surface === 'aszfalt') {
@@ -92,18 +95,18 @@ export function edgeMesh(net: Net, e: Edge): Geo {
   // ---- rails, sleepers, contact wires
   for (const s of SS) if ('rqk'.includes(s.k)) {
     const h = top(s.k), rail = s.k === 'r' ? .015 : .1;
-    for (let i = 0; i < N; i++) for (const o of [-.75, .75]) { const x = s.x + o; seg(i, x - .045, x + .045, h + rail, 'steel'); if (rail > .05) { wall(i, x - .045, h, h + rail, -1, 'rust'); wall(i, x + .045, h, h + rail, 1, 'rust'); } }
+    for (let i = 0; i < N; i++) if (!hid(i)) for (const o of [-.75, .75]) { const x = s.x + o; seg(i, x - .045, x + .045, h + rail, 'steel'); if (rail > .05) { wall(i, x - .045, h, h + rail, -1, 'rust'); wall(i, x + .045, h, h + rail, 1, 'rust'); } }
     if (s.k === 'k') each(1.3, 0, c => { const q = (d: number, x: number) => pt({ ...c, x: c.x + c.dx * d, z: c.z + c.dz * d }, x, h + .03); g.face([q(-.14, s.x - 1.25), q(-.14, s.x + 1.25), q(.14, s.x + 1.25), q(.14, s.x - 1.25)], 'concrete#9b958c'); }, s0, s1);
-    for (let i = 0; i < N; i++) g.tube(pt(C[i], s.x, 5.7), pt(C[i + 1], s.x, 5.7), .022, 'steel_dark', 3);
+    for (let i = 0; i < N; i++) if (!hid(i)) g.tube(pt(C[i], s.x, 5.7), pt(C[i + 1], s.x, 5.7), .022, 'steel_dark', 3);
   }
-  if (T.wires) for (const s of SS) if (s.k === 'd' && (s === SS.find(q => q.k === 'd') || s === [...SS].reverse().find(q => q.k === 'd'))) for (const o of [-.3, .3]) for (let i = 0; i < N; i++) g.tube(pt(C[i], s.x + o, 5.7), pt(C[i + 1], s.x + o, 5.7), .02, 'steel_dark', 3);
+  if (T.wires) for (const s of SS) if (s.k === 'd' && (s === SS.find(q => q.k === 'd') || s === [...SS].reverse().find(q => q.k === 'd'))) for (const o of [-.3, .3]) for (let i = 0; i < N; i++) if (!hid(i)) g.tube(pt(C[i], s.x + o, 5.7), pt(C[i + 1], s.x + o, 5.7), .02, 'steel_dark', 3);
   if (T.rail || SS.some(s => 'rq'.includes(s.k)) || T.wires) each(36, 14, (c, i) => {
     const track = SS.filter(s => 'rqk'.includes(s.k)), sd = i % 2 ? 1 : -1, x = T.rail || T.id === 'villamospalya' ? sd * (w2 + .35) : sd * (w2 - .5), to = track.length ? (sd > 0 ? track[0].x : track[track.length - 1].x) : -x, p = pt(c, x, 0), q = pt(c, to, 6.3); g.cyl(p[0], p[1], p[2], p[2] + 7, .11, 'steel_dark', .08, 7); g.tube([p[0], p[1], p[2] + 6.6], q, .035, 'steel_dark', 4);
     for (const s of track) { const a = pt(c, s.x, 6.35), b = pt(c, s.x, 5.7); g.tube(a, b, .02, 'steel_dark', 3); }
   });
   // ---- street trees, flowers, lamps, parked cars
   for (const [k, s] of SS.entries()) {
-    if (s.k === 't') each(9.5, 3.2 + (k % 2) * 3, (c, i) => { const p = pt(c, s.x, 0); g.trees.push({ x: p[0], z: -p[1], kind: hash(e.id * 7.3 + k) < .3 ? 1 : 0, s: .74 + hash(i * 3.1 + e.id + k) * .26 }); });
+    if (s.k === 't') each(9.5, 3.2 + (k % 2) * 3, (c, i) => { const p = pt(c, s.x, 0); g.trees.push({ x: p[0], z: -p[1], y: p[2], kind: hash(e.id * 7.3 + k) < .3 ? 1 : 0, s: .74 + hash(i * 3.1 + e.id + k) * .26 }); });
     if (s.k === 'f') each(1.1, .3, (c, i) => { const p = pt(c, s.x + (hash(i + e.id) - .5) * s.w * .5, top('f') + .3), col = ['#e0496b', '#f2c94c', '#f4f0f7', '#a259c4', '#ee7b3a'][(hash(i * 1.7 + e.id) * 5) | 0]; g.box(p[0] - .16, p[1] - .16, p[2], p[0] + .16, p[1] + .16, p[2] + .12, col); });
     if (s.k === 's' && s.w >= 2.4 && T.speed <= 50 && !air.some(Boolean)) each(44, 17 + (k % 2) * 13, (c, i) => { const sd = s.x > 0 ? 1 : -1, x = s.x + sd * (s.w / 2 - .45), p = pt(c, x, top('s')); if (hash(i * 2.3 + e.id + k) < .6) { g.prop('bench', p[0], p[1], p[2], rotOf(c) + (sd > 0 ? 180 : 0)); const q = pt(section(net, e, Math.min(s1, c.s + 1.6)), x, top('s')); g.prop('bin', q[0], q[1], q[2]); } });
     if (s.k === 'p') each(5.6, 3, (c, i) => {
@@ -132,11 +135,29 @@ export function edgeMesh(net: Net, e: Edge): Geo {
       run = -1;
     }
   }
+  // ---- tunnel mouths
+  for (let i = 0; i < e.n; i++) for (const d of [1, -1] as const) if (d > 0 ? e.st[i] !== 2 && e.st[i + 1] === 2 : e.st[i] === 2 && e.st[i + 1] !== 2) portal(g, net, e, (d > 0 ? i : i + 1) * e.len / e.n, d, w2, T.rail || T.cat === 'palya' ? 6.4 : 5.4);
   // buffer stop at a free railway end
   for (const [n, s, d] of [[na, 0, 1], [nb, e.len, -1]] as [Node, number, number][]) if (T.rail && n.e.length === 1 && !n.ext) { const c = section(net, e, s + d * 1.2); for (const k of SS) if (k.k === 'k') { const p = pt(c, k.x, .1); g.at(p[0], p[1], p[2], rotOf(c), () => { g.box(-.3, -1.3, 0, .3, 1.3, 1.1, 'red', ''); g.box(-.35, -1.35, .5, .35, 1.35, .75, 'white', ''); }); } }
   return g;
 }
 
+/** Concrete mouth of a tunnel: a frame, a short gallery into the hillside and darkness behind it. `d` is the way in along the road. */
+function portal(g: Geo, net: Net, e: Edge, s: number, d: 1 | -1, w: number, H: number) {
+  const at = (q: number): Sec => { const t = s + d * q, u = Math.min(e.len, Math.max(0, t)), c = section(net, e, u); c.x += c.dx * (t - u); c.z += c.dz * (t - u); if (d < 0) { c.rx = -c.rx; c.rz = -c.rz; } return c; }, two = (a: P3, b: P3, c: P3, f: P3, key: string) => { g.face([a, b, c, f], key); g.face([f, c, b, a], key); };
+  const wall = 'concrete#c9c6bd', L = w + 13, W = w + 1, T = H + 1.1, S = [0, 3, 7, 11, L].filter((q, i) => !i || q <= L).map(at), front = at(-.35);
+  for (let i = 0; i < S.length - 1; i++) { const a = S[i], b = S[i + 1]; two(pt(a, -W, T), pt(a, W, T), pt(b, W, T), pt(b, -W, T), 'concrete#aeada6'); for (const x of [-W, W]) two(pt(a, x, -.8), pt(b, x, -.8), pt(b, x, T), pt(a, x, T), wall); }
+  const a = S[0], b = at(5); for (const x of [-w, w]) two(pt(a, x, 0), pt(b, x, 0), pt(b, x, H), pt(a, x, H), 'panel#8d918f'); two(pt(a, -w, H), pt(a, w, H), pt(b, w, H), pt(b, -w, H), 'concrete#77776f'); two(pt(b, -w, -.1), pt(b, w, -.1), pt(b, w, H), pt(b, -w, H), '#050607');
+  const slab = (x0: number, x1: number, h0: number, h1: number, key: string) => { const f = front, k = S[0]; g.face([pt(f, x0, h0), pt(f, x1, h0), pt(f, x1, h1), pt(f, x0, h1)], key); g.face([pt(f, x0, h1), pt(f, x1, h1), pt(k, x1, h1), pt(k, x0, h1)], key); g.face([pt(f, x1, h0), pt(k, x1, h0), pt(k, x1, h1), pt(f, x1, h1)], key); g.face([pt(k, x0, h0), pt(f, x0, h0), pt(f, x0, h1), pt(k, x0, h1)], key); g.face([pt(k, x0, h0), pt(k, x1, h0), pt(f, x1, h0), pt(f, x0, h0)], key); };
+  slab(-W - .5, -w, -.6, T + .7, 'stone#d8d2c6'); slab(w, W + .5, -.6, T + .7, 'stone#d8d2c6'); slab(-w, w, H, T + .7, 'stone#d8d2c6'); slab(-W - .8, W + .8, T + .7, T + 1.05, 'concrete#dcdad4'); const m = pt(at(-3), 0, 0); g.light(m[0], m[1], 0, 13);
+}
+/** Retaining walls around a building plot that stands above the ground next to it; null on level land. */
+export function foundation(net: Net, b: { id: number; x: number; y: number; z: number; rot: number }, lot: [number, number]): Geo | null {
+  const L = net.land; if (!L.on) return null; const w = lot[0] * 4 - .1, d = lot[1] * 4 - .1, c = Math.cos(b.rot), s = Math.sin(b.rot), P: [number, number][] = [], side = (x0: number, z0: number, x1: number, z1: number) => { const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 4)); for (let i = 0; i < n; i++) P.push([x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n]); };
+  side(-w, d, w, d); side(w, d, w, -d); side(w, -d, -w, -d); side(-w, -d, -w, d); let deep = 0; const Q = P.map(([u, v]) => { const x = b.x + u * c + v * s, z = b.z - u * s + v * c, o = .5 / Math.hypot(u, v), gy = Math.min(L.y(x, z), L.y(x + (x - b.x) * o, z + (z - b.z) * o)) - b.y; deep = Math.min(deep, gy); return { x, z, lo: Math.max(-16, Math.min(-.3, gy - .8)) }; });
+  if (deep > -.22) return null; const g = new Geo(b.id + 7), key = deep < -1.3 ? 'stone#cbc4b7' : 'concrete#bdbab2'; for (let i = 0; i < Q.length; i++) { const p = Q[i], q = Q[(i + 1) % Q.length]; g.face([[p.x, -p.z, b.y + p.lo], [q.x, -q.z, b.y + q.lo], [q.x, -q.z, b.y + .1], [p.x, -p.z, b.y + .1]], key); }
+  g.face([[-w, d], [w, d], [w, -d], [-w, -d]].map(([u, v]): P3 => [b.x + u * c + v * s, -(b.z - u * s + v * c), b.y - .02]), 'grass'); return g;
+}
 interface Arm { e: Edge; T: RoadType; f: boolean; c: Sec; dx: number; dz: number; l: number; r: number; ang: number; side: boolean; w: number }
 export function arms(net: Net, n: Node): Arm[] {
   return n.e.map(id => {
@@ -149,7 +170,7 @@ export function lit(net: Net, n: Node): boolean { if (n.e.length < 3 || n.ext) r
 
 export function nodeMesh(net: Net, n: Node): Geo | null {
   if (n.smooth || !n.e.length || (n.ext && n.e.length === 1)) return null;
-  const g = new Geo(n.id + 1), L = arms(net, n); if (L.length === 1 && (L[0].T.rail || L[0].T.cat === 'palya')) return null;
+  const g = new Geo(n.id + 1), L = arms(net, n); if ((L.length === 1 && (L[0].T.rail || L[0].T.cat === 'palya')) || L.every(a => net.tunnel(a.e, a.f ? 0 : a.e.len))) return null; const low = (p: P3) => net.land.on ? Math.max(-16, Math.min(-.6, ground(net, p[0], -p[1]) - p[2] - .7)) : -.6;
   const widest = L.reduce((p, q) => q.T.width > p.T.width ? q : p), rail = L.every(a => a.T.rail), key = rail ? 'gravel#a7a19a' : SURFACES[widest.T.surface].mat, h0 = rail ? .12 : widest.T.cat === 'gyalogos' && !widest.T.fwd ? .03 : 0;
   const at = (a: Arm, o: number, h: number): P3 => pt(a.c, o, h), P: P3[] = [], O: P3[] = [];
   L.forEach((a, i) => {
@@ -167,7 +188,7 @@ export function nodeMesh(net: Net, n: Node): Geo | null {
     for (let j = 0; j < M; j++) {
       const kA = lerp(K, j / M), kB = lerp(K, (j + 1) / M), qA = lerp(Q, j / M), qB = lerp(Q, (j + 1) / M); kA[2] -= h0; kB[2] -= h0;
       if (solid) { g.face([up(kB, H), up(kA, H), up(qA, H), up(qB, H)].reverse() as P3[], m); g.face([up(kA, h0), up(kB, h0), up(kB, H), up(kA, H)].reverse() as P3[], 'concrete#d6d6d2'); }
-      g.face([up(qB, H), up(qA, H), up(qA, -.6), up(qB, -.6)].reverse() as P3[], solid ? 'concrete#d6d6d2' : 'soil'); O.push(qA);
+      g.face([up(qB, H), up(qA, H), up(qA, low(qA)), up(qB, low(qB))].reverse() as P3[], solid ? 'concrete#d6d6d2' : 'soil'); O.push(qA);
     }
   });
   let cx = 0, cy = 0, cz = 0; for (const p of P) { cx += p[0]; cy += p[1]; cz += p[2]; } const c: P3 = [cx / P.length, cy / P.length, cz / P.length];

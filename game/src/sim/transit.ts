@@ -26,9 +26,9 @@ export class Transit {
     const T = (e: Edge) => this.net.type(e);
     return (e: Edge, f: boolean): number => {
       const t = T(e), d = f ? 1 : -1;
-      if (mode === 'busz' || mode === 'troli') { if (mode === 'troli' && !t.wires) return Infinity; if (!t.strips.some(s => (s.k === 'd' || s.k === 'b') && s.dir === d)) return Infinity; const lane = t.strips.some(s => s.k === 'b' && s.dir === d); return e.len / (t.speed / 3.6 * .72) * (lane ? 1 : 1 + e.cong * 2.2) + 4; }
-      if (mode === 'villamos') return t.strips.some(s => (s.k === 'r' || s.k === 'q') && s.dir === d) ? e.len / (Math.min(50, t.speed) / 3.6 * .75) * (t.strips.some(s => s.k === 'q') ? 1 : 1 + e.cong) + 4 : Infinity;
-      if (mode === 'vonat') return t.rail && t.strips.some(s => s.k === 'k' && (s.dir === d || !s.dir)) ? e.len / (t.speed / 3.6 * .6) + 2 : Infinity;
+      if (mode === 'busz' || mode === 'troli') { if (mode === 'troli' && !t.wires) return Infinity; if (!t.strips.some(s => (s.k === 'd' || s.k === 'b') && s.dir === d)) return Infinity; const lane = t.strips.some(s => s.k === 'b' && s.dir === d); return e.len * e.slow / (t.speed / 3.6 * .72) * (lane ? 1 : 1 + e.cong * 2.2) + 4; }
+      if (mode === 'villamos') return t.strips.some(s => (s.k === 'r' || s.k === 'q') && s.dir === d) ? e.len * e.slow / (Math.min(50, t.speed) / 3.6 * .75) * (t.strips.some(s => s.k === 'q') ? 1 : 1 + e.cong) + 4 : Infinity;
+      if (mode === 'vonat') return t.rail && t.strips.some(s => s.k === 'k' && (s.dir === d || !s.dir)) ? e.len * e.slow / (t.speed / 3.6 * .6) + 2 : Infinity;
       return Infinity;
     };
   }

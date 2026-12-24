@@ -60,7 +60,8 @@ export function rng(seed: number) {
 }
 
 export interface Packed { pos: Float32Array; nor: Int8Array; uv: Float32Array; col: Uint8Array; aM: Uint8Array; idx: Uint32Array }
-export interface Spot { x: number; z: number; kind: number; s: number }
+/** A tree or bush; without `y` it stands on the ground. */
+export interface Spot { x: number; z: number; y?: number; kind: number; s: number }
 /** A model from the Blender kit standing in the world: three.js coordinates, turned about the vertical axis. `c` is the paint. */
 export interface Prop { n: string; x: number; y: number; z: number; r: number; s: [number, number, number]; c: [number, number, number] }
 export interface Light { x: number; y: number; z: number; r: number }
