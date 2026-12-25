@@ -71,8 +71,8 @@ vec3 bcHex(float h) { return pow(vec3(mod(h, 256.), mod(floor(h / 256.), 256.), 
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 precision highp sampler2DArray; uniform sampler2DArray tFig, tFigN, tFigT; uniform sampler2D tLamp; uniform float uNight, uTime, uSnow, uWet, uLite; varying vec3 vWp; varying vec2 vU; flat varying float vT; flat varying vec3 c0, c1, c2, c3, c4;`)
     .replace('#include <map_fragment>', /* glsl */`
-vec3 uL = vec3(vU, vT), tw = texture(tFigT, uL).rgb, nr = texture(tFigN, uL).xyz, no = 1. - tw; float flesh = tw.r * no.g * no.b, fur = no.r * tw.g * no.b;
-diffuseColor.rgb = texture(tFig, uL).rgb * (vec3(no.r * no.g * no.b) + (c1 * flesh + c2 * fur + c3 * no.r * no.g * tw.b + c4 * tw.r * tw.g * no.b + c0 * tw.r * no.g * tw.b) / .2140);
+vec3 uL = vec3(vU, vT), tw = smoothstep(.33, .67, texture(tFigT, uL).rgb), nr = texture(tFigN, uL).xyz, no = 1. - tw; float flesh = tw.r * no.g * no.b, fur = tw.r * no.g * tw.b;
+diffuseColor.rgb = texture(tFig, uL).rgb * (vec3(no.r * no.g * no.b) + (c1 * flesh + c2 * fur + c3 * no.r * no.g * tw.b + c4 * tw.g * tw.b + c0 * tw.g * no.b) / .2140);
 diffuseColor.rgb = min(diffuseColor.rgb, vec3(.92)) * (1. - .22 * uWet);`)
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(nr.z - .12 * uWet, .06, 1.);')
     .replace('#include <normal_fragment_maps>', /* glsl */`

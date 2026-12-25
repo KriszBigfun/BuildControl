@@ -38,11 +38,17 @@ def shaded(a):
     c = (a[..., :3] / 255.) ** 2.2 * (.26 + .74 * (a[..., 3:4] / 255.) ** np.array([.92, 1., 1.04])); return np.clip(np.round(c ** (1 / 2.2) * 255), 0, 255).astype(np.uint8)
 
 
+OLD = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1)], F); CODE = np.array([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1), (0, 1, 1), (0, 1, 0)], F)
+def recode(t):
+    """Whose colour a texel takes (own, skin, hair, trousers, second colour, top) as three switches, named so that nothing halfway between two clothes ever means skin."""
+    q = t.astype(F) / 255; w = np.stack([np.where(o > .5, q, 1 - q).prod(-1) for o in OLD], -1); w = w ** 2; w /= w.sum(-1, keepdims=True) + 1e-9; return np.round(w @ CODE * 255).astype(np.uint16)
+
+
 def main(src, dst):
     names = [*BODY, *FACES, *HAIR, *GLASS]; tiles = [n for n in names if n not in GLASS] + ['szemuveg']; W, TS = 8, 512; H = -(-len(tiles) // W); A = np.full((H * TS, W * TS, 3), 128, np.uint8); B = np.full_like(A, 128); C = np.zeros((H * TS // 2, W * TS // 2, 3), np.uint8); head, blob = dict(cols=W, rows=H, tile=TS, pieces={}, bones={}), []; at = 0
     for n in names:
         z = np.load(f'{src}/{n}.npz'); g = n in GLASS; k = tiles.index('szemuveg' if g else n); x, y = k % W * TS, k // W * TS; a, b = z['A'], z['B']; S = a.shape[0]; ox = (list(GLASS).index(n) * 256) if g else 0
-        a, b = a[::-1], b[::-1]; A[y:y + S, x + ox:x + ox + S] = shaded(a); B[y:y + S, x + ox:x + ox + S] = b[..., :3]; t = b[..., 3:6].astype(np.uint16); C[y // 2:(y + S) // 2, (x + ox) // 2:(x + ox + S) // 2] = ((t[::2, ::2] + t[1::2, ::2] + t[::2, 1::2] + t[1::2, 1::2]) // 4)
+        a, b = a[::-1], b[::-1]; A[y:y + S, x + ox:x + ox + S] = shaded(a); B[y:y + S, x + ox:x + ox + S] = b[..., :3]; t = recode(b[..., 3:6]); C[y // 2:(y + S) // 2, (x + ox) // 2:(x + ox + S) // 2] = ((t[::2, ::2] + t[1::2, ::2] + t[::2, 1::2] + t[1::2, 1::2]) // 4)
         s = OUTFIT[n][1] if n in OUTFIT else None; L = []
         if s: head['bones'][n] = [[round(float(v), 4) for v in (q[0], q[2], -q[1])] for q in (s.S, s.E, s.W)]
         for i in range(int(z['n'])):

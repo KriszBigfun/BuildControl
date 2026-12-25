@@ -213,7 +213,7 @@ def _(s):
 @outfit('m_old', Sex(0, .75, 1.))
 def _(s):
     tr = trousers(s, .012, crease=.8, w1=.070); inn = tube_top(s, .010, 1.0, 1.96, .0, .060, drape=.7); t = tube_top(s, .022, .88, 1.88, .010, .076, loose=.012, drape=1.2, vneck=.24, on=tr)
-    return [cut_skin(s, sleeve=1.92), Layer('nad', tr, BO, tweed), Layer('ing', inn, OWN, lambda P, N: cloth_seams(check=(.026, .0022, .72), rgb=1)(P, N) * V(1.62, 1.66, 1.74)), Layer('gall', collar(s, .060, .038), OWN, solid((.82, .84, .88))), Layer('kardi', t, TO, lambda P, N: cloth_seams(buttons=(4, .94, 1.16, .0085, (.30, .20, .12)), placket=.018)(P, N) * cable(P, N) * 2), ribbed(s, t, .88), *shoe_layers('felcipo', (.30, .20, .13), (.12, .08, .06))]
+    return [cut_skin(s, sleeve=1.92), Layer('nad', tr, BO, tweed), Layer('ing', inn, OWN, lambda P, N: cloth_seams(check=(.026, .0022, .72), rgb=1)(P, N) * V(1.62, 1.66, 1.74)), Layer('gall', collar(s, .060, .038), OWN, solid((.82, .84, .88))), Layer('kardi', t, TO, lambda P, N: cloth_seams(buttons=(4, .94, 1.16, .0085, (.30, .20, .12)), placket=.018)(P, N) * cable(s)(P, N) * 2), ribbed(s, t, .88), *shoe_layers('felcipo', (.30, .20, .13), (.12, .08, .06))]
 def vest(P, N): z = P[:, 2]; q = np.abs(P[:, 0]); r = (np.abs(z - 1.02) < .024) | (np.abs(z - 1.16) < .024) | ((np.abs(q - .088) < .022) & (z > 1.16)); c = weave(P, N, .5, .07); c = np.where(r[:, None], V(.86, .88, .90) * (.93 + .12 * ((P[:, 0] + z) * 260 % 1 > .5))[:, None], c); return line(c, np.where(P[:, 1] < 0, P[:, 0], 1), .003, .4)
 @outfit('m_work', M)
 def _(s):
@@ -250,14 +250,14 @@ def _(s):
 @outfit('w_old', Sex(1., .75, 1.))
 def _(s):
     k = skirt(s, .36, .205, 1.0, .05, 9, .014); inn = tube_top(s, .010, 1.0, 1.96, .0, .062, drape=.7); t = tube_top(s, .020, .90, 1.86, .008, .074, loose=.006, drape=1.1, vneck=.18, on=k)
-    return [cut_skin(s, legs=True, feet=True, sleeve=1.92, below=.40), Layer('szoknya', k, BO, lambda P, N: weave(P, N, .5) * np.where(np.abs((P[:, 2] * 1000) % 74 - 37) < 3, 1.25, 1)[:, None]), Layer('bluz', inn, OWN, solid((.86, .84, .80))), Layer('gall', collar(s, .054, .034, spread=.026), OWN, solid((.90, .88, .85))), Layer('kardi', t, TO, lambda P, N: cloth_seams(buttons=(5, .93, 1.22, .0075, (.86, .84, .78)), placket=.016)(P, N) * cable(P, N) * 2), ribbed(s, t, .90), *shoe_layers('felcipo', (.28, .19, .15), (.12, .09, .07))]
+    return [cut_skin(s, legs=True, feet=True, sleeve=1.92, below=.40), Layer('szoknya', k, BO, lambda P, N: weave(P, N, .5) * np.where(np.abs((P[:, 2] * 1000) % 74 - 37) < 3, 1.25, 1)[:, None]), Layer('bluz', inn, OWN, solid((.86, .84, .80))), Layer('gall', collar(s, .054, .034, spread=.026), OWN, solid((.90, .88, .85))), Layer('kardi', t, TO, lambda P, N: cloth_seams(buttons=(5, .93, 1.22, .0075, (.86, .84, .78)), placket=.016)(P, N) * cable(s)(P, N) * 2), ribbed(s, t, .90), *shoe_layers('felcipo', (.28, .19, .15), (.12, .09, .07))]
 @outfit('w_sport', W)
 def _(s):
     lg = lambda P: smax(smax(smin(torso(flip(P), s), leg(flip(P), s), .035) - .0045 - folds(P, .0018 * np.exp(-((P[:, 2] - .47) / .10) ** 2) + .0006, (12, 12, 40)), P[:, 2] - 1.045, .004), .10 - P[:, 2], .004); t = tube_top(s, .006, 1.035, .05, .0, .092, drape=.35, on=None)
     return [cut_skin(s, legs=True), Layer('leggings', lg, BO, lambda P, N: line(weave(P, N, .5, .05) * np.where((np.abs(P[:, 1] - .015) < .016) & (np.abs(P[:, 0]) > .07) & (P[:, 2] < .9), 1.55, 1)[:, None], P[:, 2] - 1.0, .002, .7), .6), Layer('top', t, TO, lambda P, N: knit(P, N, amp=.02), .7), Layer('zokni', sock, OWN, solid((.88, .88, .88))), *shoe_layers('tenisz', (.80, .24, .34))]
 @outfit('w_knit', W)
 def _(s):
-    tr = trousers(s, .012, w1=.074, taper=0); t = tube_top(s, .024, .92, 1.94, .020, .070, loose=.020, drape=1.5, on=tr); rn = lambda P: smax(cone(P, (0, .018, 1.44), (0, .008, 1.553), s.neck + .022, s.neck + .014) - folds(P, .002, (10, 10, 50)), P[:, 2] - 1.553, .006)
+    tr = trousers(s, .012, w1=.074, taper=0); t = tube_top(s, .024, .92, 1.94, .020, .058, loose=.020, drape=1.5, on=tr); rn = lambda P: smax(smin(cone(P, (0, .012, 1.47), (0, .008, 1.553), s.neck + .017, s.neck + .014), cone(P, (0, .022, 1.425), (0, .014, 1.475), s.neck + .050, s.neck + .018), .02) - folds(P, .002, (10, 10, 50)), P[:, 2] - 1.553, .006)
     return [cut_skin(s, sleeve=1.92), Layer('nad', tr, BO, denim), Layer('pulover', t, TO, cable(s)), Layer('garbo', rn, TO, lambda P, N: weave(P, N, .47) * (1 + .12 * np.sin(np.arctan2(P[:, 0], P[:, 1]) * 80))[:, None]), ribbed(s, t, .92, .90, 90), *shoe_layers('bakancs', (.34, .21, .14), (.16, .11, .08))]
 KB, KG = Sex(.55), Sex(.75); KB.sh = KG.sh = .158
 for _k in (KB, KG): _k.__dict__.update(kid=True, cw=.126, cd=.094, ww=.112, wd=.088, hw=.124, hd=.094, neck=.044, arm=.80, leg=.88, S=np.array((.158, .010, 1.432))); _k.E = _k.S + np.array((SN, 0, -CS)) * .285; _k.W = _k.E + _k.d * .25

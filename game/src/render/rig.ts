@@ -40,9 +40,9 @@ export const DO = { jar: 0, telefon: 1, ul: 2, beszel: 3, ernyo: 4, bringa: 5, i
 const arm = (P: Pose, right: boolean, x: number, y: number, z: number, elbow: number, wrist = 0, twist = 0) => { const b = right ? 24 : 15; P[b] = x; P[b + 1] = y; P[b + 2] = z; P[b + 3] = elbow; P[b + 4] = twist; P[b + 5] = 0; P[b + 6] = wrist; P[b + 7] = 0; P[b + 8] = 0; };
 const leg = (P: Pose, right: boolean, hip: number, knee: number, out: number, side: number, foot = knee - hip) => { const b = right ? 42 : 33; P[b] = hip; P[b + 1] = out; P[b + 2] = side; P[b + 3] = knee; P[b + 4] = 0; P[b + 5] = 0; P[b + 6] = foot; P[b + 7] = 0; P[b + 8] = 0; };
 /** Puts a palm at a point of the body as it stands (x towards its own side) with the elbow hanging down and `wide` to the side. */
-function reach(P: Pose, right: boolean, x: number, y: number, z: number, wrist = 0, wide = .4) {
+function reach(P: Pose, right: boolean, x: number, y: number, z: number, wrist = 0, wide = .4, fore = -.45) {
   const a = .285, b = .318, sx = .164, sy = 1.402, sz = -.01; let hx = x - sx, hy = y - sy, hz = z - sz, D = Math.hypot(hx, hy, hz); hx /= D; hy /= D; hz /= D; D = min(a + b - .004, max(.10, D));
-  let px = wide, py = -1, pz = -.45; const q = px * hx + py * hy + pz * hz; px -= q * hx; py -= q * hy; pz -= q * hz; const l = Math.hypot(px, py, pz) || 1, ca = max(-1, min(1, (a * a + D * D - b * b) / (2 * a * D))), sa = Math.sqrt(1 - ca * ca), e = PI - Math.acos(max(-1, min(1, (a * a + b * b - D * D) / (2 * a * b)))), ux = hx * ca + px / l * sa, uy = hy * ca + py / l * sa, uz = hz * ca + pz / l * sa;
+  let px = wide, py = -1, pz = fore; const q = px * hx + py * hy + pz * hz; px -= q * hx; py -= q * hy; pz -= q * hz; const l = Math.hypot(px, py, pz) || 1, ca = max(-1, min(1, (a * a + D * D - b * b) / (2 * a * D))), sa = Math.sqrt(1 - ca * ca), e = PI - Math.acos(max(-1, min(1, (a * a + b * b - D * D) / (2 * a * b)))), ux = hx * ca + px / l * sa, uy = hy * ca + py / l * sa, uz = hz * ca + pz / l * sa;
   let fx = hx * D - ux * a, fy = hy * D - uy * a, fz = hz * D - uz * a; const w = fx * ux + fy * uy + fz * uz; fx -= w * ux; fy -= w * uy; fz -= w * uz; const m = Math.hypot(fx, fy, fz) || 1; fx /= m; fy /= m; fz /= m;
   // columns of the turn: y = -u, z = f, x = y x z
   const X0 = -uy * fz + uz * fy, r1 = -ux, r4 = -uy, r7 = -uz, k = right ? 24 : 15, Z = -Math.asin(max(-1, min(1, r1))), X = Math.atan2(r7, r4), Y = Math.atan2(fx, X0); P[k] = -X; P[k + 1] = -Y; P[k + 2] = Z; P[k + 3] = e; P[k + 4] = 0; P[k + 5] = 0; P[k + 6] = wrist; P[k + 7] = 0; P[k + 8] = 0;
@@ -75,7 +75,7 @@ export function act(P: Pose, what: number, t: number, ph: number, a: number, s: 
   const j = t + s * 37;
   if (what === DO.jar || what === DO.telefon || what === DO.beszel || what === DO.ernyo || what === DO.int || what === DO.plakat) {
     if (a > .06) { stand(X, t, s); walk(P, ph, a, s); const k = min(1, a / .3); if (k < 1) for (let i = 0; i < POSE; i++) P[i] = X[i] + (P[i] - X[i]) * k; } else stand(P, t, s);
-    if (what === DO.telefon) { if (s < .45) { reach(P, true, .105, 1.635, .045, -.15, .7); gaze(P, .02, -.10, -.14); } else { reach(P, true, .05, 1.25 + sin(j * 3) * .004, .30, .1); if (s > .72) reach(P, false, .05, 1.24, .29, .1); gaze(P, .52, 0); } }
+    if (what === DO.telefon) { if (s < .45) { reach(P, true, .118, 1.585, .020, -.25, .42, .55); gaze(P, .02, -.10, -.14); } else { reach(P, true, .05, 1.25 + sin(j * 3) * .004, .30, .1); if (s > .72) reach(P, false, .05, 1.24, .29, .1); gaze(P, .52, 0); } }
     else if (what === DO.beszel) { const g = sin(j * 1.7) * .5 + .5, h = sin(j * 2.3 + 1) * .5 + .5, on = sin(j * .6) > -.2 ? 1 : .35; reach(P, true, .24 + .06 * h, 1.02 + .24 * g * on, .24 + .10 * h * on, -.3 * g); if (s > .4) reach(P, false, .25 + .05 * g, 1.00 + .20 * h * on, .22 + .10 * g * on, -.3 * h); gaze(P, .04 + .07 * sin(j * 2.9) * on, .10 * sin(j * .8), .06 * sin(j * 1.1)); }
     else if (what === DO.ernyo) reach(P, true, .20, 1.30, .23);
     else if (what === DO.int) { reach(P, true, .36 + .07 * sin(j * 9), 1.72, .12, -.2, 1.); gaze(P, -.05, 0, .06); }

@@ -30,9 +30,14 @@ def carve(P, T, f, where=None):
         if not w or all(q) or not any(q): out.append(tuple(t)); continue
         k = q.index(sum(q) == 1); a, c, d = t[k], t[(k + 1) % 3], t[(k + 2) % 3]; m, n = mid(a, c), mid(a, d); out += [(a, m, n), (m, c, d), (m, d, n)]
     return np.array(P), out
-def sculpt(p, f, lo, hi, h, tris, key, far=.16, cuts=[], angle=70, slices=[]):
+def sculpt(p, f, lo, hi, h, tris, key, far=.16, cuts=[], angle=70, slices=[], fine=0):
     """Skins a field, thins it out and gives every face its colour. `cuts` are fields that change sign where colours change (`slices` too, but `key` works those out itself); `key`(x, y, z, signs) names the colour."""
-    P, q = nets([Layer('b', f)], lo, hi, h * (1.5 if p.lod else 1)); o = mesh(P, q); biggest(o); reduce(o, int(tris * far) if p.lod else tris); me = o.data; me.calc_loop_triangles(); V_ = np.array([v.co[:] for v in me.vertices]); T = [tuple(t.vertices) for t in me.loop_triangles]; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
+    P, q = nets([Layer('b', f)], lo, hi, h * (1.5 if p.lod else 1)); o = mesh(P, q); biggest(o); reduce(o, int(tris * far) if p.lod else tris); me = o.data
+    if fine and not p.lod:      # long triangles would tear the edge of a patch of colour
+        bm = bmesh.new(); bm.from_mesh(me)
+        for _ in range(4): E = [e for e in bm.edges if e.calc_length() > fine]; bmesh.ops.subdivide_edges(bm, edges=E, cuts=1) if E else None; bmesh.ops.triangulate(bm, faces=bm.faces[:], quad_method='SHORT_EDGE', ngon_method='BEAUTY')
+        bm.to_mesh(me); bm.free()
+    me.calc_loop_triangles(); V_ = np.array([v.co[:] for v in me.vertices]); T = [tuple(t.vertices) for t in me.loop_triangles]; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
     if not p.lod:
         for c in cuts + slices: V_, T = carve(V_, T, *(c if isinstance(c, tuple) else (c,)))
     bm = bmesh.new(); W = [bm.verts.new(v) for v in V_]
@@ -95,9 +100,9 @@ def cow(p):
     def extra(P, Q, d):
         d = smin(d, blend(P, [C((0, -.66, 1.16), (0, -1.10, 1.36), .20, .135), C((0, -.70, .88), (0, -1.02, 1.16), .06, .05)], .12), .14); h = blend(P, [O((0, -1.22, 1.41), (.125, .17, .135)), C((0, -1.28, 1.33), (0, -1.52, 1.17), .105, .088), O((0, -1.53, 1.165), (.098, .068, .078))], .09); d = smin(d, h, .08)
         d = smin(d, ell(Q, (.215, -1.13, 1.43), (.105, .028, .055), np.array([[.96, 0, -.25], [0, 1, 0], [.25, 0, .96]], F)), .03); return smin(d, ell(P, (0, .46, .64), (.17, .20, .12)), .06)
-    spots = lambda P: np.minimum(.555 - noise(np.stack([X(P) * 1.9 + 3.1 + np.where(X(P) > 0, .7, 0) * np.minimum(1, np.abs(X(P)) * 12), Y(P) * 1.9 + 8.3, Z(P) * 1.7 + 2.2], 1)), np.minimum(Z(P) - .56, np.where((Y(P) < -1.15) & (Z(P) > 1.15), np.abs(X(P)) - .045, 9)))
+    spots = lambda P: np.minimum(.555 - noise(np.stack([X(P) * 2.6 + 3.4, Y(P) * 1.9 + 8.3, Z(P) * 1.7 + 2.2], 1)), np.minimum(Z(P) - .56, np.abs(X(P)) + .02 - .068 * np.clip((-1.12 - Y(P)) / .12, 0, 1) * np.clip((Z(P) - 1.10) / .12, 0, 1)))
     cuts = [lambda P: Z(P) - .085, lambda P: Y(P) + 1.535 + .25 * np.abs(X(P)), lambda P: np.maximum.reduce([.24 - Y(P), Z(P) - .60, np.abs(X(P)) - .14]), spots]
-    sculpt(p, four(body, fore, hind, extra=extra), (-.45, -1.70, -.02), (.45, 1.12, 1.62), .021, 1600, lambda x, y, z, s: '#2b2420' if s[0] else '#c99c8c' if s[1] or s[2] else '#f0ebe0' if s[3] else 'dye', .13, cuts); eyes(p, .108, -1.27, 1.45, .021)
+    sculpt(p, four(body, fore, hind, extra=extra), (-.45, -1.70, -.02), (.45, 1.12, 1.62), .021, 1600, lambda x, y, z, s: '#2b2420' if s[0] else '#c99c8c' if s[1] or s[2] else '#f0ebe0' if s[3] else 'dye', .13, cuts, fine=.075); eyes(p, .108, -1.27, 1.45, .021)
     if not p.lod: [p.tube([(s * .07, -1.13, 1.53), (s * .17, -1.13, 1.60), (s * .20, -1.18, 1.70)], [.028, .021, .006], '#d9cfb8', 7) for s in (-1, 1)]
     tail(p, [(0, 1.0, 1.28), (0, 1.09, 1.10), (0, 1.07, .72)], [.035, .02, .014], '#f0ebe0'); p.ball(0, 1.07, .62, .045, '#3a2f29', sz=2.2, n=1)
 def equine(p, key, mane, cuts=[], tris=1900, tuft=False, slices=[]):
@@ -117,10 +122,10 @@ def horse(p):
 @b
 def zebra(p):
     a, c = '#efece4', '#1b1a1a'
-    slant = lambda P: Y(P) - .55 * (Z(P) - 1.5); lean = lambda P: Y(P) + .10 * np.clip(Y(P) / .4, -1, 1) * Z(P); leg = lambda P: (Z(P) < .90) & ((Y(P) < -.25) | (Y(P) > .35)); neck = lambda P: ~leg(P) & (slant(P) < -.47); trunk = lambda P: ~leg(P) & ~neck(P)
-    cut = lambda f, v, w: (lambda P: f(P) - v, w); S = [cut(Z, .90, None), cut(slant, -.47, lambda P: Z(P) > .90)] + [cut(Z, .10 + i * .062, leg) for i in range(14)] + [cut(slant, -.47 - i * .066, neck) for i in range(15)] + [cut(lean, -.56 + i * .080, trunk) for i in range(20)]
+    slant = lambda P: Y(P) - .55 * (Z(P) - 1.5); lean = lambda P: Y(P) + .10 * np.clip(Y(P) / .4, -1, 1) * Z(P); leg = lambda P: (Z(P) < .90) & ((Y(P) < -.25) | (Y(P) > .35)); face = lambda P: -.8 * (Y(P) + 1.0) - .6 * (Z(P) - 1.97); head = lambda P: (face(P) > 0) & (Z(P) > 1.45) & (Y(P) < -1.02); neck = lambda P: ~leg(P) & ~head(P) & (slant(P) < -.47); trunk = lambda P: ~leg(P) & ~head(P) & (slant(P) >= -.47)
+    cut = lambda f, v, w: (lambda P: f(P) - v, w); S = [cut(Z, .90, None), cut(slant, -.47, lambda P: Z(P) > .90)] + [cut(Z, .10 + i * .062, leg) for i in range(14)] + [cut(Y, -1.02, lambda P: Z(P) > 1.45), cut(face, 0, lambda P: (Z(P) > 1.45) & (Y(P) < -1.02))] + [cut(face, i * .046, head) for i in range(1, 10)] + [cut(slant, -.47 - i * .066, neck) for i in range(15)] + [cut(lean, -.56 + i * .080, trunk) for i in range(20)]
     def key(x, y, z, _):
-        P = np.array([[x, y, z]]); q = (z - .10) / .062 if leg(P)[0] else (slant(P)[0] + .47) / .066 if neck(P)[0] else (lean(P)[0] + .56) / .080; return '#b5b2ac' if p.lod else c if z < .085 or y < -1.36 or math.floor(q) % 2 else a
+        P = np.array([[x, y, z]]); q = (z - .10) / .062 if leg(P)[0] else min(9, face(P)[0] / .046) if head(P)[0] else (slant(P)[0] + .47) / .066 if neck(P)[0] else (lean(P)[0] + .56) / .080; return '#b5b2ac' if p.lod else c if z < .085 or math.floor(q) % 2 else a
     equine(p, key, c, [], 1150, True, S); tail(p, [(0, .88, 1.36), (0, .98, 1.15), (0, .98, .80)], [.03, .02, .035], c)
 @b
 def sheep(p):
