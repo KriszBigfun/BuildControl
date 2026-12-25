@@ -115,6 +115,7 @@ class Piece:
         return np.array(V, np.float32), np.array(N, np.float32), np.array(A, np.float32), np.array(K, np.int32), np.array(T, np.int32)
 
 
+FINE = {'hatch', 'city', 'sedan', 'kombi', 'suv', 'mpv', 'coupe', 'oldie', 'pickup', 'taxi', 'police', 'van', 'ambulance', 'bus', 'busA', 'busB', 'mini'}      # lacquer mirrors the street: normals without steps
 def pack(meshes, path):
     """Binary for the game. Header json: keys, pieces {name: [first byte, vertices, indices, scale]}. Every column (x, y, z, normal x, y, z, shade, key, indices) is stored on its own
     as differences from the value before, low bytes first and high bytes after them: that packs to half the size."""
@@ -127,6 +128,6 @@ def pack(meshes, path):
         def wide(a): d = np.diff(a.astype(np.int64), prepend=0); d = ((d << 1) ^ (d >> 63)) & 0xffff if False else np.where(d < 0, -2 * d - 1, 2 * d); return (d & 255).astype('u1').tobytes() + (d >> 8 & 255).astype('u1').tobytes()
         def slim(a): return (np.diff(a.astype(np.int64), prepend=0) & 255).astype('u1').tobytes()
         for c in range(3): out += wide(np.clip(np.round(V[:, c] / k), -16000, 16000))
-        for c in range(3): out += slim(np.round(N[:, c] * 31) * 4)
+        for c in range(3): out += slim(np.round(N[:, c] * 126) if name in FINE else np.round(N[:, c] * 31) * 4)
         out += slim(np.round(np.round(A * 25) * 10.2)); out += slim(K); out += wide(T.ravel())
     h = json.dumps(head, separators=(',', ':')).encode(); h += b' ' * (-len(h) % 4); z = gzip.compress(struct.pack('<I', len(h)) + h + out, 9, mtime=0); open(path, 'wb').write(z); return len(z)
