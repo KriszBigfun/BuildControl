@@ -21,7 +21,7 @@ const weather = (x: number, z: number) => { const x0 = Math.round(x), z0 = Math.
 /** Ground that is no paving. */
 const SOFT = new Set(['grass', 'crops', 'bark', 'sand'].map(n => LAYERS.indexOf(n)));
 export class City {
-  group = new THREE.Group(); private bat = new Batch(1200, 900_000, 1_400_000); private road = new Batch(900, 500_000, 700_000); private vars = new Map<string, Var>(); private views = new Map<number, View>(); private queue = new Set<number>(); private roads = new Map<string, { geo: number; inst: number; lights: Light[] }>(); private lampDirty = true; private lampT = 0; private lodT = 0;
+  private fresh = false; group = new THREE.Group(); private bat = new Batch(1200, 900_000, 1_400_000); private road = new Batch(900, 500_000, 700_000); private vars = new Map<string, Var>(); private views = new Map<number, View>(); private queue = new Set<number>(); private roads = new Map<string, { geo: number; inst: number; lights: Light[] }>(); private lampDirty = true; private lampT = 0; private lodT = 0;
   near = 330; g!: Game; selected = 0; private smoke: THREE.Points; private smokeDirty = true; icons: THREE.Points; private iconT = 0; private ident = new THREE.Matrix4(); rotors!: THREE.InstancedMesh; private outer: THREE.Mesh | null = null; loading = 0; private netQ = new Set<string>();
   constructor(private props: Props, private trees: Trees, private mat: THREE.Material) {
     this.road.mesh.renderOrder = .5; this.group.add(this.bat.mesh, this.road.mesh);
@@ -31,7 +31,7 @@ export class City {
     this.icons.frustumCulled = false; this.icons.renderOrder = 9; this.group.add(this.smoke, this.icons);
   }
   setGame(g: Game) {
-    this.g = g; this.props.clear(); for (const v of this.views.values()) this.drop(v); this.views.clear(); this.queue.clear(); for (const [k, r] of this.roads) { this.road.drop(r.geo); this.trees.set(k, null); } this.roads.clear(); this.netQ.clear();
+    this.g = g; this.fresh = true; this.props.clear(); for (const v of this.views.values()) this.drop(v); this.views.clear(); this.queue.clear(); for (const [k, r] of this.roads) { this.road.drop(r.geo); this.trees.set(k, null); } this.roads.clear(); this.netQ.clear();
     this.emitters(); this.selected = 0; for (const b of g.all()) this.see(b, true); for (const e of g.net.all()) this.netQ.add('e' + e.id); for (const n of g.net.allNodes()) this.netQ.add('n' + n.id); this.extend(); this.lampDirty = true;
   }
   /** Motorway and railway running on beyond the edge of the map. */
@@ -93,10 +93,10 @@ export class City {
   }
   /** Per-frame work: stream geometry within a time budget, raise new buildings. */
   update(dt: number, now: number, cam: THREE.Vector3, budget: number) {
-    this.buildRoads(budget); const B = this.bat.mesh, t0 = performance.now();
+    if (this.fresh) budget = Math.max(60, Math.min(140, dt * 700)); this.buildRoads(budget); const B = this.bat.mesh, t0 = performance.now();   // a town that has just been opened stands there at once
     if (now - this.lodT > .3) { this.lodT = now; for (const v of this.views.values()) { const want = Math.hypot(v.x - cam.x, v.z - cam.z, cam.y) < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want) this.queue.add(v.id); } }
     if (this.queue.size) { const L = [...this.queue].map(i => this.views.get(i)!).filter(Boolean).map(v => [Math.hypot(v.x - cam.x, v.z - cam.z, cam.y), v] as const).sort((a, b) => (a[1].inst < 0 ? 0 : 1) - (b[1].inst < 0 ? 0 : 1) || a[0] - b[0]); for (const [d, v] of L) { this.queue.delete(v.id); const want = d < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want || v.inst < 0) this.apply(v, v.inst < 0 && L.length > 60 ? 1 : want); if (performance.now() - t0 > budget) break; } }
-    this.loading = this.queue.size + this.netQ.size; const C = new THREE.Color();
+    this.loading = this.queue.size + this.netQ.size; if (this.loading < 5) this.fresh = false; const C = new THREE.Color();
     for (const v of this.views.values()) { if (v.inst < 0) continue; const b = this.g.blds[v.id]; if (!b) continue; if (v.rise < b.built) { v.rise = Math.min(b.built, v.rise + dt * .55); B.setMatrixAt(v.inst, this.matrix(v)); } if (v.bare && v.rise >= 1) { v.bare = false; const r = this.vars.get(v.key); if (r) this.props.set('b' + v.id, Props.move(r.props, v.x, v.y, v.z, v.rot)); } const d = b.dead ? .34 : b.fire ? .55 : b.off ? .6 : v.id === this.selected ? 1.5 : 1; if (d !== v.dim) { v.dim = d; B.setColorAt(v.inst, b.dead ? C.setRGB(.42, .39, .35) : v.id === this.selected ? C.setRGB(1.35, 1.5, 1.7) : d === 1 ? weather(v.x, v.z) : C.setRGB(d, d, d)); } }
     if (this.lampDirty && now - this.lampT > .5) { this.lampT = now; this.lampDirty = false; this.lamps(); } if ((this.smokeDirty || this.fires !== this.countFires()) && now - this.smT > .6) { this.smT = now; this.smokeDirty = false; this.emitters(); } if (now - this.iconT > .7) { this.iconT = now; this.warn(); } this.turn(now);
   }

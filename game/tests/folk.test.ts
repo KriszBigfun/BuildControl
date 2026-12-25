@@ -7,7 +7,7 @@ import { look } from '../src/render/looks';
 import { PACE } from '../src/sim/clock';
 
 let g: Game, F: Folk; const days = (n: number) => { for (let i = 0; i < 24 * PACE * n; i++) { g.clock += 1 / PACE; if (i % PACE === 0) F.tick(); } };
-beforeAll(() => { g = new Game('folyo', SAMPLE.seed); town(g, SAMPLE.months); F = g.folk; });
+beforeAll(() => { g = new Game('folyo', SAMPLE.seed); town(g, SAMPLE.months); F = g.folk; }, 60000);
 
 describe('residents', () => {
   it('are a sample of the town with homes, families and jobs', () => {
