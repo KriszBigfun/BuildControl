@@ -19,6 +19,9 @@ import { loadKit } from '../geo/kit';
 import kitUrl from '../assets/kit.bin.gz?url';
 import { Metro } from './metro';
 import { Posters } from './posters';
+import { Studio } from './studio';
+import type { Ped } from './people';
+import type { Sitter } from './sitters';
 import { Clock, guess, Pace } from './pace';
 import { Props } from './props';
 import { Trees } from './trees';
@@ -33,10 +36,10 @@ export class World {
   gl: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(38, 1, 1, 14000); sky: Sky; post: Post; terrain = new Terrain(); trees = new Trees(); props = new Props(); city = new City(this.props, this.trees, solid); traffic!: Traffic; g!: Game;
   // camera: a point on the ground, distance, heading and tilt; the *T values are where it is heading
   p = new THREE.Vector3(-560, 0, 60); pT = this.p.clone(); dist = 420; distT = 420; yaw = .6; yawT = .6; tilt = .75; tiltT = .75; hour = 10; autoTime = true; now = 0; speed = 1; rainy = 0; snowy = 0; auto = true; private frames = 0; private ft = 0; fps = 60; private ghost = new THREE.Group(); private gkey = ''; private gmesh: THREE.Mesh | null = null; private ribbon: THREE.Mesh; private disc: THREE.Mesh; private hoop!: THREE.Mesh; private decks: Edge[] = []; private routes = new THREE.Group(); private drops: THREE.Points; follow = 0; quality: Quality = 'magas'; /** the player chose the quality */ pin = false; private top: Quality = 'magas'; /** frames per second aimed at right now */ want = 60; private easy = false; gpu = ''; soft = false; clock!: Clock; private pace = new Pace(); private sn = 99; private sh = -1; private stir = 0; onQuality?: (q: Quality) => void;
-  mirror!: Mirror; motes = new Motes(); private px = 900; yards = new Yards(); metro = new Metro(); posters = new Posters(); private town = 0; private wait = 0; private ver = 0; grass = new Grass();
+  mirror!: Mirror; motes = new Motes(); private px = 900; yards = new Yards(); metro = new Metro(); posters = new Posters(); studio!: Studio; private town = 0; private wait = 0; private ver = 0; grass = new Grass();
   private gmat = patch(new THREE.MeshStandardMaterial({ transparent: true, opacity: .78 })); private rm = new THREE.MeshBasicMaterial({ transparent: true, opacity: .6, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
   constructor(canvas: HTMLCanvasElement) {
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.BasicShadowMap; this.gl.info.autoReset = false; this.mirror = new Mirror(this.terrain.mirror, this.gl);
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.BasicShadowMap; this.gl.info.autoReset = false; this.mirror = new Mirror(this.terrain.mirror, this.gl); this.studio = new Studio(this.gl);
     const g = this.gl.getContext() as WebGL2RenderingContext, x = g.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER) ?? ''); this.clock = new Clock(g);
     // shadows are drawn from the simple version of every model, and only when something may have moved
     const S = this.gl.shadowMap, draw = S.render; S.autoUpdate = false; S.render = (l, s, c) => { if (!S.needsUpdate) return; this.simple(true); this.trees.shade.visible = true; draw.call(S, l, s, c); this.trees.shade.visible = false; this.simple(false); };
@@ -45,7 +48,7 @@ export class World {
     const hg = new THREE.BufferGeometry(), hi: number[] = []; hg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(73 * 6), 3)); for (let i = 0; i < 72; i++) { const k = i * 2; hi.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } hg.setIndex(hi); this.hoop = new THREE.Mesh(hg, (this.disc.material as THREE.MeshBasicMaterial).clone()); (this.hoop.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide; this.hoop.renderOrder = 7; this.hoop.visible = false; this.hoop.frustumCulled = false; this.ghost.add(this.hoop);
     this.ghost.add(this.ribbon, this.disc); this.scene.add(this.terrain.group, this.trees.group, this.city.group, this.props.group, this.ghost, this.routes, this.drops, this.grass.mesh, this.motes.mesh, this.metro.group, this.posters.bat.mesh);
   }
-  async init() { await Promise.all([this.trees.init(), loadKit(kitUrl), loadTextures(QUALITY[this.quality].aniso)]); this.traffic = new Traffic(); this.city.rotors = this.traffic.rotor; this.scene.add(this.traffic.group, this.traffic.rotor); this.setQuality(this.quality); }
+  async init() { await Promise.all([this.trees.init(), loadKit(kitUrl), loadTextures(QUALITY[this.quality].aniso)]); this.traffic = new Traffic(); this.traffic.props = this.props; this.city.rotors = this.traffic.rotor; this.scene.add(this.traffic.group, this.traffic.rotor); this.setQuality(this.quality); }
   /** Swaps the detailed models for their plain versions and back. */
   private simple(on: boolean) { for (const G of [this.props.group, this.traffic.group, this.traffic.crowd.group, this.trees.group]) for (const o of G.children) { const u = o.userData as { low?: THREE.BufferGeometry; full?: THREE.BufferGeometry }, m = o as THREE.Mesh; if (!u.low || !m.visible) continue; if (on) { u.full = m.geometry; m.geometry = u.low; } else if (u.full) m.geometry = u.full; } }
   /** Tells how many frames per second are wanted now; `easy` while nobody is playing. */
@@ -75,7 +78,7 @@ export class World {
   private settle() { this.yards.update(this.g); this.trees.set('kertek', this.yards.spots); this.town = 0; this.wait = this.now + 4; this.ver++; }
   frame(dt: number) {
     this.now += dt; if (this.town && this.now > Math.max(this.town, this.wait)) this.settle(); U.uTime.value = this.now; const k = 1 - Math.exp(-dt * 9);
-    if (this.follow) { const b = this.traffic.veh.find(v => v.id === this.follow); if (b) this.pT.set(b.X, b.Y, b.Z); else this.follow = 0; }
+    if (this.follow < 0) { const id = -this.follow, a = this.traffic.flow.people.L.find(p => p.c === id), s = a ? undefined : this.traffic.sitters.L.find(q => q.c === id), c = a || s ? undefined : this.g.folk.get(id), b = c && this.g.blds[this.g.folk.now(c).at || c.home]; if (a) this.pT.set(a.X, a.Y + 1, a.Z); else if (s) this.pT.set(s.x, s.y + 1, s.z); else if (b) this.pT.set(b.x, b.y, b.z); else this.follow = 0; } else if (this.follow) { const b = this.traffic.veh.find(v => v.id === this.follow); if (b) this.pT.set(b.X, b.Y, b.Z); else this.follow = 0; }
     const lim = HALF + 250; this.pT.x = Math.min(lim, Math.max(-lim, this.pT.x)); this.pT.z = Math.min(lim, Math.max(-lim, this.pT.z)); this.distT = Math.min(3200, Math.max(16, this.distT)); this.tiltT = Math.min(1.5, Math.max(.09, this.tiltT)); if (!this.follow) this.pT.y = this.floor(this.pT.x, this.pT.z); this.p.lerp(this.pT, k); this.dist += (this.distT - this.dist) * k; this.yaw += (this.yawT - this.yaw) * k; this.tilt += (this.tiltT - this.tilt) * k;
     const c = this.cam, r = this.dist * Math.cos(this.tilt); const cx = this.p.x + Math.sin(this.yaw) * r, cz = this.p.z + Math.cos(this.yaw) * r; c.position.set(cx, Math.max(2.2 + (this.g.net.land.on ? Math.max(0, this.g.net.land.y(cx, cz)) : 0), this.p.y + this.dist * Math.sin(this.tilt)), cz); c.lookAt(this.p.x, this.p.y + Math.min(9, this.dist * .035), this.p.z); c.near = Math.min(24, Math.max(.4, this.dist * .025)); c.updateProjectionMatrix(); c.updateMatrixWorld();
     // weather and seasons
@@ -104,6 +107,10 @@ export class World {
   }
   private flat(mx: number, my: number, y: number): { x: number; z: number } | null { this.plane.constant = -y; const h = this.ray(mx, my).intersectPlane(this.plane, new THREE.Vector3()); return h && h.distanceTo(this.cam.position) < 9000 ? { x: h.x, z: h.z } : null; }
   pickVehicle(mx: number, my: number): number { const r = this.ray(mx, my), p = new THREE.Vector3(); let best = 0, bd = 5; for (const v of this.traffic.veh) { if (v.out || (v.kind === 'metro') !== this.metro.on) continue; p.set(v.X, v.Y + 1, v.Z); const d = r.distanceToPoint(p) - Math.min(4, v.m.len * .3); if (d < Math.min(2, this.dist * .006) && d < bd) { bd = d; best = v.id; } } return best; }
+  /** The person under the pointer, walking or seated. */
+  pickPerson(mx: number, my: number): { p?: Ped; s?: Sitter } | null { if (this.dist > 260 || this.metro.on) return null; const r = this.ray(mx, my), v = new THREE.Vector3(), lim = Math.min(1.5, .42 + this.dist * .0055); let best: { p?: Ped; s?: Sitter } | null = null, bd = lim; const T = this.traffic, see = (x: number, y: number, z: number, o: { p?: Ped; s?: Sitter }) => { for (const h of [.5, 1.2]) { const d = r.distanceToPoint(v.set(x, y + h, z)); if (d < bd) { bd = d; best = o; } } }; for (const p of T.flow.people.L) if (p.grow > .5) see(p.X, p.Y, p.Z, { p }); for (const s of T.sitters.L) see(s.x, s.y, s.z, { s }); return best; }
+  /** Keeps the camera with a resident. */
+  watch(id: number) { this.follow = -id; this.distT = Math.min(this.distT, 26); this.tiltT = Math.min(this.tiltT, .42); }
   screen(x: number, y: number, z: number): [number, number, boolean] { const v = new THREE.Vector3(x, y, z).project(this.cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, v.z < 1]; }
 
   // ---- previews ------------------------------------------------------------------

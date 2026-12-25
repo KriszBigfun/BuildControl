@@ -15,13 +15,14 @@ import { section, sprite } from './art';
 import { bars, lineChart, parts } from './chart';
 import { button, clamp, el, esc, icon, meter, num, pct, slider } from './dom';
 import { BuildTool, junctionName, LineTool, MODE, problemsOf, RoadTool } from './tools';
+import { dwellers, folks, person } from './folk';
 import type { UI } from './ui';
 
 export interface Panel { title: string; html: string; after?: (root: HTMLElement) => void }
 type PanelFn = (ui: UI) => Panel;
 const tabs = (act: string, now: string, L: [string, string][]) => `<div class="tabs" role="tablist">${L.map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === now}" data-a="${act}" data-v="${k}">${n}</button>`).join('')}</div>`;
-/** The five pages behind the City button. */
-export const HUB: Partial<Record<PanelId, [string, string]>> = { penz: ['wallet', 'Pénz'], hivatal: ['landmark', 'Hivatal'], kerulet: ['map', 'Kerületek'], stat: ['chart-line', 'Adatok'], hirek: ['newspaper', 'Hírek'] };
+/** The pages behind the City button. */
+export const HUB: Partial<Record<PanelId, [string, string]>> = { penz: ['wallet', 'Pénz'], hivatal: ['landmark', 'Hivatal'], lakok: ['users', 'Lakók'], kerulet: ['map', 'Kerületek'], stat: ['chart-line', 'Adatok'], hirek: ['newspaper', 'Hírek'] };
 const live = (ui: UI, key: string, fn: () => string) => { ui.live[key] = fn; return `<span data-l="${key}">${fn()}</span>`; };
 const row = (k: string, v: string) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
 export { date };
@@ -124,6 +125,7 @@ const building: PanelFn = ui => {
     h += b.built < 1 ? row('Építkezés', live(ui, k + 'e', () => pct(b.built))) : cat; if (d.stats.homes) h += row('Lakók', live(ui, k + 'l', () => `${num(b.pop)} / ${num(g.capHome(b))}`)); if (d.stats.jobs) h += row('Dolgozók', live(ui, k + 'w', () => `${num(b.work)} / ${num(g.capJob(b))}`));
     if (!b.own || d.stats.homes) h += row('Elégedettség', live(ui, k + 'h', () => `${meter(b.hap / 100, { invert: true })} ${num(b.hap)}%`)); if (d.stats.svc || d.stats.power || d.stats.water || d.stats.sewage) h += row('Leterheltség', live(ui, k + 'o', () => `${meter(b.load)} ${pct(b.load)}`)); if (d.stats.shop) h += row('Forgalom', live(ui, k + 's', () => `${meter(b.cust, { invert: true })} ${pct(b.cust)}`)); if (d.stats.out) h += row('Termék', GOODS[d.stats.out[0]].name) + row('Termelés', live(ui, k + 'f', () => `${meter(b.eff, { invert: true })} ${pct(b.eff)}`)); if (b.own) h += row('Fenntartás óránként', live(ui, k + 'c', () => fmt(Math.round(g.upkeep(b) * 10) / 10)));
     if (d.stats.homes) h += `<h3>Ellátás</h3>${SVC_IDS.filter(q => q !== 'temeto').map(q => `<div class="row"><span>${SVCS[q].name}</span>${live(ui, k + q, () => meter(b.cov[SVC_IDS.indexOf(q)] ?? 0, { invert: true, label: SVCS[q].name }))}</div>`).join('')}`;
+    h += dwellers(ui, b);
     h += `<label class="field"><span>Név</span><input id="i-bn" data-i="bname" value="${esc(b.name ?? '')}" placeholder="${esc(d.name)}" maxlength="30"></label>`;
   }
   if (t === 'kulso') h += `${editor(ui, b.def, look)}<div class="acts">${button('lookall', '', `${icon('copy')} Minden ${esc(d.name.toLowerCase())} ilyen legyen`)}${button('lookreset', '', `${icon('rotate-ccw')} Alapkivitel`)}</div>`;
@@ -188,7 +190,7 @@ const radio: PanelFn = ui => {
     ${on('helper', 'Tanácsadók beszélnek', 'Szólnak, ha baj van vagy valami elkészült.')}${on('ads', 'Reklámok a rádióban', 'Kitalált helyi hirdetések.')}${on('subs', 'Feliratok', 'A rádió és a tanácsadók szövege is olvasható.')}` };
 };
 
-export const PANELS = { radio, penz: money, stat: stats, jaratok: transit, hivatal: hall, kerulet: districts, hirek: news, terv: plan, epulet: building, ut: road, csomopont: junction, tervezo: designer, beall: settings, rangok: ranks };
+export const PANELS = { radio, penz: money, stat: stats, jaratok: transit, hivatal: hall, kerulet: districts, hirek: news, terv: plan, epulet: building, lakok: folks, szemely: person, ut: road, csomopont: junction, tervezo: designer, beall: settings, rangok: ranks };
 export type PanelId = keyof typeof PANELS;
 export const isPlacing = (ui: UI) => ui.tool instanceof BuildTool || ui.tool instanceof RoadTool || ui.tool instanceof LineTool;
 export { clamp, el, ROAD, MODE_ICON };

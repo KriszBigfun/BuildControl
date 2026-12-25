@@ -10,6 +10,9 @@ interface Kind { near: THREE.InstancedMesh; far: THREE.InstancedMesh; r0: number
 export class Props {
   group = new THREE.Group(); private kinds = new Map<string, Kind>(); private own = new Map<string, Prop[]>(); private chunk: Prop[][] = Array.from({ length: CHN * CHN }, () => []); private span: [number, number][] = Array.from({ length: CHN * CHN }, () => [0, 0]); private dirty = new Set<number>(); private last = new THREE.Vector3(1e9, 0, 0); private dir = new THREE.Vector3(); private t = 0;
   range = 1; shadows = true; count = 0;
+  /** Furniture near a point, and that of one owner. */
+  near(x: number, z: number, r: number): Prop[] { const o: Prop[] = [], c = (v: number) => Math.min(CHN - 1, Math.max(0, Math.floor((v + HALF) / CHS))); for (let j = c(z - r); j <= c(z + r); j++) for (let i = c(x - r); i <= c(x + r); i++) for (const p of this.chunk[j * CHN + i]) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) o.push(p); return o; }
+  of(id: string): readonly Prop[] { return this.own.get(id) ?? []; }
   clear() { this.own.clear(); for (const c of this.chunk) c.length = 0; this.dirty.clear(); this.last.set(1e9, 0, 0); }
   private ck(p: Prop) { const c = (v: number) => Math.min(CHN - 1, Math.max(0, Math.floor((v + HALF) / CHS))); return c(p.z) * CHN + c(p.x); }
   set(owner: string, L: Prop[] | null) { const o = this.own.get(owner); if (!o && !L?.length) return; for (const p of [...(o ?? []), ...(L ?? [])]) this.dirty.add(this.ck(p)); if (L?.length) this.own.set(owner, L); else this.own.delete(owner); }

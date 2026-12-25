@@ -1,8 +1,27 @@
 """What makes a wall, a yard or a roof look lived in: machines, pots, pipes, boxes, garage doors, and animals. Fronts face -y; pieces for walls have their back at y = 0."""
 import math, random
+import bmesh
+from mathutils import Vector
 from .forge import PI, rrect
 D = {}
 def d(f): D[f.__name__.rstrip('_')] = f; return f
+
+
+def leaves(p, x, y, z, r, n, size, key='leaf', sz=1., seed=0, core='leaf'):
+    """A bushy plant: folded leaves turned outwards round a small core. Far away only the core is left, full size."""
+    if p.lod: p.ball(x, y, z, r * .92, core, sz=sz, n=1, rough=.3, seed=seed); return
+    p.ball(x, y, z, r * .62, core, sz=sz, n=1, rough=.2, seed=seed); R = random.Random(seed * 31 + 7); bm = bmesh.new(); up = Vector((0, 0, 1))
+    for i in range(n):
+        t = 1 - 1.72 * (i + .5) / n; a = i * 2.39996 + R.uniform(-.3, .3); q = math.sqrt(max(0, 1 - t * t)); d = Vector((q * math.cos(a), q * math.sin(a), t)); side = d.cross(up).normalized() if abs(d.z) < .98 else Vector((1, 0, 0)); along = (side.cross(d) * R.uniform(-.9, -.1) + d * R.uniform(.25, .8) + side * R.uniform(-.4, .4)).normalized(); w = along.cross(d).normalized(); k = size * R.uniform(.75, 1.25); c = Vector((x, y, z)) + Vector((d.x * r, d.y * r, d.z * r * sz)) * R.uniform(.62, .86); m = c + along * k * .5 + d * k * .10; e = c + along * k - d * k * .06
+        A, B, C, D_ = [bm.verts.new(v) for v in (c, m + w * k * .30 - d * k * .05, e, m - w * k * .30 - d * k * .05)]; M = bm.verts.new(m + d * k * .03); [bm.faces.new(f) for f in ((A, B, M), (B, C, M), (C, D_, M), (D_, A, M))]
+    p.put(bm, key, 0, 0, 60)
+def bloom(p, x, y, z, r, key='paint', seed=0, tilt=.5):
+    """A flower with five petals and a yellow eye, leaning a little to one side."""
+    if p.lod: p.ball(x, y, z, r * .9, key, sz=.6, n=1); return
+    R = random.Random(seed * 17 + 3); a0 = R.uniform(0, 6.28); n = Vector((math.cos(a0) * tilt, math.sin(a0) * tilt, 1)).normalized(); u = n.cross(Vector((0, 1, 0))).normalized(); w = n.cross(u); c = Vector((x, y, z)); bm = bmesh.new(); O = bm.verts.new(c)
+    for i in range(5):
+        a = a0 + i * 2 * PI / 5; f = lambda t, q, h: bm.verts.new(c + (u * math.cos(t) + w * math.sin(t)) * r * q + n * r * h); bm.faces.new((O, f(a - .58, .78, .16), f(a, 1.06, .10), f(a + .58, .78, .16)))
+    p.put(bm, key, 0, 0, 80); p.ball(x + n.x * r * .1, y + n.y * r * .1, z + n.z * r * .1, r * .26, '#e8b63a', sz=.6, n=1)
 
 
 # ---- on walls ---------------------------------------------------------------------------------------------------------------------------------
@@ -14,10 +33,9 @@ def ac(p):
 @d
 def flowerbox(p):
     """Under a window; grows with its width."""
-    p.box(-.60, -.24, -.20, .60, -.02, -.02, '#7a5a44', .012); R = random.Random(4); n = 5 if p.lod else 15
-    for i in range(n): x = -.52 + 1.04 * (i + .5) / n; p.ball(x, -.14 + R.uniform(-.05, .03), .01 + R.uniform(0, .06), .095 if not p.lod else .16, 'leaf', sz=.8, n=1, rough=.3, seed=i)
-    for i in range(n): x = -.54 + 1.08 * (i + .5) / n + R.uniform(-.02, .02); p.ball(x, -.17 + R.uniform(-.08, .06), .08 + R.uniform(0, .06), .042 if not p.lod else .10, 'paint', n=1)
-    if not p.lod: [p.ball(-.5 + i * .2, -.27, -.10 + R.uniform(-.06, .05), .055, 'leaf', sz=1.4, n=1) for i in range(6)]
+    p.box(-.60, -.24, -.20, .60, -.02, -.02, '#7a5a44', .012); R = random.Random(4); n = 4 if p.lod else 6
+    for i in range(n): x = -.52 + 1.04 * (i + .5) / n; leaves(p, x, -.15, .02, .14, 16, .11, sz=.75, seed=i)
+    for i in range(5 if p.lod else 14): bloom(p, -.54 + 1.08 * (i + .5) / (5 if p.lod else 14) + R.uniform(-.02, .02), -.18 + R.uniform(-.09, .07), .12 + R.uniform(-.02, .06), .085 if p.lod else .052, seed=i)
 @d
 def pipe(p):
     """Downpipe one metre long, stretched to the height of the wall."""
@@ -52,8 +70,14 @@ def balkonset(p):
     if not p.lod: p.cyl((.08, -.05, .71), (.08, -.05, .80), .04, 'pvc', n=8); p.cyl((-.1, .08, .71), (-.1, .08, .79), .05, '#b5613f', n=8); p.ball(-.1, .08, .86, .09, 'leaf', n=1, rough=.3)
 @d
 def pot(p):
-    p.cyl((0, 0, 0), (0, 0, .42), .16, 'paint', r1=.23, n=14, bevel=.02); p.cyl((0, 0, .40), (0, 0, .41), .20, 'soil', n=12); R = random.Random(2)
-    for i in range(3 if p.lod else 9): a = i * 2.4; q = .14 if i else 0; p.ball(math.cos(a) * q, math.sin(a) * q, .55 + .055 * i * (3 if p.lod else 1), .17 - .008 * i, 'leaf', n=1 if p.lod else 2, rough=.35, seed=i)
+    p.cyl((0, 0, 0), (0, 0, .42), .16, 'paint', r1=.23, n=14, bevel=.02); p.cyl((0, 0, .40), (0, 0, .41), .20, 'soil', n=12); leaves(p, 0, 0, .66, .27, 46, .20, sz=1.12, seed=3)
+@d
+def flowers(p):
+    """A square metre of a flower bed."""
+    R = random.Random(11); N = [(-.33, -.31), (.02, -.36), (.35, -.28), (-.38, .03), (.0, .0), (.37, .06), (-.29, .36), (.06, .33), (.36, .37)][::2 if p.lod else 1]
+    for i, (x, y) in enumerate(N):
+        x += R.uniform(-.05, .05); y += R.uniform(-.05, .05); h = R.uniform(.16, .30); leaves(p, x, y, h * .45, .15 if not p.lod else .22, 13, .15, sz=.85, seed=i)
+        for k in range(1 if p.lod else 3): a = i * 1.7 + k * 2.1; q = .03 + .07 * (k > 0); X, Y, H = x + math.cos(a) * q, y + math.sin(a) * q, h + .09 + R.uniform(0, .08); bloom(p, X, Y, H, .062 if not p.lod else .13, seed=i * 5 + k); (None if p.lod else p.tube([(x, y, h * .5), (X, Y, H)], .006, 'leaf', 3))
 @d
 def rack(p):
     """Washing on a folding rack."""
@@ -164,10 +188,10 @@ def veg(p):
     for i in range(n):
         x = -1.3 + 2.6 * (i + .5) / n
         if i % 2: 
-            p.ball(x, 0, .34, .17, 'leaf', sz=1.9, n=1, rough=.45, seed=i); p.cyl((x, .02, 0), (x, .02, .82), .012, 'wood_warm', n=4)
+            leaves(p, x, 0, .36, .19, 34, .16, sz=1.8, seed=i); p.cyl((x, .02, 0), (x, .02, .82), .012, 'wood_warm', n=4)
             if not p.lod: [p.ball(x + math.cos(a) * .15, math.sin(a) * .15, R.uniform(.18, .55), .038, '#c8352b', n=1) for a in (.4, 1.6, 2.9, 4.1, 5.3)]
         else:
-            p.ball(x, 0, .10, .15, '#8fb35a', sz=.8, n=1, rough=.2, seed=i)
+            leaves(p, x, 0, .11, .17, 26, .19, key='#8fb35a', core='#a9c870', sz=.8, seed=i)
             if not p.lod: [p.at(x, 0, .02, rz=a * 72, rx=-38, fn=lambda: p.quad([(-.10, .02, 0), (.10, .02, 0), (.13, .02, .2), (-.13, .02, .2)], '#5f8f3e')) for a in range(5)]
 @d
 def dockdoor(p):

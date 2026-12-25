@@ -9,6 +9,7 @@ import { dip, HALF, inMap, shore, SIZE, type MapId } from './map';
 import { isRing, remap, type Control } from './junction';
 import { build, unring, type Order, type Work } from './works';
 import { Net, ras, right, STEEP, type Col, type Edge, type Plan } from './net';
+import { Folk, packFolk, type State as FolkState } from './folk';
 import { Transit, TUNNEL, type Line, type Stop } from './transit';
 
 export const GRID = 96, CELL = SIZE / GRID, ZN = SIZE / 4;
@@ -39,9 +40,9 @@ const g2 = (x: number, z: number) => clamp(Math.floor((z + HALF) / CELL), 0, GRI
 export function look(def: Def, style: string, k: number): Partial<Params> {
   const s = STYLES.find(q => q.id === style); if (!s || !s.walls.length) {
     if (!k || !def.zone) return {};
-    const b = def.base.wall ?? 'plaster', set = b.startsWith('brick') ? ['brick_red', 'brick_dark', 'brick_yellow', 'brick_white'] : b.startsWith('plaster') ? ['plaster#e9d5ae', 'plaster#d9b9a0', 'plaster#c3d0c8', 'plaster#f0ebe0', 'plaster#b9c7d2', 'plaster#e3c06f'] : [b];
+    const b = def.base.wall ?? 'plaster', set = b.startsWith('brick') ? ['brick_red', 'brick_dark', 'brick_yellow', 'brick_white'] : b.startsWith('plaster') ? ['plaster#e9d5ae', 'plaster#d9b9a0', 'plaster#c3d0c8', 'plaster#f0ebe0', 'plaster#b9c7d2', 'plaster#e3c06f', 'plaster#d8a48c', 'plaster#a9b89b'] : [b];
     const r = def.base.roof, roofs = r?.startsWith('tile') ? ['tile_red', 'tile_brown', 'tile_light'] : r ? [r] : [];
-    return { wall: set[k % set.length], ...(roofs.length ? { roof: roofs[k % roofs.length] } : {}) };
+    return { wall: set[k % set.length], ...(roofs.length ? { roof: roofs[k > 5 ? (k + 2) % roofs.length : k % roofs.length] } : {}), ...(k > 5 && !'IA'.includes(def.zone) ? { frame: k === 6 ? 'frame_green' : 'frame_brown', ...(def.base.accent?.startsWith('frame') ? { accent: k === 6 ? 'red' : 'blue' } : {}) } : {}) };
   }
   if (!def.zone || 'IA'.includes(def.zone)) return {};
   const o: Partial<Params> = { wall: s.walls[k % s.walls.length], trim: s.trims[k % s.trims.length], frame: s.frames[k % s.frames.length] };
@@ -299,7 +300,7 @@ export class Game {
     const wgt = opts.map(([d]) => (1 + d.lot[0] * d.lot[1] * .12) * (d.unlock ? 1 + Math.min(1, this.best / (d.unlock * 6)) : .9)), tot = wgt.reduce((a, b) => a + b, 0); let r = this.rand() * tot, k = 0; while (k < wgt.length - 1 && (r -= wgt[k]) > 0) k++;
     const [d, at] = opts[k], cs = run.slice(at, at + d.lot[0]), s = (cs[0].s + cs[cs.length - 1].s) / 2, { x, y, z, rot } = this.stand(d, e, s, c0.side), hit = this.clash(d, x, z, rot);
     if (!hit || hit.road || hit.ids.length) return false; if (this.net.land.on) { const q = this.lie(d, x, z, y, rot, e, s); if (q.gap > STEEP + .6 || q.fall > 3.4) return false; }
-    this.spawn(d, x, y, z, rot, e.id, s, false, {}, this.rand() * 6 | 0); this.vac[zone] = V.filter(c => !cs.includes(c)); return true;
+    this.spawn(d, x, y, z, rot, e.id, s, false, {}, this.rand() * 8 | 0); this.vac[zone] = V.filter(c => !cs.includes(c)); return true;
   }
 
   // ---- networks and services ------------------------------------------------------
@@ -415,6 +416,11 @@ export class Game {
   private carW = (e: Edge, f: boolean): number => { const t = this.net.type(e), n = f ? t.fwd : t.back; if (!n) return Infinity; const J = this.net.junctions.get(f ? e.b : e.a), r = e.vol[f ? 0 : 1] / (t.cap * n * (J?.share(e.id) ?? 1)); return e.len * e.slow / (t.speed / 3.6 * (t.speed <= 50 ? 1 + this.fxSpeed : 1)) * (1 + .75 * Math.min(6, r * r * r)) + (J?.delay(e.id) ?? 4.5); };
   private walkW = (e: Edge): number => { const t = this.net.type(e); return t.walk ? e.len * e.slow / 1.3 : Infinity; };
   private fxSpeed = 0;
+  /** The way on foot from one building to another. */
+  footway(a: Bld, b: Bld, max = 1100): { path: [number, boolean][]; s0: number; s1: number; len: number } | null {
+    const E = this.net.edges[a.e], F = this.net.edges[b.e]; if (!E || !F || !this.net.type(E).walk || !this.net.type(F).walk) return null; if (E === F) return { path: [[E.id, b.s >= a.s]], s0: a.s, s1: b.s, len: Math.abs(a.s - b.s) };
+    const S = this.net.search([[E.a, a.s], [E.b, E.len - a.s]], this.walkW, max / 1.3), to = S.d[F.a] < S.d[F.b] ? F.a : F.b; if (!Number.isFinite(S.d[to])) return null; const p = this.net.path(S, to), st = p.length ? (p[0][1] ? this.net.edges[p[0][0]]!.a : this.net.edges[p[0][0]]!.b) : to; return { path: [[E.id, st === E.b], ...p, [F.id, to === F.a]], s0: a.s, s1: b.s, len: S.d[to] * 1.3 };
+  }
   /** The end from which a car reaches a building; one-way streets leave no choice. */
   private near(R: { d: Float64Array }, b: Bld, e: Edge): number { const t = this.net.type(e); if (!t.back && t.fwd) return e.a; if (!t.fwd && t.back) return e.b; return R.d[e.a] + b.s / 12 <= R.d[e.b] + (e.len - b.s) / 12 ? e.a : e.b; }
   /** May one cycle along here in this direction? */
@@ -528,7 +534,7 @@ export class Game {
     for (let i = 1 + d % 5; i < this.blds.length; i += 5) { const b = this.blds[i]; if (b) this.people(b, 5); }
     if (d % 2 === 0 || d < 10) { this.depots(); this.labour(); } if (d % 5 === 0) this.demand(); if (d % 9 === 0) this.vacancies();
     const tries = 1 + Math.min(14, this.pop / 420); for (const z of ZONE_IDS) { const q = this.dem[z]; if (q > .04) for (let i = 0; i < tries; i++) if (this.rand() < .16 + q * .75) this.grow(z); }
-    this.net.land.settle(); this.traffic(); this.economy(); this.happenings();
+    this.net.land.settle(); this.traffic(); this.economy(); this.happenings(); this.folk.tick();
     const M = MILESTONES[this.mile + 1]; if (M && this.pop >= M.pop) { this.mile++; if (!this.free) this.inc('jutalom', M.bonus); this.say('jo', `Új rang: ${M.name}! Jutalom: ${fmt(M.bonus)}`); this.emit({ t: 'mile', i: this.mile }); }
     if (d % this.pace === 0) this.hourly();
     this.onDay?.(); this.emit({ t: 'day' });
@@ -550,9 +556,9 @@ export class Game {
     const blds = [...this.all()].map((b, i) => { bid.set(b.id, i + 1); return { ...b, e: eid.get(b.e) ?? -1, x: r2(b.x), y: r2(b.y), z: r2(b.z), rot: Math.round(b.rot * 1e4) / 1e4, s: r2(b.s), pop: r2(b.pop), work: r2(b.work), edu: r2(b.edu), hap: r2(b.hap), eff: r2(b.eff), cust: r2(b.cust), load: r2(b.load), cov: b.cov.map(r2), cells: undefined, id: undefined }; });
     const stops = [...this.tr.allStops()].map((s, i) => { sid.set(s.id, i); return { ...s, e: eid.get(s.e) ?? -1, b: s.b === undefined ? undefined : bid.get(s.b) }; }), lines = [...this.tr.allLines()].map(l => ({ ...l, stops: l.stops.map(s => sid.get(s)), bends: l.bends?.filter(q => sid.has(q.a) && sid.has(q.b)).map(q => ({ ...q, a: sid.get(q.a), b: sid.get(q.b) })), legs: undefined }));
     const keep = ['city', 'day', 'clock', 'pace', 'money', 'free', 'best', 'mile', 'over', 'tax', 'bud', 'loans', 'policies', 'districts', 'pop', 'jobs', 'unemp', 'hap', 'edu', 'tourists', 'commute', 'trash', 'dem', 'stock', 'market', 'flow', 'share', 'hist', 'led', 'last', 'msgs', 'mood', 'boom', 'epidemic', 'trade', 'extra', 'gift', 'region'] as const;
-    return JSON.stringify({ v: 1, map: this.map, seed: this.seed, terep: this.net.land.pack(), nodes, edges, blds, stops, lines, zone: rle(this.zone), dist: rle(this.dist), roads: ROADS.filter(q => q.custom).map(q => [q.id, q.name, q.spec, q.speed / SURFACES[q.surface].speed, q.surface, q.wires]), F: [this.soil, this.noise, this.beauty, this.land, this.crime].map(f => Array.from(f, v => Math.round(v))), ...Object.fromEntries(keep.map(k => [k, (this as unknown as Record<string, unknown>)[k]])) });
+    return JSON.stringify({ v: 1, map: this.map, seed: this.seed, terep: this.net.land.pack(), nodes, edges, blds, stops, lines, zone: rle(this.zone), dist: rle(this.dist), roads: ROADS.filter(q => q.custom).map(q => [q.id, q.name, q.spec, q.speed / SURFACES[q.surface].speed, q.surface, q.wires]), F: [this.soil, this.noise, this.beauty, this.land, this.crime].map(f => Array.from(f, v => Math.round(v))), ...Object.fromEntries(keep.map(k => [k, (this as unknown as Record<string, unknown>)[k]])), extra: { ...this.extra, ...(this.extra.folk ? { folk: packFolk(this.extra.folk as FolkState, bid) } : {}) } });
   }
-  extra: Record<string, unknown> = {};
+  extra: Record<string, unknown> = {}; folk = new Folk(this);
   static load(json: string): Game {
     const o = JSON.parse(json); if (o.v !== 1) throw new Error('Ismeretlen mentésverzió'); const g = new Game(o.map, o.seed), un = (a: number[], t: Uint8Array) => { let k = 0; for (let i = 0; i < a.length; i += 2) { t.fill(a[i], k, k + a[i + 1]); k += a[i + 1]; } };
     for (const [id, name, spec, sp, su, wi] of o.roads as [string, string, string, number, Surface, boolean][]) addCustomRoad(id, name, spec, { speed: sp, surface: su, wires: wi });

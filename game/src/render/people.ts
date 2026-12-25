@@ -3,13 +3,14 @@ import type { RoadType } from '../data/roads';
 import { curve, onCurve, type Junction } from '../sim/junction';
 import { right, type Edge } from '../sim/net';
 import type { Flow, Veh } from './flow';
-import { anyone, look, type Look } from './looks';
+import type { Act, Trip } from '../sim/folk';
+import { anyone, look, type Look, type Who } from './looks';
 import { MODELS, type Model } from './vehicles';
 
 type Pose = [number, number, number, number, number];
 /** A piece of the way: a pavement, a corner, a crossing or the path to a door. `lim` is how far one may stray from its middle. */
 interface Seg { len: number; lim: number; lift: number; e?: number; f?: boolean; u?: number; x?: number; c?: { P: Float32Array; n: number; len: number }; z?: { key: number; node: number; arm: number; atB: boolean; zc: number; x0: number; x1: number; rail: boolean } }
-export interface Ped { id: number; m: Model; look: Look; /** a fixed draw for habits */ way: number; ph: number; amp: number; pose: number; take: number; path: [number, boolean][]; k: number; side: -1 | 1; S: Seg[]; s: number; lat: number; q: number; pace: number; v: number; goal: number; age: number; wait: number; calm: number; grow: number; dead?: boolean; X: number; Y: number; Z: number; dx: number; dz: number; px: number; on?: number }
+export interface Ped { id: number; m: Model; look: Look; who: Who; /** named resident, what they are up to and where they are going */ c?: number; act?: Act; to?: number; dog?: number; /** a fixed draw for habits */ way: number; ph: number; amp: number; pose: number; take: number; path: [number, boolean][]; k: number; side: -1 | 1; S: Seg[]; s: number; lat: number; q: number; pace: number; v: number; goal: number; age: number; wait: number; calm: number; grow: number; dead?: boolean; X: number; Y: number; Z: number; dx: number; dz: number; px: number; on?: number }
 interface Zeb { on: Ped[]; want: number; last: number }
 /** Middle and half width of the part of a road for people on one side; x is measured from the road axis to the right. */
 export function pavement(T: RoadType, sd: -1 | 1): [number, number] { const W = T.strips.filter(s => s.k === 's' || s.k === 'w'), s = sd > 0 ? W[W.length - 1] : W[0]; if (!s) return [sd * (T.width / 2 - .3), .12]; if (W.length === 1 && s.w >= 6) return [s.x + sd * (s.w / 4 + .4), s.w / 4 - .7]; return [s.x, Math.max(.15, s.w / 2 - .32)]; }
@@ -17,7 +18,7 @@ export function pavement(T: RoadType, sd: -1 | 1): [number, number] { const W = 
 export class People {
   L: Ped[] = []; zeb = new Map<number, Zeb>(); max = 260; private uid = 1; private head = new Int32Array(2048); private link = new Int32Array(64);
   constructor(private F: Flow, private rnd: () => number) {}
-  clear() { this.L = []; this.zeb.clear(); }
+  clear() { this.L = []; this.zeb.clear(); this.gone.clear(); }
   private get net() { return this.F.g.net; }
   // ---- what drivers want to know -----------------------------------------------------
   /** Somebody on the crossing is in front of a lane, or will be within t seconds. */
@@ -59,17 +60,17 @@ export class People {
   /** From the pavement to a door or back. */
   private door(w: Pose, e: Edge, x: number, side: -1 | 1, out: boolean): Seg { const T = this.net.type(e), d = Math.max(1.2, T.width / 2 - Math.abs(x) + 2.2), p = this.net.at(e, this.net.nearest(e, w[0], w[2]).s), [rx, rz] = right(p.dx, p.dz), ox = rx * side, oz = rz * side, a: Pose = [w[0] + ox * d, w[1], w[2] + oz * d, ox, oz], c = out ? curve(a[0], a[1], a[2], -ox, -oz, w[0], w[1], w[2], w[3], w[4], 5) : curve(w[0], w[1], w[2], w[3], w[4], a[0], a[1], a[2], ox, oz, 5); return { len: c.len, lim: .3, lift: .14, c }; }
 
-  add(path: [number, boolean][], s0: number, s1: number, inside: boolean) {
-    const N = this.net; if (this.L.length >= this.max || !path.length || path.some(([id]) => !N.edges[id] || !N.type(N.edges[id]!).walk)) return; const [id, f] = path[0], e = N.edges[id]!, side = this.rnd() < .5 ? 1 : -1 as -1 | 1, [a, b] = f ? [e.cutA, e.len - e.cutB] : [e.cutB, e.len - e.cutA], u0 = Math.min(b - 6, Math.max(a + 5, f ? s0 : e.len - s0)); if (b - a < 12) return;
-    const p: Ped = { id: this.uid++, m: MODELS.person, look: look(anyone(Math.floor(this.rnd() * 2 ** 31), this.F.hour, this.F.g.day % 7 > 4), this.F.cold), way: this.rnd(), ph: 0, amp: 0, pose: 0, take: 0, path: path.map(q => [...q] as [number, boolean]), k: 0, side, S: [], s: 0, lat: 0, q: .2 + this.rnd() * .75, pace: 1.12 + this.rnd() * .45, v: 0, goal: s1, age: 0, wait: 0, calm: 0, grow: inside ? 0 : 1, X: 0, Y: 0, Z: 0, dx: 0, dz: 1, px: 0 };
-    const [x, lim] = pavement(N.type(e), side), u = this.calmSpot(e, f, x, u0, a + 5, b - 6); if (inside && N.type(e).cat !== 'gyalogos') { const w = this.at({ len: 1, lim, lift: 0, e: id, f, u, x }, 0); p.S.push(this.door(w, e, x, side, true)); } this.lay(p, u); if (p.dead || !p.S.length) return; const w = this.at(p.S[0], 0); [p.X, p.Y, p.Z, p.dx, p.dz] = w; if (this.L.some(q => (q.X - p.X) ** 2 + (q.Z - p.Z) ** 2 < 1.4)) { this.more.delete(p); return; } this.L.push(p);
+  add(path: [number, boolean][], s0: number, s1: number, inside: boolean, who?: Who, trip?: Trip): boolean {
+    const N = this.net; if (this.L.length >= this.max + (trip ? 40 : 0) || !path.length || path.some(([id]) => !N.edges[id] || !N.type(N.edges[id]!).walk)) return false; const [id, f] = path[0], e = N.edges[id]!, side = this.rnd() < .5 ? 1 : -1 as -1 | 1, [a, b] = f ? [e.cutA, e.len - e.cutB] : [e.cutB, e.len - e.cutA], u0 = Math.min(b - 6, Math.max(a + 5, f ? s0 : e.len - s0)); if (b - a < 12) return false; who ??= { ...anyone(Math.floor(this.rnd() * 2 ** 31), this.F.hour, Math.floor(this.F.g.clock / 24) % 7 > 4), day: Math.floor(this.F.g.clock / 24) };
+    const p: Ped = { id: this.uid++, m: MODELS.person, look: look(who, this.F.cold), who, c: trip?.c.id, act: trip?.act, to: trip?.to, way: this.rnd(), ph: 0, amp: 0, pose: 0, take: 0, path: path.map(q => [...q] as [number, boolean]), k: 0, side, S: [], s: 0, lat: 0, q: .2 + this.rnd() * .75, pace: (1.12 + this.rnd() * .45) * (who.age > 70 ? .74 : who.age > 62 ? .88 : 1), v: 0, goal: s1, age: 0, wait: 0, calm: 0, grow: inside ? 0 : 1, X: 0, Y: 0, Z: 0, dx: 0, dz: 1, px: 0 };
+    const [x, lim] = pavement(N.type(e), side), u = this.calmSpot(e, f, x, u0, a + 5, b - 6); if (inside && N.type(e).cat !== 'gyalogos') { const w = this.at({ len: 1, lim, lift: 0, e: id, f, u, x }, 0); p.S.push(this.door(w, e, x, side, true)); } this.lay(p, u); if (trip ? trip.act === 'kutya' : p.way > .965 && who.age > 13 && this.F.wet < .3) p.dog = 1 + Math.floor(p.way * 9973) % 7; if (p.dead || !p.S.length) return false; const w = this.at(p.S[0], 0); [p.X, p.Y, p.Z, p.dx, p.dz] = w; if (this.L.some(q => (q.X - p.X) ** 2 + (q.Z - p.Z) ** 2 < 1.4)) { this.more.delete(p); return false; } this.L.push(p); return true;
   }
   netChanged(bad: (e: number) => boolean) { this.L = this.L.filter(p => !p.path.some(([id]) => bad(id)) && !p.S.some(s => s.z && bad(s.z.key >> 1))); this.zeb.clear(); this.more.clear(); for (const p of this.L) if (p.S[0]?.z) this.zone(p.S[0].z.key).on.push(p); for (const p of this.L) if (p.on !== undefined) p.on = p.S[0]?.z?.key; }
   private zone(key: number) { let z = this.zeb.get(key); if (!z) this.zeb.set(key, z = { on: [], want: -9, last: -99 }); return z; }
   /** May a person start across? */
-  private go(S: Seg): boolean {
+  private go(S: Seg, pace: number): boolean {
     const z = S.z!, J = this.net.junctions.get(z.node); if (!J || !J.arms[z.arm]) return true; if (z.rail) return !this.F.trainAt(z.node); const w = this.zone(z.key); w.want = this.F.now;
-    if (J.mode === 'lampa') return J.walk(this.F.now, z.arm) > S.len / 1.12 + .3 && this.F.mayCross(z.key >> 1, z.atB, z.zc); return this.F.mayCross(z.key >> 1, z.atB, z.zc);
+    if (J.mode === 'lampa') return J.walk(this.F.now, z.arm) > S.len / Math.min(1.12, pace) + .3 && this.F.mayCross(z.key >> 1, z.atB, z.zc); return this.F.mayCross(z.key >> 1, z.atB, z.zc);
   }
 
   step(dt: number) {
@@ -84,6 +85,7 @@ export class People {
         // the vehicle itself is a wall; its way ahead is kept clear by all who are not on it already
         const body = (o: number) => { const x = p.X + p.dx * o - v.X, z = p.Z + p.dz * o - v.Z, a = x * v.dx + z * v.dz; return a < v.m.front + .4 && a > -v.m.rear - .4 && Math.abs(x * v.dz - z * v.dx) < h + .4; };
         if ((d0 > h + .36 && ((d1 < d0 && d1 < h + .55) || (d0 > h + .55 && far(.7) < h + .55))) || (!body(0) && (body(.35) || body(.7)))) { want = 0; ds = Math.min(0, ds); } }
+      if (S.z && !S.z.rail && this.F.wall(S.z.key >> 1, p.X, p.Z, p.dx, p.dz)) { want = 0; ds = Math.min(0, ds); }
       p.v += Math.max(-4 * dt, Math.min(2.5 * dt, want - p.v)); if (p.v < 0) p.v = 0; p.calm = p.v < .1 ? p.calm + dt : 0; if (p.calm > 90) { p.grow -= dt * 2; if (p.grow <= 0) p.dead = true; } p.s = Math.max(0, p.s + p.v * dt + Math.max(-.08, Math.min(.08, ds))); this.step1(p, dt); if (hold) p.s = Math.min(p.s, S.len - .2);
       const lim = S.lim, goal = Math.min(lim, p.q * Math.min(lim, 1.4)); p.lat = Math.max(-lim, Math.min(lim, p.lat + (goal - p.lat) * Math.min(1, dt * .8) + Math.max(-.1, Math.min(.1, dl))));
       if (p.s >= S.len) { if (S.z) { const z = this.zone(S.z.key), i = z.on.indexOf(p); if (i >= 0) z.on.splice(i, 1); if (!z.on.length) z.last = this.F.now; p.on = undefined; } p.s -= S.len; p.S.shift(); if (p.S.length < 2 && this.more.has(p)) { this.more.delete(p); this.lay(p, (p as Ped & { from: number }).from); } if (!p.S.length) { p.dead = true; continue; } const Q = p.S[0]; if (Q.z) { this.zone(Q.z.key).on.push(p); p.on = Q.z.key; } }
@@ -97,13 +99,22 @@ export class People {
     if (p.pose === pose) p.take = Math.min(1, p.take + dt * 2.5); else { p.take -= dt * 3; if (p.take <= 0 || !p.pose) { p.take = 0; p.pose = pose; } }
   }
   /** Whether somebody close to a kerb may walk straight on. Once let go they are not called back. */
-  private open(p: Ped, S: Seg, z: NonNullable<Seg['z']>): boolean { if (S.len - p.s > 1.4) return true; void z; if (S.len - p.s > .35 && p.v > .3) return this.go(p.S[1]); return this.go(p.S[1]); }
+  private open(p: Ped, S: Seg, z: NonNullable<Seg['z']>): boolean { if (S.len - p.s > 1.4) return true; void z; if (S.len - p.s > .35 && p.v > .3) return this.go(p.S[1], p.pace); return this.go(p.S[1], p.pace); }
+
+  /** Named residents near the camera who are due to be out of doors. Each errand is walked once; of a long way only the end is seen. */
+  private gone = new Map<number, number>(); private tc = -9;
+  residents(fx: number, fz: number, cam: number) {
+    const g = this.F.g, now = this.F.now; if (cam > 320 || (now > this.tc && now - this.tc < 1.3)) return; this.tc = now; const day = Math.floor(g.clock / 24); let n = 0;
+    for (const t of g.folk.out(fx, fz, 260)) { const key = day * 100 + t.t; if (this.gone.get(t.c.id) === key || this.L.some(p => p.c === t.c.id)) continue; const A = g.blds[t.from]!, B = g.blds[t.to]!; let path: [number, boolean][], s0 = A.s, s1 = B.s; if (t.from === t.to) { path = this.wander(A.e, (t.c.id + day) % 2 === 0, 5); s1 = this.net.edges[path[path.length - 1]?.[0]]?.len ?? 0; s1 *= .5; } else { const w = g.footway(A, B); if (!w) { this.gone.set(t.c.id, key); continue; } path = w.path; s0 = w.s0; s1 = w.s1; let l = w.len; while (path.length > 2 && l > 190) { const e = this.net.edges[path[1][0]]!; l -= e.len; path = path.slice(1); s0 = e.len / 2; } } this.gone.set(t.c.id, key); if (path.length) this.add(path, s0, s1, now > 9, g.folk.who(t.c, t.act), t); if (++n > 5) break; }
+  }
+  /** A walk of a few streets, turning anywhere. */
+  private wander(id: number, f: boolean, n: number): [number, boolean][] { const N = this.net, path: [number, boolean][] = [[id, f]]; if (!N.edges[id]) return []; for (let k = 1; k < n; k++) { const [id, f] = path[path.length - 1], c = N.edges[id]!, node = N.nodes[f ? c.b : c.a], next = node?.e.filter(i => i !== id && N.edges[i] && N.type(N.edges[i]!).walk) ?? []; if (!next.length) break; const i = next[Math.floor(this.rnd() * next.length)]; path.push([i, N.edges[i]!.a === node!.id]); } return path; }
 
   /** People out for a walk near the camera, besides those with an errand. */
   private round: Edge[] = []; private t = 0;
   stroll(fx: number, fz: number, cam: number) {
     if (cam > 260) return; const N = this.net, now = this.F.now; if (now > this.t) { this.t = now + 2; this.round = [...N.all()].filter(e => { const T = N.type(e); return T.walk && T.speed <= 60 && !T.rail && e.len - e.cutA - e.cutB > 14 && Math.hypot(e.cx - fx, e.cz - fz) < 190; }); }
     if (!this.round.length) return; const len = this.round.reduce((s, e) => s + e.len, 0), want = Math.min(this.max * .75, len / 15 * Math.min(1, this.F.g.pop / 500) * Math.min(1, .12 + this.F.rush())); if (this.L.length >= want) return;
-    for (let q = 0; q < 3; q++) { const e = this.round[Math.floor(this.rnd() * this.round.length)]; if (!N.edges[e.id]) continue; const path: [number, boolean][] = [[e.id, this.rnd() < .5]]; for (let k = 0; k < 4; k++) { const [id, f] = path[path.length - 1], c = N.edges[id]!, node = N.nodes[f ? c.b : c.a], next = node?.e.filter(i => i !== id && N.edges[i] && N.type(N.edges[i]!).walk) ?? []; if (!next.length) break; const i = next[Math.floor(this.rnd() * next.length)]; path.push([i, N.edges[i]!.a === node!.id]); } const l = N.edges[path[path.length - 1][0]]!; this.add(path, e.len * (.1 + this.rnd() * .8), l.len * (path[path.length - 1][1] ? .8 : .2), now > 9); }
+    for (let q = 0; q < 3; q++) { const e = this.round[Math.floor(this.rnd() * this.round.length)]; if (!N.edges[e.id]) continue; const path = this.wander(e.id, this.rnd() < .5, 5), l = N.edges[path[path.length - 1][0]]!; this.add(path, e.len * (.1 + this.rnd() * .8), l.len * (path[path.length - 1][1] ? .8 : .2), now > 9); }
   }
 }

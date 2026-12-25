@@ -275,9 +275,8 @@ export function hedge(g: Geo, x0: number, y0: number, x1: number, y1: number, h 
 export function lamp(g: Geo, x: number, y: number, h = 4.5) { const k = h / 4.05; g.prop('lampP', x, y, 0, 0, k); g.light(x, y, h, 10); }
 export function bench(g: Geo, x: number, y: number, rot = 0) { g.prop('bench', x, y, 0, rot); }
 export function bed(g: Geo, x0: number, y0: number, x1: number, y1: number, c = '#c8506a') {
-  g.box(x0, y0, 0, x1, y1, .16, 'soil');
-  const n = g.lod ? 0 : Math.min(60, (x1 - x0) * (y1 - y0) * 6);
-  for (let i = 0; i < n; i++) { const x = x0 + g.r() * (x1 - x0), y = y0 + g.r() * (y1 - y0), s = .09 + g.r() * .1, z = .2 + g.r() * .25; g.box(x - s, y - s, z - .1, x + s, y + s, z + s, i % 3 ? 'leaf' : c, 'b'); }
+  const w = x1 - x0, d = y1 - y0, nx = Math.max(1, Math.round(w / .92)), ny = Math.max(1, Math.round(d / .92)); g.box(x0, y0, 0, x1, y1, .14, 'soil'); g.box(x0 + .1, y0 + .1, .14, x1 - .1, y1 - .1, .19, 'leaf', 't');
+  const M = [c, c, '#f1ece0', tone(c) === '#e8b63a' ? '#c8506a' : '#e8b63a']; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = x0 + (i + .5) * w / nx, y = y0 + (j + .5) * d / ny, q = spot(x, y, i + j); g.prop('flowers', x, y, .13, Math.floor(q * 4) * 90, [.98, .85 + q * .4, .98], M[Math.floor(spot(y, x, i) * 4)]); }
 }
 /** Marked car park with a few parked cars. */
 export function parking(g: Geo, x0: number, y0: number, x1: number, y1: number, fill = .6) {
