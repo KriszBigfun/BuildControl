@@ -69,7 +69,7 @@ export class UI {
     root.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') this.peek((e.target as HTMLElement).closest<HTMLElement>('[data-peek], [title], [data-tip]')); }); root.addEventListener('pointerleave', () => this.peek(null)); root.addEventListener('scroll', () => this.peek(null), true);
     this.snd.city = () => this.playing ? [this.g, { hour: this.w.hour, rain: this.w.rain > .4, snow: this.w.snow > .4, season: (['tavasz', 'nyar', 'osz', 'tel'] as const)[seasonOf(this.g.clock)], jam: worstJam(this.g) }] : null; this.snd.onChange = () => this.heard();
     const input = (e: globalThis.Event, final: boolean) => { const n = e.target as HTMLInputElement; if (n.dataset?.i) this.input(n.dataset.i, n.value, n, final); }; root.addEventListener('input', e => input(e, false)); root.addEventListener('change', e => input(e, true));
-    this.self = new Self(this); this.cam = new CamPad(root, w, () => this.peek(null)); this.pointers(); this.keyboard(); w.onQuality = q => { if (!w.pin) store.set('bc-q-auto', q); if (this.panel === 'beall') this.renderPanel(); };
+    this.self = new Self(this); this.cam = new CamPad(root, w, () => this.peek(null)); const grown = new ResizeObserver(() => this.fit()); for (const c of root.querySelectorAll('.goals, .self')) grown.observe(c); this.pointers(); this.keyboard(); w.onQuality = q => { if (!w.pin) store.set('bc-q-auto', q); if (this.panel === 'beall') this.renderPanel(); };
     const c = (window as unknown as { claude?: { use?: (n: string) => Promise<unknown> } }).claude; void c?.use?.('downloads').then(d => { if (d) { this.dl = d as typeof this.dl; this.canDownload = true; } }).catch(() => { });
   }
 

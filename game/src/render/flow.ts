@@ -79,7 +79,7 @@ export class Flow {
   // ---- going into a junction ------------------------------------------------------
   /** How far the front may go on its way across while an earlier vehicle is still there. */
   private limit(t: Track, w: Track): number {
-    const c = t.conn!, d = w.conn!, r = this.rear(w); if (c === d || (c.a === d.a && c.b === d.b && c.a !== c.b && (c.kind === 'c' || d.kind === 'c'))) return r - 1.2; const h = t.J!.hit(c, d); if (!h || r > h.b1) return 1e9; if (c.from === d.from && c.a !== c.b && d.a !== d.b) return Math.max(r - 1.2, h.a0); if (c.to === d.to) return Math.max(c.len - (d.len - r) - 1.4, h.a0 - .3);
+    const c = t.conn!, d = w.conn!, r = this.rear(w); if (c === d || (c.a === d.a && c.b === d.b && c.a !== c.b && (c.kind === 'c' || d.kind === 'c'))) return r - 1.2; const h = t.J!.hit(c, d); if (!h || r > h.b1) return 1e9; if (c.from === d.from && c.a !== c.b && d.a !== d.b) return Math.max(r - 1.2, h.a0); if (c.to === d.to) return Math.max(t.J!.merge(c, d, r), h.a0 - .3);
     return h.a0 - .3;
   }
   private last(L: Track[] | undefined): Track | null { if (L) for (const w of L) if (!w.fix && w.v.T[w.v.T.length - 1] === w) return w; return null; }
@@ -141,7 +141,7 @@ export class Flow {
     if (v.lc && v.o > v.lc.o1) { v.lc = undefined; for (const q of v.G) this.drop(q); v.G = []; }
     for (const q of v.T) { if (!q.in && this.front(q) > q.a) this.put(q); if (q.fix && q.l && v.pull === 'ki' && v.o - q.z >= q.fix[1] - m.front) { q.fix = undefined; } }
     while (v.T.length > 1 && v.o - m.rear - v.T[0].z > v.T[0].out) this.drop(v.T.shift()!); if (v.pull === 'ki' && v.T.length === 1) { v.pull = undefined; this.unbay(v); v.bay = undefined; for (const w of v.G) this.drop(w); v.G = []; this.yards = this.yards.filter(q => q !== v); }
-    if (v.pull === 'be' && t.c && v.bay?.kind === 'udvar' && !v.fade && this.walled(v, onCurve(t.c, t.c.len))) v.fade = true;
+    if (v.pull === 'be' && t.c && v.bay?.kind === 'udvar' && !v.fade && this.walled(v, onCurve(t.c, t.c.len))) v.fade = true; else if (v.pull === 'ki' && v.bay?.kind === 'udvar' && !v.fade && this.solid && (this.solid(v.X, v.Z) || 3) !== 3) v.fade = true;   // a house has just been put up where it stood
     if (v.pull === 'be' && t.c && v.o - t.z > t.b - .15) { this.parked(v); return; } this.pose(v);
   }
   private lose(v: Veh) { this.stats.lost++; if (v.line !== undefined) v.dead = true; else v.fade = true; }

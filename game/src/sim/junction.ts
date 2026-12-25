@@ -99,11 +99,18 @@ export class Junction {
     const key = `${from}>${to}${kind}`, got = this.conns.get(key); if (got) return got; const p = this.mouth(this.arms[a], x0), q = this.mouth(this.arms[b], x1), d = Math.hypot(q[0] - p[0], q[2] - p[2]), c = curve(p[0], p[1], p[2], -p[3], -p[4], q[0], q[1], q[2], q[3], q[4], d < .3 ? 1 : Math.max(a === b ? 14 : 4, Math.ceil(d / 1.1)), a === b ? Math.min(Math.max(1.2, (this.n.e.length > 1 ? 9 : 4) / d), Math.max(kind === 'c' ? .5 : .67, (this.room(a) - HW[kind] - .3) / .75 / d)) : kind === 't' || kind === 'k' ? .45 : .39), bend = a === b ? 3 : Math.abs(this.bend(a, b));
     const w: Conn = { id: ++serial, a, b, from, to, kind, turn: this.turn(a, b), hw: HW[kind] + (bend < .3 || kind === 'c' ? 0 : a === b ? kind === 'b' ? 1.1 : .55 : kind === 'b' ? .6 : .12), ...c, vm: bend < .15 ? 60 : Math.max(kind === 't' ? 4 : 3.4, Math.sqrt((kind === 'k' ? 1.1 : 2.1) * c.len / bend)), hits: new Map() }; this.conns.set(key, w); return w;
   }
+  private merges = new Map<string, Float32Array>();
   /** Where two ways across get closer than two vehicles can be. */
   hit(p: Conn, q: Conn): Hit | null {
     if (p === q) return { a0: 0, a1: p.len, b0: 0, b1: p.len }; const got = p.hits.get(q.id); if (got !== undefined) return got; const lim = (p.a === q.a && p.b === q.b && p.a !== p.b && (p.kind === 'c') !== (q.kind === 'c') && p.kind !== 'b' && q.kind !== 'b' ? 1.02 : p.hw + q.hw + .42) ** 2, A = p.P, B = q.P; let a0 = 1e9, a1 = -1, b0 = 1e9, b1 = -1;
     for (let i = 0; i <= p.n; i++) for (let j = 0; j <= q.n; j++) { const dx = A[i * 6] - B[j * 6], dz = A[i * 6 + 2] - B[j * 6 + 2]; if (dx * dx + dz * dz > lim) continue; const s = A[i * 6 + 5], t = B[j * 6 + 5]; if (s < a0) a0 = s; if (s > a1) a1 = s; if (t < b0) b0 = t; if (t > b1) b1 = t; }
     const r = a1 < 0 ? null : { a0: a0 - .6, a1: a1 + 1, b0: b0 - .6, b1: b1 + 1 }; p.hits.set(q.id, r); q.hits.set(p.id, r && { a0: r.b0, a1: r.b1, b0: r.a0, b1: r.a1 }); return r;
+  }
+  /** Two ways into the same lane: how far the front may go on `p` while the tail of the one ahead on `q` is still `r` from its start. They may touch long before they are one. */
+  merge(p: Conn, q: Conn, r: number): number {
+    const key = `${p.id}<${q.id}`; let L = this.merges.get(key);
+    if (!L) { L = new Float32Array(q.n + 1); const lim = (p.hw + q.hw + .42) ** 2, A = p.P, B = q.P; let m = 1e9; for (let j = q.n; j >= 0; j--) { for (let i = 0; i <= p.n && A[i * 6 + 5] < m; i++) if ((A[i * 6] - B[j * 6]) ** 2 + (A[i * 6 + 2] - B[j * 6 + 2]) ** 2 <= lim) { m = A[i * 6 + 5]; break; } L[j] = m; } this.merges.set(key, L); }
+    let j = 0; while (j < q.n && q.P[(j + 1) * 6 + 5] <= r) j++; return Math.min(p.len - (q.len - r) - 1.4, r >= q.len ? 1e9 : L[j] - .3);
   }
   /** Has the driver on `p` to give way to the one on `q`? Both are still outside the junction. */
   yields(p: Conn, q: Conn): boolean {

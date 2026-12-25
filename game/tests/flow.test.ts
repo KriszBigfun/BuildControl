@@ -1,10 +1,10 @@
 // Nothing drives or walks through anything else, and everybody keeps to the rules of the road.
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Flow } from '../src/render/flow';
-import type { Control } from '../src/sim/junction';
+import { onCurve, type Conn, type Control } from '../src/sim/junction';
 import { SAMPLE, town } from '../src/sim/demo';
 import { Game } from '../src/sim/game';
-import { lay, rng, show, watch } from './traffic';
+import { lay, rng, show, touch, watch } from './traffic';
 
 describe('traffic in the sample town', () => {
   let g: Game; beforeAll(() => { g = new Game('folyo', SAMPLE.seed); town(g, SAMPLE.months); }, 60000);
@@ -19,3 +19,11 @@ describe('traffic at every kind of junction', () => {
   const K: [string, string, string, Control | null][] = [['small streets', 'lakoutca', 'lakoutca', null], ['main road and side street', 'negy', 'lakoutca', null], ['lights', 'negy', 'negy', null], ['big lights', 'hat_busz', 'korut', null], ['lights with left phase and walk phase', 'negy_fa', 'gyujto', { rule: 'lampa', left: true, walk: true }], ['stop signs', 'gyujto', 'gyujto', { rule: 'stop' }], ['trams', 'villamos_utca', 'villamos_utca', null], ['bicycles', 'gyujto_ker', 'egyir_kerek', null], ['one way', 'egyir2', 'egyir_park', null], ['parking', 'lako_park', 'gyujto_teljes', null], ['dirt and walks', 'foldut', 'setany', null], ['no left turn', 'negy', 'gyujto', { rule: 'lampa', noleft: true }]];
   it.each(K)('%s', (_n, A, B, c) => { const g = grid(A, B); if (c) for (const n of g.net.allNodes()) if (n.e.length > 3) g.net.control(n.id, { ...c }); g.net.settle(); const r = watch(g, 90, 3, { feed: feed(g, 11) }); show(r); expect([...r.crash.values()]).toEqual([]); expect(r.jump).toBe(0); expect(r.stuck).toBe(0); expect(r.moving).toBeGreaterThan(.25); expect(r.F.stats.done).toBeGreaterThan(5); expect(r.bump / Math.max(200, r.pairs)).toBeLessThan(.02); }, 60000);
 });
+
+it('cars that turn into the same lane from two sides wait for each other where their ways first meet', () => {
+  const g = new Game('folyo', 1), bad: string[] = []; g.free = true; lay(g, -900, 0, -400, 0, 'negy'); lay(g, -650, 0, -480, 95, 'lakoutca'); lay(g, -650, 0, -820, 80, 'lakoutca'); lay(g, -560, -170, -650, 0, 'gyujto'); g.net.settle(); const F = watch(g, 60, 3, { feed: feed(g, 11, 60) }).F; void F; let n = 0;
+  for (const nd of g.net.allNodes()) { const J = g.net.junctions.get(nd.id); if (!J) continue; const C = [...(J as unknown as { conns: Map<string, Conn> }).conns.values()].filter(c => c.kind === 'd'); for (const c of C) for (const d of C) if (c !== d && c.to === d.to && c.a !== d.a && J.hit(c, d)) for (let r = 0; r < d.len; r += .5) {
+    n++; const s = Math.max(J.merge(c, d, r), J.hit(c, d)!.a0 - .3); if (s < 1) continue; const box = (q: Conn, at: number) => { const [x, , z, dx, dz] = onCurve(q, at); return { x, z, dx, dz, f: 1.9, r: 1.9, w: .78 }; };
+    const a = box(c, Math.max(0, s - 2.1)), b = box(d, Math.min(d.len, r + 2.1)); if (touch(a, b)) bad.push(`${J.n.id} ${c.from}>${c.to} × ${d.from}, r ${r.toFixed(1)} s ${s.toFixed(1)}`); } }
+  expect(n).toBeGreaterThan(100); expect(bad).toEqual([]);
+}, 60000);

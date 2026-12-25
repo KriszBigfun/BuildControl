@@ -246,7 +246,7 @@ if (L > .5 && L < 99. && fine > 0.) {
 if (isPool && fine > 0.) { vec2 q = vWp.xz * 1.6 + uTime * vec2(.3, .22); float h = bcN(q); normal = normalize(normal + (viewMatrix * vec4(bcN(q + vec2(.35, 0.)) - h, 0., bcN(q + vec2(0., .35)) - h, 0.)).xyz * .22 * fine); }   // ripples on ponds, pools and fountains
 if (isLeafy) normal = normalize(normal + (viewMatrix * vec4(leafN, 0.)).xyz);
 vec3 wN = inverseTransformDirection(normal, viewMatrix);
-float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .77, .85), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);
+float snow = isCab ? 0. : uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .77, .85), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);
 #ifndef PAINT
 if (L > .5 && L < 99. && uLite < .5 && seen < 900.) { // weathering: broad tone changes, streaks down the walls, dirt near the ground, patched asphalt
   float up = abs(wN.y), wl = 1. - smoothstep(.3, .7, up), n1 = bcN(vWp.xz * .13 + vWp.y * .11), n2 = bcN(vec2((vWp.x + vWp.z) * 1.7, vWp.y * .16)); diffuseColor.rgb *= .95 + .1 * n1; diffuseColor.rgb *= 1. - wl * (.035 * n2 + .10 * exp(-max(0., vWp.y) * 1.3));
@@ -254,7 +254,7 @@ if (L > .5 && L < 99. && uLite < .5 && seen < 900.) { // weathering: broad tone 
   if (L > 13.5 && L < 14.5) { float p1 = bcN(vWp.xz * .045), p2 = bcN(vWp.xz * .55); vec2 cell = floor(vWp.xz / vec2(5.5, 3.6)); diffuseColor.rgb *= (.9 + .2 * p1) * (.96 + .08 * p2) * (bcH(cell) > .975 ? .9 : 1.); }
 }
 #endif`;
-const ROUGH = /* glsl */`float roughnessFactor = isCab ? .045 : vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
+const ROUGH = /* glsl */`float roughnessFactor = isCab ? .045 : vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01 && !isCab) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
 const METAL = /* glsl */`float metalnessFactor = isCab ? .12 : isWin ? 0. : vM.z / 255.;`;
 const GLOW = /* glsl */`{ vec3 bcA = diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2. * (.74 + .26 * dot(normal, viewMatrix[1].xyz)); totalEmissiveRadiance += gGlow + bcA / (1. + 1.1 * max(bcA.r, bcA.g)); }`;
 
