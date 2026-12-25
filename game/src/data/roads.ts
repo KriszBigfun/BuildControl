@@ -124,7 +124,13 @@ export const ROADS: RoadType[] = [
   R('ap_egy', 'Egyirányú autópálya', 'palya', 'n.4 >d3.75 >d3.75 h2.5 n.4', { speed: 130 }),
   R('lehajto', 'Le- és felhajtó', 'palya', 'n.4 >d3.75 h1.5 n.4', { speed: 70 }),
 ];
-export const ROAD: Record<string, RoadType> = Object.fromEntries(ROADS.map(r => [r.id, r]));
+/** Rings of roundabouts, driven round with the island on the left. They come with the junction, not from the road menu. */
+export const RINGS: RoadType[] = [
+  R('kor_1', 'Körforgalom, egy sáv', 'gyujto', 'g1 >d5 s2.5', { speed: 30, zone: false, lamps: 1 }),
+  R('kor_2', 'Körforgalom, két sáv', 'gyujto', 'g1 >d4 >d4 s2.5', { speed: 35, zone: false, lamps: 1 }),
+  R('kor_ap', 'Körforgalom csomópontban', 'gyujto', 'g1 >d4 >d4 g1', { speed: 45, zone: false, lamps: 1 }),
+];
+export const ROAD: Record<string, RoadType> = Object.fromEntries([...ROADS, ...RINGS].map(r => [r.id, r]));
 
 /** Registers (or replaces) a type made in the road designer. */
 export function addCustomRoad(id: string, name: string, spec: string, o: { speed: number; surface: Surface; wires: boolean }): RoadType {

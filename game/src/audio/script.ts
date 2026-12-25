@@ -1,5 +1,6 @@
 // Everything that is spoken outside the campaign scenes: opening narration, chapter titles, advice, radio hosts, news, weather, traffic and adverts.
 // The same texts are the subtitles. tools/audio/voices.py turns them (and the campaign lines) into speech.
+import { DEBATE } from '../sim/council';
 import type { Game } from '../sim/game';
 import { shore } from '../sim/map';
 import type { Edge } from '../sim/net';
@@ -172,6 +173,13 @@ export const ADVERTS: Item[] = ([
 
 export const JINGLES: Item[] = STATIONS.filter(s => s.host).map((s, i) => ({ id: `szig-${s.id}`, v: (['zsofi', 'bela', 'volt'] as Voice[])[i], on: s.id, text: ['Rév FM. A városod hangja.', 'Kikötő Jazz. Csak lassan.', 'Neon! Töltsd fel magad!'][i] }));
 
-export const SPOKEN = { nyito: [...PROLOGUE, FINALE, ...CHAPTER_VOICE], tanacs: [...Object.values(ADVICE), ...Object.values(EVENTS)], radio: [...JINGLES, ...HOSTS, ...NEWS, ...WEATHER, ...ADVERTS] as Said[] };
+/** Lines of the town hall: sessions, the campaign and election night. */
+export const HALL: Record<string, Said> = Object.fromEntries(([
+  ['megalakult', 'ilona', 'Elegen vagyunk ahhoz, hogy testületünk legyen. Mostantól közösen döntünk.'], ['nyit1', 'ilona', 'Köszöntöm a testületet. Határozatképesek vagyunk, kezdhetjük.'], ['nyit2', 'ilona', 'Jó napot mindenkinek. A napirend az asztalon van.'], ['nyit3', 'ilona', 'Kérem, üljenek le. Megnyitom az ülést.'],
+  ['igen1', 'ilona', 'Elfogadva.'], ['igen2', 'ilona', 'A testület a javaslatot elfogadta.'], ['nem1', 'ilona', 'Elutasítva.'], ['nem2', 'ilona', 'Ez most nem ment át.'], ['egyenlo', 'ilona', 'Szavazategyenlőség. A polgármester szavazata dönt.'], ['zar', 'ilona', 'Köszönöm. Az ülést bezárom.'],
+  ['kampany', 'nora', 'Megkezdődött a kampány. Mostantól minden szavát leírjuk.'], ['nyert', 'nora', 'Megvan az eredmény. A város önt választotta.'], ['vesztett', 'nora', 'Megvan az eredmény. A város most mást választott.'],
+  ...DEBATE.map((d, i) => [`vita${i}`, 'nora', d.q]),
+] as [string, Voice, string][]).map(([id, v, text]) => [id, { id: `hiv-${id}`, v, text }]));
+export const SPOKEN = { nyito: [...PROLOGUE, FINALE, ...CHAPTER_VOICE], tanacs: [...Object.values(ADVICE), ...Object.values(EVENTS), ...Object.values(HALL)], radio: [...JINGLES, ...HOSTS, ...NEWS, ...WEATHER, ...ADVERTS] as Said[] };
 /** Campaign lines are found by speaker and text, so the story file stays free of ids. */
 export const lineKey = (who: string, text: string) => { let h = 5381; for (const c of who + text) h = (Math.imul(h, 33) ^ c.codePointAt(0)!) >>> 0; return 's' + h.toString(36); };

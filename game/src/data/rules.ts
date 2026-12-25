@@ -46,9 +46,9 @@ export const POLICIES: Policy[] = [
 export const POLICY = Object.fromEntries(POLICIES.map(p => [p.id, p]));
 
 export const LOANS = [
-  { id: 0, name: 'Fejlesztési hitel', sum: 1500, months: 36, rate: .06, unlock: 0 },
-  { id: 1, name: 'Városi kötvény', sum: 5000, months: 60, rate: .08, unlock: 1500 },
-  { id: 2, name: 'Nemzetközi bankhitel', sum: 18000, months: 96, rate: .11, unlock: 8000 },
+  { id: 0, name: 'Fejlesztési hitel', sum: 1500, hours: 36, rate: .06, unlock: 0 },
+  { id: 1, name: 'Városi kötvény', sum: 5000, hours: 60, rate: .08, unlock: 1500 },
+  { id: 2, name: 'Nemzetközi bankhitel', sum: 18000, hours: 96, rate: .11, unlock: 8000 },
 ];
 export const MILESTONES: { pop: number; name: string; bonus: number }[] = [
   { pop: 0, name: 'Telep', bonus: 0 }, { pop: 80, name: 'Tanyavilág', bonus: 150 }, { pop: 250, name: 'Falu', bonus: 250 }, { pop: 500, name: 'Nagyközség', bonus: 400 }, { pop: 1000, name: 'Mezőváros', bonus: 600 },

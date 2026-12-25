@@ -22,7 +22,7 @@ async function boot() {
   await step('Házak felállítása', 75); const ui = new UI(world, $('ui'), canvas); ui.demo = () => Game.load(json);
   const show = (g: Game) => { world.setGame(g); world.hour = 16.6; world.autoTime = false; world.look(-440, 100, 560); world.p.copy(world.pT); world.dist = 560; world.tilt = world.tiltT = .42; world.yaw = world.yawT = .4; };
   show(sample); const showMenu = ui.menu.bind(ui); ui.menu = (sub = '') => { const back = ui.playing; showMenu(sub); if (back) show(Game.load(json)); };
-  const begin = ui.start.bind(ui); ui.start = (g, story, hold) => { begin(g, story, hold); world.hour = 9.5; world.autoTime = true; };
+  const begin = ui.start.bind(ui); ui.start = (g, story, hold) => { begin(g, story, hold); world.autoTime = true; };
 
   // draws only as often as it is worth it: the chosen limit while playing, less in the menu, in a pause or in the background
   let last = performance.now(), used = last; const beat = new Beat(), awake = () => { used = performance.now(); }; for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchmove']) addEventListener(e, awake, { passive: true, capture: true });

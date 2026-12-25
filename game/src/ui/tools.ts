@@ -4,7 +4,9 @@ import { ROAD, type RoadType } from '../data/roads';
 import { MODES, ZONES } from '../data/rules';
 import { fmt, PROBLEMS, type Bld } from '../sim/game';
 import type { Brush } from '../sim/land';
-import type { Edge, Lay } from '../sim/net';
+import { isRing, type Mode as Mode0 } from '../sim/junction';
+import type { Edge, Lay, Node } from '../sim/net';
+import { CROSS, RING, type Cross, type Order, type RingSize, type Work } from '../sim/works';
 import { TUNNEL } from '../sim/transit';
 import { curve, lengths, sail } from '../sim/water';
 import type { UI } from './ui';
@@ -88,6 +90,32 @@ export class RoadTool implements Tool {
 /** Does an edge lie on one of the grid's lines? Pieces created by later crossings are found this way. */
 const inside = (e: Edge, l: [number, number, number, number]) => { const dx = l[2] - l[0], dz = l[3] - l[1], n = Math.hypot(dx, dz), on = (x: number, z: number) => { const t = ((x - l[0]) * dx + (z - l[1]) * dz) / n, d = Math.abs((x - l[0]) * dz - (z - l[1]) * dx) / n; return d < 1.5 && t > -1.5 && t < n + 1.5; }; return on(e.px[0], e.pz[0]) && on(e.px[e.n], e.pz[e.n]) && on(e.cx, e.cz); };
 
+/** Sets the rules of junctions, or builds roundabouts and motorway interchanges. */
+export class JunctionTool implements Tool {
+  id = 'csomo'; private last: { key: string; w: Work } | null = null;
+  constructor(private ui: UI, public what: 'szabaly' | RingSize | Cross, public cross = 'negy') {}
+  private order(p: Pt): Order | null {
+    const N = this.ui.g.net; if (this.what in RING) { const q = N.snap(p.x, p.z, 0, 20), n = N.crossing(p.x, p.z); return { k: 'kor', x: n?.x ?? q.x, z: n?.z ?? q.z, size: this.what as RingSize }; }
+    const m = N.pickEdge(p.x, p.z, 40); if (!m) return null; const a = N.at(m.e, Math.round(m.s / 8) * 8); return { k: 'csomo', x: a.x, z: a.z, kind: this.what as Cross, cross: this.cross, flip: m.side < 0 };
+  }
+  private plan(p: Pt): { o: Order; w: Work } | null { const o = this.order(p); if (!o) return null; const key = `${JSON.stringify(o)}|${this.ui.g.net.version}`; if (this.last?.key !== key) this.last = { key, w: this.ui.g.tryWork(o) }; return { o, w: this.last.w }; }
+  move(p: Pt) {
+    const { g, w } = this.ui; w.hideGhost();
+    if (this.what === 'szabaly') { const n = g.net.crossing(p.x, p.z, p.y); if (!n) { this.ui.tip('Mutass egy kereszteződésre'); return; } w.brush(n.x, n.z, Math.max(8, ...n.e.map(i => { const e = g.net.edges[i]!; return (e.a === n.id ? e.cutA : e.cutB) + 1; })), '#f4b400', n.y + .5); this.ui.tip(`${junctionName(g, n)}: ${MODE[g.net.junctions.get(n.id)!.mode].toLowerCase()}`); return; }
+    const q = this.plan(p); if (!q || !q.w.lines.length) { this.ui.tip(q?.w.why ?? 'Mutass egy autópályára', !!q); if (q) w.brush(p.x, p.z, 6, '#e5533c'); return; } const poor = q.w.ok && !g.can(q.w.cost), lock = this.what in CROSS && !g.open(CROSS[this.what as Cross].unlock); w.ghostWork(q.w.lines, q.w.ok && !poor && !lock); const n = q.w.doomed.length;
+    this.ui.tip(lock ? `${CROSS[this.what as Cross].unlock} lakosnál nyílik meg` : !q.w.ok ? q.w.why : poor ? `Nincs elég pénz: ${fmt(q.w.cost)}` : `${q.w.name}, ${fmt(q.w.cost)}${n ? `, ${n} épület bontásával` : ''}${this.what === 'trombita' ? '. A bekötőút az egér oldalán lesz.' : ''}`, !q.w.ok || poor || lock);
+  }
+  down(p: Pt) {
+    const { g } = this.ui; if (this.what === 'szabaly') { const n = g.net.crossing(p.x, p.z, p.y); if (n) this.ui.openJunction(n.id); else this.ui.toast('Kattints egy kereszteződésre', 'info'); return; }
+    const q = this.plan(p); if (!q) return; if (this.what in CROSS && !g.open(CROSS[this.what as Cross].unlock)) { this.ui.toast(`${CROSS[this.what as Cross].unlock} lakosnál nyílik meg`, 'baj'); return; } const why = g.buildWork(q.o); if (why) { this.ui.toast(why, 'baj'); return; } const made = g.made; this.ui.pushUndo('útépítés', () => g.unbuildWork(made)); this.ui.toast(`${q.w.name} elkészült${this.what in CROSS ? '. Kösd be az utat a végénél.' : ''}`, 'jo'); this.last = null; this.move(p);
+  }
+  cancel() { return false; }
+  close() { this.ui.w.hideGhost(); }
+}
+export const MODE: Record<Mode0, string> = { nyilt: 'Szabad áthaladás', jobb: 'Jobbkéz-szabály', fout: 'Elsőbbségadás', stop: 'Stoptábla', lampa: 'Jelzőlámpa', kor: 'Körforgalom' };
+/** Names a junction by its streets. */
+export const junctionName = (g: UI['g'], n: Node) => { const L = [...new Set(n.e.filter(i => !isRing(g.net.type(g.net.edges[i]!))).map(i => g.street(i)))]; return g.net.junctions.get(n.id)?.mode === 'kor' ? `${L[0] ?? 'Körforgalom'}, körforgalom` : L.length > 1 ? `${L[0]} és ${L[1]}` : `${L[0] ?? 'Út'}, kereszteződés`; };
+
 export class ZoneTool implements Tool {
   id = 'ovezet'; paint = true; private snap: Uint8Array | null = null; private n = 0;
   constructor(private ui: UI, public zone: Zone | null, public mode: 'ecset' | 'utca' = 'ecset', public r = 24) { ui.w.terrain.showCells(ui.g, true); }
@@ -124,7 +152,7 @@ export class RazeTool implements Tool {
   move(p: Pt) {
     const { g, w } = this.ui, h = this.hit(p); w.hideGhost(); if (h.stop !== undefined) { const s = g.tr.stops[h.stop]!; w.brush(s.x, s.z, 5, '#e5533c'); this.ui.tip(`Megálló bontása: ${s.name}`, true); }
     else if (h.b) { w.ghostLot(h.b, false); this.ui.tip(`Bontás: ${h.b.name ?? DEF[h.b.def].name}${h.b.own ? `, visszajár ${fmt(DEF[h.b.def].cost * .3)}` : h.b.pop > 1 ? `, ${Math.round(h.b.pop)} lakó költözik el` : ''}`, true); }
-    else if (h.e) { w.ghostEdge(h.e.id, null, false); this.ui.tip(g.nodeExt(h.e) ? 'Az országos hálózat nem bontható' : `Út bontása: ${g.street(h.e.id)}`, true); } else this.ui.tip('Kattints arra, amit el akarsz bontani');
+    else if (h.e) { w.ghostEdge(h.e.id, null, false); const r = g.net.ring(h.e.id); if (r) w.ghostWork(r.edges.map(i => g.net.edges[i]!).map(e => ({ w: g.net.type(e).width, pts: Array.from({ length: e.n + 1 }, (_, i): [number, number, number] => [e.px[i], e.py[i], e.pz[i]]) })), false); this.ui.tip(g.nodeExt(h.e) ? 'Az országos hálózat nem bontható' : r ? 'Az egész körforgalom bontása' : `Út bontása: ${g.street(h.e.id)}`, true); } else this.ui.tip('Kattints arra, amit el akarsz bontani');
   }
   down(p: Pt) {
     const g = this.ui.g, h = this.hit(p); if (h.stop !== undefined) { g.tr.removeStop(h.stop); g.emit({ t: 'line' }); }

@@ -35,6 +35,21 @@ function vehicle(k: string, x: number, y: number, i: number, w: number): string 
   return `<rect x="${x - w / 2 + .2}" y="${y - .4}" width=".35" height=".4" fill="#1c2026"/><rect x="${x + w / 2 - .55}" y="${y - .4}" width=".35" height=".4" fill="#1c2026"/><rect x="${x - w / 2}" y="${y - h - .1}" width="${w}" height="${h - .15}" rx=".22" fill="${col}"/><rect x="${x - w / 2 + .2}" y="${y - h + .25}" width="${w - .4}" height="1.25" rx=".1" fill="#26323d"/>`;
 }
 
+/** Plan of a junction type for the menu, seen from above. */
+export function workPic(k: string): string {
+  const road = (d: string, w = 7) => `<path d="${d}" stroke="#5a6572" stroke-width="${w}" fill="none"/><path d="${d}" stroke="#fff" stroke-width=".7" stroke-dasharray="3 3" fill="none" opacity=".7"/>`, ramp = (d: string) => `<path d="${d}" stroke="#7d8a96" stroke-width="4" fill="none"/>`, mw = `<path d="M0 32H96" stroke="#454f5b" stroke-width="13"/><path d="M0 32H96" stroke="#e9c46a" stroke-width="1.2"/><path d="M0 28.7H96M0 35.3H96" stroke="#fff" stroke-width=".6" stroke-dasharray="4 4" opacity=".7"/>`, over = road('M48 0V64', 9);
+  const ring = (r: number, w: number) => `${road('M0 32H96')}${road('M48 0V64')}<circle cx="48" cy="32" r="${r}" fill="#7fae58" stroke="#5a6572" stroke-width="${w}"/><circle cx="48" cy="32" r="${r * .42}" fill="#e0496b"/>`;
+  const S: Record<string, string> = {
+    szabaly: `${road('M0 32H96', 12)}${road('M48 0V64', 12)}<rect x="60" y="4" width="14" height="32" rx="5" fill="#1d242c"/><circle cx="67" cy="11" r="3.6" fill="#e5533c"/><circle cx="67" cy="20" r="3.6" fill="#f4b400"/><circle cx="67" cy="29" r="3.6" fill="#3fbf72"/>`,
+    kicsi: ring(9, 6), kozepes: ring(13, 8), nagy: ring(19, 8),
+    rombusz: `${ramp('M6 32C22 30 34 14 46 14M50 14C62 14 74 30 90 32M90 32C74 34 62 50 50 50M46 50C34 50 22 34 6 32')}${mw}${over}`,
+    korcsomopont: `${ramp('M4 32C16 30 24 22 32 24M64 24C72 22 80 30 92 32M92 32C80 34 72 42 64 40M32 40C24 42 16 34 4 32')}${mw}${road('M48 0V14M48 50V64', 9)}<circle cx="48" cy="32" r="18" fill="none" stroke="#5a6572" stroke-width="7"/>`,
+    trombita: `${ramp('M4 32C20 30 34 12 47 12M50 12C62 12 76 30 92 32M50 52C70 62 20 66 8 34M46 50C26 56 22 40 38 36')}${mw}${road('M48 0V52', 8)}`,
+    lohere: `${ramp('M54 14C78 4 80 28 54 28M42 14C18 4 16 28 42 28M42 50C18 60 16 36 42 36M54 50C78 60 80 36 54 36M4 30C24 28 40 14 44 0M92 30C72 28 56 14 52 0M4 34C24 36 40 50 44 64M92 34C72 36 56 50 52 64')}${mw}${over}`,
+  };
+  return `<svg class="work" viewBox="0 0 96 64" aria-hidden="true"><rect width="96" height="64" fill="#a9c98a"/>${S[k] ?? ''}</svg>`;
+}
+
 /** Head-and-shoulders portrait built from a few character traits. */
 /** One picture from a Blender-rendered sheet (blender/modern/sheet.py); empty when there is none. */
 type Sheet = 'epuletek' | 'utak' | 'ikonok' | 'arcok';

@@ -1,14 +1,17 @@
-// City simulation. One step is one day; a month has 30 days. No rendering or DOM code in here.
+// City simulation. It runs in steps, 30 to the game hour (20 in the campaign); running costs and income are per hour. No rendering or DOM code in here.
 import { DEF, DEFS, MODS, params, type Def, type Good, type Mode, type Params, type Svc, type Zone } from '../data/buildings';
 import { addCustomRoad, ROAD, ROADS, SURFACES, type RoadType, type Surface } from '../data/roads';
 import { GOODS, LOANS, MILESTONES, MODES, POLICIES, POLICY, STYLES, SVCS, SVC_IDS, VEHICLES, ZONES, ZONE_IDS, type Fx } from '../data/rules';
 import { rng } from '../geo/geo';
+import { dial, fromDays, MORNING, PACE } from './clock';
 import { type Brush, type Pad, type Rect } from './land';
 import { dip, HALF, inMap, shore, SIZE, type MapId } from './map';
+import { isRing, remap, type Control } from './junction';
+import { build, unring, type Order, type Work } from './works';
 import { Net, ras, right, STEEP, type Col, type Edge, type Plan } from './net';
 import { Transit, TUNNEL, type Line, type Stop } from './transit';
 
-export const GRID = 96, CELL = SIZE / GRID, ZN = SIZE / 4, MONTH = 30;
+export const GRID = 96, CELL = SIZE / GRID, ZN = SIZE / 4;
 export type TaxKey = 'R' | 'C' | 'I' | 'O' | 'A';
 export type BudKey = 'oktatas' | 'egeszseg' | 'biztonsag' | 'kozmu' | 'kozlek' | 'park' | 'igazgatas' | 'utak';
 export type Problem = 'aram' | 'viz' | 'szennyviz' | 'szemet' | 'ut' | 'munkas' | 'vevo' | 'aru' | 'tuz' | 'elhagyott' | 'bunozes' | 'szennyezes' | 'zaj' | 'beteg';
@@ -19,9 +22,9 @@ export interface Bld {
 }
 export interface District { id: number; name: string; color: string; style: string; policies: string[] }
 export interface Loan { id: number; left: number; pay: number }
-export interface Msg { day: number; kind: 'info' | 'jo' | 'baj' | 'hir' | 'polgar'; text: string; who?: string; x?: number; z?: number }
+export interface Msg { day: number; /** Clock when it was sent. */ at?: number; kind: 'info' | 'jo' | 'baj' | 'hir' | 'polgar'; text: string; who?: string; x?: number; z?: number }
 export interface Trip { mode: 'auto' | 'teher' | 'gyalog' | 'bringa'; path: [number, boolean][]; s0: number; s1: number }
-export type Event = { t: 'bld+' | 'bld-' | 'bld~'; id: number } | { t: 'net'; edges: number[]; nodes: number[] } | { t: 'zone' } | { t: 'msg'; m: Msg } | { t: 'month' } | { t: 'day' } | { t: 'mile'; i: number } | { t: 'line' } | { t: 'boom'; x: number; z: number } | { t: 'fire'; id: number };
+export type Event = { t: 'bld+' | 'bld-' | 'bld~'; id: number } | { t: 'net'; edges: number[]; nodes: number[] } | { t: 'zone' } | { t: 'msg'; m: Msg } | { t: 'hour' } | { t: 'day' } | { t: 'mile'; i: number } | { t: 'line' } | { t: 'boom'; x: number; z: number } | { t: 'fire'; id: number };
 export interface Ledger { in: Record<string, number>; out: Record<string, number> }
 export interface Hist { pop: number; money: number; net: number; hap: number; jobs: number; unemp: number; traffic: number; pol: number; riders: number; edu: number; tour: number; land: number; crime: number }
 
@@ -48,7 +51,7 @@ export function look(def: Def, style: string, k: number): Partial<Params> {
 
 export class Game {
   net: Net; tr: Transit; rand: () => number; ev: Event[] = []; trips: Trip[] = [];
-  city = 'Újrév'; day = 0; money = 3000; free = false; best = 0; mile = 0; over = false;
+  city = 'Újrév'; /** Steps so far. */ day = 0; /** Hours since the first midnight. */ clock = MORNING; /** Steps in an hour. */ pace = PACE; money = 3000; free = false; best = 0; mile = 0; over = false;
   blds: (Bld | undefined)[] = [undefined];
   tax: Record<TaxKey, number> = { R: 9, C: 9, I: 9, O: 9, A: 6 };
   bud: Record<BudKey, number> = { oktatas: 100, egeszseg: 100, biztonsag: 100, kozmu: 100, kozlek: 100, park: 100, igazgatas: 100, utak: 100 };
@@ -85,7 +88,7 @@ export class Game {
   emit(e: Event) { if (this.ev.length < 4000) this.ev.push(e); }
   say(kind: Msg['kind'], text: string, o: { x?: number; z?: number; who?: string; key?: string; gap?: number } = {}) {
     if (o.key) { if (this.day - (this.seen[o.key] ?? -999) < (o.gap ?? 45)) return; this.seen[o.key] = this.day; }
-    const m: Msg = { day: this.day, kind, text, who: o.who ?? (kind === 'polgar' ? NAMES[this.rand() * NAMES.length | 0] : undefined), x: o.x, z: o.z }; this.msgs.unshift(m); this.msgs.length = Math.min(60, this.msgs.length); this.emit({ t: 'msg', m });
+    const m: Msg = { day: this.day, at: this.clock, kind, text, who: o.who ?? (kind === 'polgar' ? NAMES[this.rand() * NAMES.length | 0] : undefined), x: o.x, z: o.z }; this.msgs.unshift(m); this.msgs.length = Math.min(60, this.msgs.length); this.emit({ t: 'msg', m });
   }
   *all(): Generator<Bld> { for (const b of this.blds) if (b) yield b; }
   open(unlock: number) { return this.free || this.best >= unlock; }
@@ -95,7 +98,7 @@ export class Game {
   exp(k: string, v: number) { this.money -= v; this.led.out[k] = (this.led.out[k] ?? 0) + v; }
   can(v: number) { return this.money >= v || this.free; }
   pay(k: string, v: number): boolean { if (!this.can(v)) return false; if (!this.free) this.exp(k, v); return true; }
-  borrow(id: number): boolean { const L = LOANS[id]; if (!L || this.loans.some(l => l.id === id) || !this.open(L.unlock)) return false; const total = L.sum * (1 + L.rate * L.months / 24); this.loans.push({ id, left: total, pay: total / L.months }); this.inc('hitel', L.sum); return true; }
+  borrow(id: number): boolean { const L = LOANS[id]; if (!L || this.loans.some(l => l.id === id) || !this.open(L.unlock)) return false; const total = L.sum * (1 + L.rate * L.hours / 24); this.loans.push({ id, left: total, pay: total / L.hours }); this.inc('hitel', L.sum); return true; }
   repay(id: number): boolean { const l = this.loans.find(q => q.id === id); if (!l || this.money < l.left) return false; this.exp('hitel', l.left); this.loans = this.loans.filter(q => q !== l); return true; }
 
   // ---- roads ------------------------------------------------------------------
@@ -109,6 +112,16 @@ export class Game {
   }
   private railStop(s: Stop) { let best = 50; for (const e of this.net.near(s.x, s.z, 100)) if (this.net.type(e).rail) { const q = this.net.nearest(e, s.x, s.z); if (q.d < best) { best = q.d; s.e = e.id; s.s = q.s; } } }
   buildRoad(p: Plan): boolean { if (!p.ok || !this.pay('epitkezes', p.cost)) return false; for (const i of p.doomed) this.remove(i); this.made = { edges: this.net.build(p), cost: this.free ? 0 : p.cost }; this.commit(); return true; }
+  /** Tries a roundabout or an interchange on a copy of the network. */
+  tryWork(o: Order): Work { return build(this.net.copy(), o); }
+  /** Builds it. Returns the reason when it cannot. */
+  buildWork(o: Order): string | null { const t = this.tryWork(o); if (!t.ok) return t.why; if (!this.pay('epitkezes', t.cost)) return `Nincs elég pénz: ${fmt(t.cost)}`; for (const i of t.doomed) this.remove(i); this.made = { edges: build(this.net, o).edges, cost: this.free ? 0 : t.cost }; this.commit(); return null; }
+  /** Takes back the last work of this kind, while all of it still stands. */
+  unbuildWork(m: { edges: number[]; cost: number }): boolean { const E = m.edges.filter(id => this.net.edges[id]); if (E.length !== m.edges.length) return false; const r = this.net.rings.find(q => q.edges.every(i => m.edges.includes(i))); if (r && E.length === r.edges.length) unring(this.net, r); else for (const id of E) this.net.removeEdge(id); for (const n of this.net.allNodes()) if (n.ctl && n.e.length < 3) this.net.control(n.id, null); this.refund(m.cost); this.commit(); return true; }
+  /** Sets the rules of a junction; null gives them back to the city engineers. */
+  setControl(n: number, c: Control | null) { this.net.control(n, c); this.commit(); }
+  /** Turns a roundabout back into a plain crossing. */
+  dropRing(id: number): boolean { const r = this.net.ring(id); if (!r) return false; unring(this.net, r); this.commit(); return true; }
   /** What the last buildRoad created, so that the player can take it back. */
   made: { edges: number[]; cost: number } = { edges: [], cost: 0 };
   unbuildRoad(m: { edges: number[]; cost: number }): boolean { const E = m.edges.filter(id => this.net.edges[id]); if (E.length !== m.edges.length) return false; for (const id of E) this.net.removeEdge(id); this.refund(m.cost); this.commit(); return true; }
@@ -145,7 +158,7 @@ export class Game {
   }
   /** Price of one more vehicle; a depot of their own makes them cheaper. */
   vehCost(l: Line, id = l.veh) { const v = VEHICLES[l.mode].find(q => q.id === id) ?? this.tr.vehicle(l); return v.cost * (1 - .15 * (this.tr.cover[l.mode] ?? 0)); }
-  /** Monthly running cost of a line. */
+  /** Running cost of a line per hour. */
   lineCost(l: Line) { return l.on ? l.n * this.tr.vehicle(l).upkeep * 2.6 * this.bud.kozlek / 100 * (1 - .2 * (this.tr.cover[l.mode] ?? 0)) * (l.night ? 1.25 : 1) : 0; }
   /** The stop at the edge of the map where a mode leaves for the region; made on demand. */
   gate(mode: Mode): Stop | null {
@@ -166,14 +179,14 @@ export class Game {
   /** Removes a street-side stop that no line uses any more. */
   dropStop(id: number) { const s = this.tr.stops[id]; if (s && s.b === undefined && ![...this.tr.allLines()].some(l => l.stops.includes(id))) { this.tr.removeStop(id); this.emit({ t: 'line' }); } }
   retype(e: Edge, t: RoadType): string | null {
-    if (e.t === t.id) return 'Ez már ilyen típusú'; if (this.nodeExt(e)) return 'Az országos hálózat nem alakítható át';
+    if (e.t === t.id) return 'Ez már ilyen típusú'; if (isRing(this.net.type(e))) return 'A körforgalom a csomópont paneljén alakítható át'; if (this.nodeExt(e)) return 'Az országos hálózat nem alakítható át';
     const old = this.net.type(e), cost = Math.max(0, t.cost - old.cost * .5) * e.len, hit = t.width > old.width ? this.net.widen(e, t) : [];
     if (hit.some(i => this.blds[i]?.own)) return 'Egy épület útban van a szélesebb útnak'; if (!this.pay('epitkezes', cost)) return 'Nincs elég pénz';
     for (const i of hit) this.remove(i); this.net.retype(e.id, t.id); this.commit(); return null;
   }
   nodeExt(e: Edge) { return !!(this.net.nodes[e.a]?.ext || this.net.nodes[e.b]?.ext); }
-  flip(e: Edge) { this.net.retype(e.id, e.t, true); for (const b of this.all()) if (b.e === e.id) b.s = e.len - b.s; for (const s of this.tr.allStops()) if (s.e === e.id) s.s = e.len - s.s; this.commit(); }
-  razeRoad(id: number): boolean { const e = this.net.edges[id]; if (!e || this.nodeExt(e)) return false; if (!this.free) this.money += this.net.type(e).cost * e.len * .25; this.net.removeEdge(id); this.commit(); return true; }
+  flip(e: Edge) { if (isRing(this.net.type(e))) return; this.net.retype(e.id, e.t, true); for (const b of this.all()) if (b.e === e.id) b.s = e.len - b.s; for (const s of this.tr.allStops()) if (s.e === e.id) s.s = e.len - s.s; this.commit(); }
+  razeRoad(id: number): boolean { const e = this.net.edges[id]; if (!e || this.nodeExt(e)) return false; const r = this.net.ring(id); if (r) { for (const i of r.edges) { if (!this.free) this.money += this.net.type(this.net.edges[i]!).cost * this.net.edges[i]!.len * .25; this.net.removeEdge(i); } this.commit(); return true; } if (!this.free) this.money += this.net.type(e).cost * e.len * .25; this.net.removeEdge(id); this.commit(); return true; }
 
   // ---- buildings ---------------------------------------------------------------
   private attach(b: Bld) { const D = DEF[b.def].lot[1] * 4, fx = b.x + Math.sin(b.rot) * D, fz = b.z + Math.cos(b.rot) * D, p = this.net.pickEdge(fx, fz, 16); b.e = p ? p.e.id : -1; b.s = p ? p.s : 0; }
@@ -219,7 +232,15 @@ export class Game {
   }
   private station(b: Bld) { const m = DEF[b.def].stats.station; if (m && (MODES[m].station || b.def === 'buszpalyaudvar')) { const s = this.tr.addStop(m, b.e, b.s, b.x, b.z, b.name ?? this.stopName(b.e), b.id); if (m === 'vonat') this.railStop(s); if (m === 'hajo') { s.x -= Math.sin(b.rot) * 32; s.z -= Math.cos(b.rot) * 32; } this.emit({ t: 'line' }); } }
   private streets = ['Fő', 'Kossuth', 'Petőfi', 'Duna', 'Vasút', 'Liget', 'Malom', 'Rózsa', 'Akácfa', 'Széchenyi', 'Híd', 'Templom', 'Kertész', 'Bajcsy', 'Jókai', 'Ady', 'Bartók', 'Ibolya', 'Szőlő', 'Kikötő', 'Révész', 'Gát', 'Mikszáth', 'Arany János', 'Gyár', 'Harang', 'Napsugár', 'Cseresznye', 'Kálvin', 'Tisza', 'Bem', 'Dózsa', 'Radnóti', 'Hajnal', 'Platán'];
-  street(e: number): string { const E = this.net.edges[e]; if (!E) return 'Névtelen'; const h = Math.abs(Math.round(E.cx / 90) * 31 + Math.round(E.cz / 90) * 17), t = this.net.type(E); return `${this.streets[h % this.streets.length]} ${t.cat === 'fout' ? 'út' : t.cat === 'gyalogos' ? 'sétány' : t.cat === 'palya' ? 'pálya' : 'utca'}`; }
+  /** Streets keep one name through junctions, for as long as they run on more or less straight. */
+  private named = { v: -1, of: new Map<number, string>() };
+  street(e: number): string {
+    const N = this.net, E = N.edges[e]; if (!E) return 'Névtelen'; const t = N.type(E); if (this.named.v !== N.version) {
+      const up = new Map<number, number>(), root = (i: number): number => { while (up.has(i)) i = up.get(i)!; return i; }, of = new Map<number, string>(), votes = new Map<number, Map<string, number>>();
+      for (const n of N.allNodes()) { const L = n.e.map(i => ({ i, d: N.out(N.edges[i]!, n.id), t: N.type(N.edges[i]!) })), P = L.flatMap((p, k) => L.slice(k + 1).map(q => ({ a: p.i, b: q.i, s: -(p.d[0] * q.d[0] + p.d[1] * q.d[1]) - (p.t.cat === q.t.cat ? 0 : .3) }))).filter(p => p.s > .8 || (L.length === 2 && p.s > .2)).sort((p, q) => q.s - p.s), used = new Set<number>(); for (const p of P) { if (used.has(p.a) || used.has(p.b)) continue; used.add(p.a); used.add(p.b); const a = root(p.a), b = root(p.b); if (a !== b) up.set(a, b); } }
+      for (const q of N.all()) { const r = root(q.id), h = Math.abs(Math.round(q.cx / 90) * 31 + Math.round(q.cz / 90) * 17), w = this.streets[h % this.streets.length], V = votes.get(r) ?? new Map<string, number>(); V.set(w, (V.get(w) ?? 0) + q.len); votes.set(r, V); } for (const q of N.all()) of.set(q.id, [...votes.get(root(q.id))!].reduce((p, v) => v[1] > p[1] ? v : p)[0]); this.named = { v: N.version, of }; }
+    return `${this.named.of.get(e) ?? this.streets[0]} ${t.cat === 'fout' ? 'út' : t.cat === 'gyalogos' ? 'sétány' : t.cat === 'palya' ? 'pálya' : 'utca'}`;
+  }
   private stopName(e: number) { return this.street(e).replace(/ (út|utca|sétány|pálya)$/, (_m, k) => k === 'utca' ? ' utca' : k === 'út' ? ' út' : ''); }
   private spawn(d: Def, x: number, y: number, z: number, rot: number, e: number, s: number, own: boolean, custom: Partial<Params> = {}, lk = 0): Bld {
     const b: Bld = { id: this.blds.length, def: d.id, x, y, z, rot, e, s, look: lk, custom, level: 1, own, pop: 0, work: 0, edu: this.edu, hap: 60, xp: 0, age: 0, built: 0, eff: 1, prob: [], fire: 0, bad: 0, dead: false, cust: 0, cov: SVC_IDS.map(() => 0), load: 0, cells: this.foot(d, x, z, rot) ?? [] };
@@ -285,7 +306,7 @@ export class Game {
   private compOf(b: Bld): number { const e = this.net.edges[b.e]; return e ? this.comp[e.a] : -1; }
   private utilities() {
     this.comp = this.net.components(); const S = new Map<number, { ps: number; pd: number; ws: number; wd: number; ss: number; sd: number; own: Bld[] }>(), get = (c: number) => { let q = S.get(c); if (!q) S.set(c, q = { ps: 0, pd: 0, ws: 0, wd: 0, ss: 0, sd: 0, own: [] }); return q; };
-    let gs = 0, gd = 0; const hour = (this.day % 365) / 365, wind = .75 + .25 * Math.sin(this.day * .7) * Math.sin(this.day * .23 + 1), sun = .72 + .28 * Math.sin(hour * 6.28 - 1.5);
+    let gs = 0, gd = 0; const wind = .75 + .25 * Math.sin(this.clock * .7) * Math.sin(this.clock * .23 + 1), sun = .72 + .28 * Math.sin(dial(this.clock) / 360 * 6.28 - 1.5);
     for (const b of this.all()) {
       if (b.built < 1) continue; const d = DEF[b.def], c = this.compOf(b); if (c < 0) continue; const q = get(c), st = d.stats, m = this.mul(b) * this.budOf(b) ** .7 * (b.off ? 0 : 1), use = (st.use ?? 1);
       if (st.power) { q.ps += st.power * m * (d.id === 'szelturbina' ? wind : d.id === 'naperomu' ? sun : 1); q.own.push(b); } if (st.water) { q.ws += st.water * m; q.own.push(b); } if (st.sewage) { q.ss += st.sewage * m; q.own.push(b); } if (st.garbage) gs += st.garbage * m;
@@ -391,9 +412,13 @@ export class Game {
   shopFill = 1;
 
   // ---- traffic ----------------------------------------------------------------------
-  private carW = (e: Edge, f: boolean): number => { const t = this.net.type(e), n = f ? t.fwd : t.back; if (!n) return Infinity; const r = e.vol[f ? 0 : 1] / (t.cap * n); return e.len * e.slow / (t.speed / 3.6 * (t.speed <= 50 ? 1 + this.fxSpeed : 1)) * (1 + .75 * Math.min(6, r * r * r)) + 4.5; };
+  private carW = (e: Edge, f: boolean): number => { const t = this.net.type(e), n = f ? t.fwd : t.back; if (!n) return Infinity; const J = this.net.junctions.get(f ? e.b : e.a), r = e.vol[f ? 0 : 1] / (t.cap * n * (J?.share(e.id) ?? 1)); return e.len * e.slow / (t.speed / 3.6 * (t.speed <= 50 ? 1 + this.fxSpeed : 1)) * (1 + .75 * Math.min(6, r * r * r)) + (J?.delay(e.id) ?? 4.5); };
   private walkW = (e: Edge): number => { const t = this.net.type(e); return t.walk ? e.len * e.slow / 1.3 : Infinity; };
   private fxSpeed = 0;
+  /** The end from which a car reaches a building; one-way streets leave no choice. */
+  private near(R: { d: Float64Array }, b: Bld, e: Edge): number { const t = this.net.type(e); if (!t.back && t.fwd) return e.a; if (!t.fwd && t.back) return e.b; return R.d[e.a] + b.s / 12 <= R.d[e.b] + (e.len - b.s) / 12 ? e.a : e.b; }
+  /** May one cycle along here in this direction? */
+  private rides(id: number, f: boolean): boolean { const T = this.net.type(this.net.edges[id]!), d = f ? 1 : -1; return T.cat !== 'palya' && T.strips.some(s => s.k === 'w' || ('dbc'.includes(s.k) && s.dir === d)); }
   private choose(L: [Bld, number][], from: Bld, d: Float64Array, tau: number): { b: Bld; t: number } | null {
     if (!L.length) return null; let best: { b: Bld; t: number } | null = null, bs = 0;
     for (let i = 0; i < 9; i++) { const [b, w] = L[this.rand() * L.length | 0], e = this.net.edges[b.e]; if (!e || b === from) continue; const t = Math.min(d[e.a] + b.s / 12, d[e.b] + (e.len - b.s) / 12); if (!Number.isFinite(t)) continue; const s = w * Math.exp(-t / tau) * (.3 + this.rand()); if (s > bs) { bs = s; best = { b, t }; } }
@@ -405,17 +430,17 @@ export class Game {
     for (const l of this.tr.allLines()) { l.riders *= .9; l.income *= .9; }
     const T0 = this.tr, late = [...T0.allLines()].some(l => l.night && l.on), sh = { auto: 0, tomeg: 0, gyalog: 0, bringa: 0 }; let tot = 0, ct = 0;
     const tw = H.reduce((s, q) => s + q[1], 0), run = (from: Bld, pop: number, purposes: [[Bld, number][], number, boolean?][]) => {
-      const E = this.net.edges[from.e]; if (!E) return; const t = this.net.type(E), src: [number, number][] = []; if (t.fwd || !t.back) src.push([E.b, (E.len - from.s) / 9]); if (t.back || !t.fwd) src.push([E.a, from.s / 9]);
-      const R = this.net.search(src, this.carW), Ts = [T0.lines.length ? T0.reach(from.x, from.z) : null, late ? T0.reach(from.x, from.z, 3, true) : null], cab = this.taxis.some(q => Math.hypot(q.x - from.x, q.z - from.z) < 900) ? 90 : 0, carBias = 1 + this.fx('car', from.x, from.z);
+      const E = this.net.edges[from.e]; if (!E) return; const t = this.net.type(E), src: [number, number, number][] = []; if (t.fwd || !t.back) src.push([E.b, (E.len - from.s) / 9, E.id]); if (t.back || !t.fwd) src.push([E.a, from.s / 9, E.id]);
+      const R = this.net.search(src, this.carW, Infinity, undefined, true), Ts = [T0.lines.length ? T0.reach(from.x, from.z) : null, late ? T0.reach(from.x, from.z, 3, true) : null], cab = this.taxis.some(q => Math.hypot(q.x - from.x, q.z - from.z) < 900) ? 90 : 0, carBias = 1 + this.fx('car', from.x, from.z);
       for (const [L, share, night] of purposes) {
         const T = Ts[night ? 1 : 0];
         const q = this.choose(L, from, R.d, 420); if (!q) continue; const W = pop * share, b = q.b, d = Math.hypot(b.x - from.x, b.z - from.z), A = T ? this.tr.arrive(T, b.x, b.z) : null;
         const u = { auto: (q.t + 150) / Math.max(.5, carBias), gyalog: d * 1.3 / 1.3, bringa: d * 1.25 / 4 + 160 + (this.net.type(E).bike ? 0 : 180), tomeg: A && A.stop >= 0 && Number.isFinite(A.time) ? Math.max(60, A.time + 40 - cab) / (1 + this.fx('transit')) : 1e9 }, C = A && A.stop >= 0 ? T0.chain(T!, A.stop) : [], paid = C.reduce((a, [li]) => a + (T0.lines[li] ? T0.fare(T0.lines[li]!) : 0), 0);
         const k = Object.keys(u) as (keyof typeof u)[], ex = k.map(m => Math.exp(-u[m] / 210) * (m === 'auto' ? .9 : m === 'bringa' ? .35 : m === 'tomeg' ? 1.1 : 1) + 1e-12), sum = ex.reduce((a, c) => a + c, 0); k.forEach((m, i) => { sh[m] += W * ex[i] / sum; }); tot += W; ct += W * k.reduce((a, m, i) => a + (u[m] < 1e8 ? (u[m] - (m === 'tomeg' ? paid : 0)) * ex[i] / sum : 0), 0);
-        const pc = ex[0] / sum, e2 = this.net.edges[b.e]!, to = R.d[e2.a] + b.s / 12 <= R.d[e2.b] + (e2.len - b.s) / 12 ? e2.a : e2.b, path = this.net.path(R.via, to);
+        const pc = ex[0] / sum, e2 = this.net.edges[b.e]!, to = this.near(R, b, e2), path = this.net.path(R, to, e2.id);
         if (pc > .02 || pop) { const flow = W * pc * .034 / 1.25 * (1 - keep); let first = true; const add = (id: number, f: boolean, v: number) => { const x = this.net.edges[id]; if (x) { if (this.calm.has(id)) v *= .78; x.vol[f ? 0 : 1] += v; const tt = this.net.type(x); if (f ? tt.back : tt.fwd) x.vol[f ? 1 : 0] += v * .8; } }; for (const [id, f] of path) { add(id, f, flow); first = false; } if (first) add(E.id, true, flow); add(e2.id, to === e2.a, flow);
           if (this.trips.length < 60 && this.rand() < .25 + pc * .75) { const start = path.length ? (path[0][1] ? this.net.edges[path[0][0]]!.a : this.net.edges[path[0][0]]!.b) : to; this.trips.push({ mode: 'auto', path: [[E.id, start === E.b], ...path, [e2.id, to === e2.a]], s0: from.s, s1: b.s }); } }
-        if (d < 900 && this.trips.length < 60 && this.rand() < .7) { const S = this.net.search([[E.a, from.s], [E.b, E.len - from.s]], this.walkW, 1100), tw2 = S.d[e2.a] < S.d[e2.b] ? e2.a : e2.b; if (Number.isFinite(S.d[tw2])) { const pt = this.net.path(S.via, tw2), st0 = pt.length ? (pt[0][1] ? this.net.edges[pt[0][0]]!.a : this.net.edges[pt[0][0]]!.b) : tw2; this.trips.push({ mode: this.rand() < .25 ? 'bringa' : 'gyalog', path: [[E.id, st0 === E.b], ...pt, [e2.id, tw2 === e2.a]], s0: from.s, s1: b.s }); } }
+        if (d < 900 && this.trips.length < 60 && this.rand() < .7) { const S = this.net.search([[E.a, from.s], [E.b, E.len - from.s]], this.walkW, 1100), tw2 = S.d[e2.a] < S.d[e2.b] ? e2.a : e2.b; if (Number.isFinite(S.d[tw2])) { const pt = this.net.path(S, tw2), st0 = pt.length ? (pt[0][1] ? this.net.edges[pt[0][0]]!.a : this.net.edges[pt[0][0]]!.b) : tw2; const way: [number, boolean][] = [[E.id, st0 === E.b], ...pt, [e2.id, tw2 === e2.a]]; this.trips.push({ mode: this.rand() < .25 && way.every(([id, f]) => this.rides(id, f)) ? 'bringa' : 'gyalog', path: way, s0: from.s, s1: b.s }); } }
         const pt = ex[k.indexOf('tomeg')] / sum; if (A && A.stop >= 0 && pt > .005) for (const [li, bs] of C) { const l = this.tr.lines[li]; if (l) { const r = W * pt * 2; l.riders += r * .1; l.income += r * .1 * this.ticket(l); const S = this.tr.stops[bs]; if (S) S.on = S.on * .9 + r * .1; } }
       }
     };
@@ -423,7 +448,7 @@ export class Game {
     if (tot) { const f = .12; for (const m of Object.keys(sh) as (keyof typeof sh)[]) this.share[m] += (sh[m] / tot - this.share[m]) * f; this.commute += (ct / tot / 60 - this.commute) * f; }
     // freight and visitors from outside
     const ext = [...this.net.allNodes()].filter(q => q.ext && q.e.some(id => this.net.type(this.net.edges[id]!).fwd)), J = this.pick.job; if (ext.length && J.length) {
-      const o = ext[this.rand() * ext.length | 0], R = this.net.search([[o.id, 0]], this.carW), W = this.tourists * .5 + this.jobs * .22; for (let i = 0; i < 2; i++) { const q = this.choose(i && this.pick.shop.length ? this.pick.shop : J, J[0][0], R.d, 1500); if (!q) continue; const e = this.net.edges[q.b.e]!, to = R.d[e.a] < R.d[e.b] ? e.a : e.b, path = this.net.path(R.via, to), v = W / 2 * .034 * (1 - keep); for (const [id, f] of path) { const x = this.net.edges[id]!; x.vol[f ? 0 : 1] += v; x.vol[f ? 1 : 0] += v; } if (path.length && this.trips.length < 60) this.trips.push({ mode: i ? 'auto' : 'teher', path: [...path, [e.id, to === e.a]], s0: 0, s1: q.b.s }); } }
+      const o = ext[this.rand() * ext.length | 0], R = this.net.search([[o.id, 0]], this.carW, Infinity, undefined, true), W = this.tourists * .5 + this.jobs * .22; for (let i = 0; i < 2; i++) { const q = this.choose(i && this.pick.shop.length ? this.pick.shop : J, J[0][0], R.d, 1500); if (!q) continue; const e = this.net.edges[q.b.e]!, to = this.near(R, q.b, e), path = this.net.path(R, to, e.id), v = W / 2 * .034 * (1 - keep); for (const [id, f] of path) { const x = this.net.edges[id]!; x.vol[f ? 0 : 1] += v; x.vol[f ? 1 : 0] += v; } if (path.length && this.trips.length < 60) this.trips.push({ mode: i ? 'auto' : 'teher', path: [...path, [e.id, to === e.a]], s0: 0, s1: q.b.s }); } }
     // visitors and commuters on the regional services
     const seats = (l: Line) => l.ok && l.on ? l.n * this.tr.vehicle(l).cap * 58000 / Math.max(60, l.time) * .5 : 1; let reg = 0; const RL = [...T0.allLines()].filter(l => l.ok && l.on && T0.regional(l));
     const want = this.pop * .035 + this.tourists * .6 + Math.max(0, this.jobs - this.workers) * .7 + this.workers * this.unemp * .7, pull = RL.map(l => Math.exp(-(T0.headway(l) / 2 * (1 - .3 * (T0.cover[l.mode] ?? 0)) + T0.fare(l) * .6) / 1500) * (l.night ? 1.12 : 1) * (l.mode === 'vonat' ? 1.5 : 1)), all = pull.reduce((a, b) => a + b, 0);
@@ -437,7 +462,7 @@ export class Game {
 
   // ---- economy ------------------------------------------------------------------------
   private economy() {
-    const D = 1 / MONTH, t = this.tax, ext = [...this.net.allNodes()].some(n => n.ext && this.pop > 0), F = this.flow; let shop = 0; for (const k of Object.keys(F) as Good[]) { F[k].made *= .97; F[k].used *= .97; }
+    const D = 1 / this.pace, t = this.tax, ext = [...this.net.allNodes()].some(n => n.ext && this.pop > 0), F = this.flow; let shop = 0; for (const k of Object.keys(F) as Good[]) { F[k].made *= .97; F[k].used *= .97; }
     let R = 0, C = 0, I = 0, O = 0, A = 0, tour = 0, own = 0; const spend = this.pop * .62 * this.mood * (1 + this.fx('shop')) + this.tourists * .5, up: Record<string, number> = {};
     for (const b of this.all()) {
       const d = DEF[b.def], st = d.stats; if (b.own) { const k = ({ lako: 'szocialis', keresk: 'varosi', iroda: 'varosi', ipar: 'varosi' } as Record<string, string>)[d.cat] ?? d.cat; up[k] = (up[k] ?? 0) + this.upkeep(b); }
@@ -450,7 +475,7 @@ export class Game {
         const k = this.mul(b) * b.eff * (1 + this.fx('indust', b.x, b.z)) * D; let v = 0;
         for (const [q, a] of st.in ?? []) { const u = a * k; this.stock[q] -= u; F[q].used += u; v -= u * GOODS[q].price * this.market[q]; }
         if (st.out) { const [q, a] = st.out; this.stock[q] += a * k; F[q].made += a * k; v += a * k * GOODS[q].price * this.market[q]; }
-        v = Math.max(0, v) * MONTH; if (d.zone === 'A') A += v * 1.6; else I += v * 1.5; if (b.own) own += v * .4;
+        v = Math.max(0, v) * this.pace; if (d.zone === 'A') A += v * 1.6; else I += v * 1.5; if (b.own) own += v * .4;
       }
     }
     this.shopFill = shop ? clamp(spend / shop) : 1;
@@ -464,7 +489,7 @@ export class Game {
     const hall = [...this.all()].some(b => b.def === 'varoshaza' && b.built >= 1) ? 1.05 : 1, m = this.mood * hall;
     this.inc('lakossagi', R * t.R / 100 * m * D * 1.3); this.inc('kereskedelmi', C * t.C / 100 * m * D * 2.2); this.inc('ipari', I * t.I / 100 * m * D * 1.7); this.inc('irodai', O * t.O / 100 * m * D * 1.7); this.inc('mezo', A * t.A / 100 * D * 1.5); this.inc('turizmus', this.tourists * .022 * D); this.inc('export', exp * .06); if (own) this.inc('varosi', own * D);
     this.inc('tamogatas', (Math.max(0, 34 - this.pop * .012) + this.pop * .011) * D);
-    let tk = 0, tc = 0; for (const l of this.tr.allLines()) { tk += l.income; tc += this.lineCost(l); } if (tk) this.inc('jegyek', tk); if (tc) this.exp('jaratok', tc * D);
+    let tk = 0, tc = 0; for (const l of this.tr.allLines()) { tk += l.income; tc += this.lineCost(l); } if (tk) this.inc('jegyek', tk * PACE * D); if (tc) this.exp('jaratok', tc * D);
     const sp = this.util.power[0] - this.util.power[1]; if (sp > 5 && ext) this.inc('aramexport', Math.min(sp, 200) * .06 * D);
     for (const [k, v] of Object.entries(up)) if (v) this.exp(k, v * D);
     let rd = 0; for (const e of this.net.all()) if (!this.nodeExt(e)) rd += this.net.type(e).upkeep * e.len; this.exp('utak', rd * this.bud.utak / 100 * D);
@@ -474,16 +499,16 @@ export class Game {
   trade: [number, number] = [0, 0];
   private shopFillFood(k: Good) { return k === 'etel' ? 1 : .4 + .6 * this.shopFill; }
   sum(o: Record<string, number>, skip: string[] = []) { return Object.entries(o).reduce((s, [k, v]) => skip.includes(k) ? s : s + v, 0); }
-  /** Running monthly balance without one-off construction and loans received. */
+  /** Balance of an hour without one-off construction and loans received. */
   balance(l = this.last) { return this.sum(l.in, ['hitel', 'jutalom']) - this.sum(l.out, ['epitkezes']); }
 
   // ---- events -----------------------------------------------------------------------------
   private happenings() {
     const L = this.blds; for (let i = 0; i < 1 + L.length / 220; i++) { const b = L[this.rand() * L.length | 0]; if (b && b.built >= 1 && !b.fire && !b.dead && DEF[b.def].cat !== 'park' && this.pop > 150 && this.rand() < .012 * (1 - .75 * (b.cov[0] ?? 0)) * (1 + this.fx('fire', b.x, b.z)) * (DEF[b.def].cat === 'ipar' ? 2 : 1)) { b.fire = 1; this.emit({ t: 'fire', id: b.id }); this.say('baj', `Tűz ütött ki: ${b.name ?? DEF[b.def].name}, ${this.street(b.e)}`, { x: b.x, z: b.z }); } }
     for (const b of this.all()) if (b.fire) { const c = b.cov[0] ?? 0; if (this.rand() < .1 + c * .75) { b.fire = 0; if (c > .3) this.say('jo', `A tűzoltók megfékezték a tüzet: ${DEF[b.def].name}`, { x: b.x, z: b.z, key: 'fireok', gap: 20 }); } else if ((b.fire += .18) > 2.4) { this.emit({ t: 'boom', x: b.x, z: b.z }); this.say('baj', `Porig égett: ${b.name ?? DEF[b.def].name}`, { x: b.x, z: b.z }); this.remove(b.id); this.vacancies(); } }
-    if (this.epidemic) { this.epidemic *= .965; if (this.epidemic < .05) { this.epidemic = 0; this.say('jo', 'Vége a járványnak, a kórházak fellélegezhetnek.'); } }
+    if (this.epidemic) { this.epidemic *= .975; if (this.epidemic < .05) { this.epidemic = 0; this.say('jo', 'Vége a járványnak, a kórházak fellélegezhetnek.'); } }
     this.boom *= .992; this.mood += (1 - this.mood) * .02;
-    if (this.day % 90 === 45 && this.pop > 800) { const r = this.rand(); if (r < .16) { this.epidemic = .5; this.say('baj', 'Influenzajárvány terjed. A jó egészségügyi ellátás most sokat ér.'); } else if (r < .34) { this.boom = 1; this.mood = 1.08; this.say('jo', 'Fellendülés: nő a kereslet és a fogyasztás.'); } else if (r < .5) { this.boom = -1; this.mood = .93; this.say('baj', 'Visszaesés: óvatosabban költenek az emberek.'); } else if (r < .68) { this.mood = 1.06; this.tourists *= 1.4; this.say('jo', 'Városi fesztivál! Megteltek az utcák és a szállások.'); } }
+    if (this.day % (this.pace * 10) === this.pace * 5 && this.pop > 800) { const r = this.rand(); if (r < .16) { this.epidemic = .5; this.say('baj', 'Influenzajárvány terjed. A jó egészségügyi ellátás most sokat ér.'); } else if (r < .34) { this.boom = 1; this.mood = 1.08; this.say('jo', 'Fellendülés: nő a kereslet és a fogyasztás.'); } else if (r < .5) { this.boom = -1; this.mood = .93; this.say('baj', 'Visszaesés: óvatosabban költenek az emberek.'); } else if (r < .68) { this.mood = 1.06; this.tourists *= 1.4; this.say('jo', 'Városi fesztivál! Megteltek az utcák és a szállások.'); } }
     if (this.day % 7 === 3 && this.pop > 60) this.gossip();
   }
   private gossip() {
@@ -497,7 +522,7 @@ export class Game {
   }
 
   step() {
-    if (this.over) return; this.day++; const d = this.day;
+    if (this.over) return; this.day++; this.clock += 1 / this.pace; const d = this.day;
     for (const b of this.all()) { b.age++; if (b.built < 1) { b.built = Math.min(1, b.built + (b.own ? .25 : .09)); if (b.built >= 1) { this.dirty = true; this.emit({ t: 'bld~', id: b.id }); } } }
     if (d % 3 === 1 || this.dirty) this.utilities(); if (this.dirty || d % 10 === 0) { this.services(); this.dirty = false; } if (d % 4 === 2) this.fields();
     for (let i = 1 + d % 5; i < this.blds.length; i += 5) { const b = this.blds[i]; if (b) this.people(b, 5); }
@@ -505,25 +530,26 @@ export class Game {
     const tries = 1 + Math.min(14, this.pop / 420); for (const z of ZONE_IDS) { const q = this.dem[z]; if (q > .04) for (let i = 0; i < tries; i++) if (this.rand() < .16 + q * .75) this.grow(z); }
     this.net.land.settle(); this.traffic(); this.economy(); this.happenings();
     const M = MILESTONES[this.mile + 1]; if (M && this.pop >= M.pop) { this.mile++; if (!this.free) this.inc('jutalom', M.bonus); this.say('jo', `Új rang: ${M.name}! Jutalom: ${fmt(M.bonus)}`); this.emit({ t: 'mile', i: this.mile }); }
-    if (d % MONTH === 0) this.monthly();
+    if (d % this.pace === 0) this.hourly();
     this.onDay?.(); this.emit({ t: 'day' });
   }
-  private monthly() {
+  private hourly() {
     let cr = 0, po = 0, la = 0, n = 0; for (const b of this.all()) { const g = g2(b.x, b.z); cr += this.crime[g]; po += this.soil[g]; la += this.land[g]; n++; } let tv = 0, tl = 0; for (const e of this.net.all()) { tv += e.cong * e.len; tl += e.len; }
     this.last = this.led; this.led = { in: {}, out: {} }; this.hist.push({ pop: this.pop, money: this.money, net: this.balance(), hap: this.hap, jobs: this.jobs, unemp: this.unemp, traffic: 1 - tv / Math.max(1, tl), pol: po / Math.max(1, n), riders: this.riders, edu: this.edu, tour: this.tourists, land: la / Math.max(1, n), crime: cr / Math.max(1, n) }); if (this.hist.length > 240) this.hist.shift();
     if (this.money < 0 && !this.free) this.say('baj', this.money < -3000 ? 'Csőd fenyeget: kölcsön, adóemelés vagy takarékoskodás kell.' : 'Üres a városi kassza. Nézd át a költségvetést.', { key: 'csod', gap: 55 });
     if (this.money < -6000 && !this.free) { this.over = true; this.say('baj', 'A kormánybiztos átvette a várost: csődbe ment.'); }
-    this.emit({ t: 'month' });
+    this.emit({ t: 'hour' });
   }
 
   // ---- saving --------------------------------------------------------------------------------
   save(): string {
     const rle = (a: Uint8Array) => { const o: number[] = []; for (let i = 0; i < a.length;) { let j = i; while (j < a.length && a[j] === a[i]) j++; o.push(a[i], j - i); i = j; } return o; }, r2 = (v: number) => Math.round(v * 100) / 100;
     const nid = new Map<number, number>(), eid = new Map<number, number>(), bid = new Map<number, number>(), sid = new Map<number, number>();
-    const nodes = [...this.net.allNodes()].map((n, i) => { nid.set(n.id, i); return [r2(n.x), r2(n.z), n.y, n.ext ? 1 : 0]; }), edges = [...this.net.all()].map((e, i) => { eid.set(e.id, i); return [nid.get(e.a), nid.get(e.b), r2(e.cx), r2(e.cz), e.t, r2(e.vol[0]), r2(e.vol[1]), ...(e.h ? [e.h.map(r2)] : [])]; });
+    const nodes = [...this.net.allNodes()].map((n, i) => { nid.set(n.id, i); return [r2(n.x), r2(n.z), n.y, n.ext ? 1 : 0]; }) as unknown[][], edges = [...this.net.all()].map((e, i) => { eid.set(e.id, i); return [nid.get(e.a), nid.get(e.b), r2(e.cx), r2(e.cz), e.t, r2(e.vol[0]), r2(e.vol[1]), ...(e.h ? [e.h.map(r2)] : [])]; });
+    { let i = 0; for (const n of this.net.allNodes()) { if (n.ctl) nodes[i].push(remap(n.ctl, e => eid.get(e))); i++; } }
     const blds = [...this.all()].map((b, i) => { bid.set(b.id, i + 1); return { ...b, e: eid.get(b.e) ?? -1, x: r2(b.x), y: r2(b.y), z: r2(b.z), rot: Math.round(b.rot * 1e4) / 1e4, s: r2(b.s), pop: r2(b.pop), work: r2(b.work), edu: r2(b.edu), hap: r2(b.hap), eff: r2(b.eff), cust: r2(b.cust), load: r2(b.load), cov: b.cov.map(r2), cells: undefined, id: undefined }; });
     const stops = [...this.tr.allStops()].map((s, i) => { sid.set(s.id, i); return { ...s, e: eid.get(s.e) ?? -1, b: s.b === undefined ? undefined : bid.get(s.b) }; }), lines = [...this.tr.allLines()].map(l => ({ ...l, stops: l.stops.map(s => sid.get(s)), bends: l.bends?.filter(q => sid.has(q.a) && sid.has(q.b)).map(q => ({ ...q, a: sid.get(q.a), b: sid.get(q.b) })), legs: undefined }));
-    const keep = ['city', 'day', 'money', 'free', 'best', 'mile', 'over', 'tax', 'bud', 'loans', 'policies', 'districts', 'pop', 'jobs', 'unemp', 'hap', 'edu', 'tourists', 'commute', 'trash', 'dem', 'stock', 'market', 'flow', 'share', 'hist', 'led', 'last', 'msgs', 'mood', 'boom', 'epidemic', 'trade', 'extra', 'gift', 'region'] as const;
+    const keep = ['city', 'day', 'clock', 'pace', 'money', 'free', 'best', 'mile', 'over', 'tax', 'bud', 'loans', 'policies', 'districts', 'pop', 'jobs', 'unemp', 'hap', 'edu', 'tourists', 'commute', 'trash', 'dem', 'stock', 'market', 'flow', 'share', 'hist', 'led', 'last', 'msgs', 'mood', 'boom', 'epidemic', 'trade', 'extra', 'gift', 'region'] as const;
     return JSON.stringify({ v: 1, map: this.map, seed: this.seed, terep: this.net.land.pack(), nodes, edges, blds, stops, lines, zone: rle(this.zone), dist: rle(this.dist), roads: ROADS.filter(q => q.custom).map(q => [q.id, q.name, q.spec, q.speed / SURFACES[q.surface].speed, q.surface, q.wires]), F: [this.soil, this.noise, this.beauty, this.land, this.crime].map(f => Array.from(f, v => Math.round(v))), ...Object.fromEntries(keep.map(k => [k, (this as unknown as Record<string, unknown>)[k]])) });
   }
   extra: Record<string, unknown> = {};
@@ -531,8 +557,9 @@ export class Game {
     const o = JSON.parse(json); if (o.v !== 1) throw new Error('Ismeretlen mentésverzió'); const g = new Game(o.map, o.seed), un = (a: number[], t: Uint8Array) => { let k = 0; for (let i = 0; i < a.length; i += 2) { t.fill(a[i], k, k + a[i + 1]); k += a[i + 1]; } };
     for (const [id, name, spec, sp, su, wi] of o.roads as [string, string, string, number, Surface, boolean][]) addCustomRoad(id, name, spec, { speed: sp, surface: su, wires: wi });
     if (o.terep) g.net.land.unpack(o.terep);
-    for (const [x, z, y, ext] of o.nodes) g.net.addNode(x, z, y, !!ext); for (const [a, b, cx, cz, t, v0, v1, h] of o.edges) g.net.addEdge(a, b, cx, cz, ROAD[t] ? t : 'lakoutca', h).vol = [v0, v1];
+    for (const [x, z, y, ext, ctl] of o.nodes) { const id = g.net.addNode(x, z, y, !!ext); if (ctl) g.net.nodes[id]!.ctl = ctl; } for (const [a, b, cx, cz, t, v0, v1, h] of o.edges) g.net.addEdge(a, b, cx, cz, ROAD[t] ? t : 'lakoutca', h).vol = [v0, v1];
     un(o.zone, g.zone); un(o.dist, g.dist); const nofl = ['v', 'map', 'seed', 'nodes', 'edges', 'blds', 'stops', 'lines', 'zone', 'dist', 'roads', 'F', 'terep']; for (const k of Object.keys(o)) if (!nofl.includes(k)) (g as unknown as Record<string, unknown>)[k] = o[k];
+    if (o.clock === undefined) g.clock = fromDays(g.day); for (const m of g.msgs) m.at ??= g.clock - (g.day - m.day) / PACE;
     [g.soil, g.noise, g.beauty, g.land, g.crime].forEach((f, i) => f.set(o.F[i]));
     for (const b of o.blds as Bld[]) { if (!DEF[b.def]) { g.blds.push(undefined); continue; } const q = { ...b, y: b.y ?? 0, id: g.blds.length, cells: g.foot(DEF[b.def], b.x, b.z, b.rot) ?? [] }; g.blds.push(q); for (const k of q.cells) if (!g.net.bld[k]) g.net.bld[k] = q.id; g.plot(q); }
     g.tr.stops = o.stops; g.tr.stops.forEach((s, i) => { if (s) s.id = i; }); g.tr.lines = (o.lines as Line[]).map((l, i) => ({ ...l, id: i, legs: [] }));

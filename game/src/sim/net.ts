@@ -1,9 +1,10 @@
 // Road network: nodes joined by quadratic-curve edges, crossings, junction setbacks, lots along the kerb, routing.
 import { ROAD, type RoadType } from '../data/roads';
+import { isRing, Junctions, mayTurn, type Control } from './junction';
 import { DECK, DEEP_CUT, gradeOf, Land, profile, type Pad, type Rect } from './land';
 import { dip, HALF, inMap, type MapId } from './map';
 
-export interface Node { id: number; x: number; z: number; y: number; e: number[]; ext?: boolean; smooth: boolean; bx: number; bz: number }
+export interface Node { id: number; x: number; z: number; y: number; e: number[]; ext?: boolean; smooth: boolean; bx: number; bz: number; ctl?: Control }
 export interface Edge {
   id: number; a: number; b: number; cx: number; cz: number; t: string; len: number; n: number;
   px: Float32Array; pz: Float32Array; py: Float32Array; tx: Float32Array; tz: Float32Array;   // n+1 samples, evenly spaced
@@ -14,6 +15,7 @@ export interface Edge {
 /** 8 m wide column of building cells beside a road. */
 export interface Col { e: number; side: -1 | 1; i: number; s: number; x: number; z: number; nx: number; nz: number; n: number }
 export interface Pt { x: number; z: number; y: number }
+export interface Ring extends Pt { r: number; r0: number; edges: number[] }
 export interface Plan { ok: boolean; why: string; cost: number; len: number; type: RoadType; a: End; b: End; cx: number; cz: number; hits: Hit[]; bridge: number; tunnel: number; grade: number; h?: number[]; pts: [number, number, number][]; doomed: number[] }
 interface End extends Pt { node?: number; edge?: number; s?: number }
 interface Hit { t: number; edge?: number; s?: number; node?: number; x: number; z: number; y: number }
@@ -36,7 +38,11 @@ export class Net {
   version = 0; dirtyE = new Set<number>(); dirtyN = new Set<number>();
   /** Whether a building may be cleared for a road, and points covering its footprint. */
   onBlocked?: (building: number) => { fixed: boolean; pts: [number, number][] } | null;
-  land: Land;
+  land: Land; junctions = new Junctions(this);
+  /** Some turns are forbidden somewhere, so routes have to be searched turn by turn. */
+  signs = false;
+  /** Roundabouts: middle, radius of the ring axis, inner radius left for the island, edges in driving order. */
+  rings: Ring[] = [];
   constructor(public map: MapId) { this.land = new Land(map); this.land.works = R => this.pads(R); }
 
   *all(): Generator<Edge> { for (const e of this.edges) if (e) yield e; }
@@ -119,7 +125,7 @@ export class Net {
     if (a.node !== undefined && a.node === b.node) bad('Ugyanaz a csomópont');
     let bridge = 0, earth = 0; const doomed = new Set<number>(),  ends = [a, b], ds = c.len / c.n;
     for (let i = 0; i <= c.n; i++) {
-      if (!inMap(c.px[i], c.pz[i], -1)) bad('A térkép határán kívül');
+      if (!inMap(c.px[i], c.pz[i], -1)) bad('A térkép határán kívül'); if (this.island(c.px[i], c.pz[i], c.py[i], 2)) bad('Körforgalom közepén nem mehet át út');
       const over = c.py[i] - land.nat(c.px[i], c.pz[i]); if (c.st[i] === 1) bridge += ds; else if (c.st[i] === 2) P.tunnel += ds; else if (P.h) earth += Math.min(6, Math.abs(over)) * .3 * ds; if (i) P.grade = Math.max(P.grade, Math.abs(c.py[i] - c.py[i - 1]) / ds);
       if (c.py[i] < -2 && land.wet(c.px[i], c.pz[i]) && over > DEEP_CUT) bad('A víz alá nem fér be az alagút, építs hidat');
       if (i && i < c.n) { const k = Math.abs(Math.atan2(c.tx[i] * c.tz[i - 1] - c.tz[i] * c.tx[i - 1], c.tx[i] * c.tx[i - 1] + c.tz[i] * c.tz[i - 1])); if (k > ds / Math.max(9, type.width * .7)) bad('Túl éles kanyar'); }
@@ -205,9 +211,15 @@ export class Net {
     const keep = [e.a, e.b]; this.nodes[e.a]!.e.push(-1); this.nodes[e.b]!.e.push(-1); this.removeEdge(id);
     const e1 = this.addEdge(keep[0], n, m(a.x, e.cx), m(a.z, e.cz), e.t, this.cutH(e, 0, s)), e2 = this.addEdge(n, keep[1], m(e.cx, b.x), m(e.cz, b.z), e.t, this.cutH(e, s, e.len));
     for (const k of keep) this.nodes[k]!.e = this.nodes[k]!.e.filter(i => i !== -1);
-    e1.vol = [vf, vb]; e2.vol = [vf, vb]; this.moved.push([id, s, e1.id, e2.id]);
+    e1.vol = [vf, vb]; e2.vol = [vf, vb]; this.moved.push([id, s, e1.id, e2.id]); this.rename(keep[0], id, e1.id); this.rename(keep[1], id, e2.id);
     return n;
   }
+  /** An arm of a junction got a new id: its settings follow. */
+  private rename(n: number, old: number, id: number) { const c = this.nodes[n]?.ctl, f = (e: number) => e === old ? id : e; if (!c) return; if (c.main) c.main = c.main.map(f); if (c.lanes) c.lanes = Object.fromEntries(Object.entries(c.lanes).map(([k, L]) => [f(+k), L.map(l => l.map(f))])); }
+  /** Settings of a junction; null puts it back to automatic. */
+  control(n: number, c: Control | null) { const q = this.nodes[n]; if (!q) return; q.ctl = c && Object.values(c).some(v => v !== undefined) ? c : undefined; this.dirtyN.add(n); }
+  /** The junction under a point: a crossing of three or more roads, or a roundabout's. */
+  crossing(x: number, z: number, y?: number): Node | null { let best: Node | null = null, bd = 1e9; for (const e of this.near(x, z, 40)) for (const [i, cut] of [[e.a, e.cutA], [e.b, e.cutB]]) { const n = this.nodes[i]!; if (n.e.length < 3 || (y !== undefined && Math.abs(n.y - y) > 4)) continue; const d = Math.hypot(n.x - x, n.z - z) - Math.max(cut, 5) - 2; if (d < 0 && d < bd) { bd = d; best = n; } } return best; }
   /** Heights of a part of a road, for the pieces it is cut into. */
   private cutH(e: Edge, s0: number, s1: number): number[] | undefined { if (!e.h) return undefined; const k = Math.max(1, Math.ceil((s1 - s0) / 6)); return Array.from({ length: k + 1 }, (_, i) => this.at(e, s0 + (s1 - s0) * i / k).y); }
   /** Edges replaced by a split since last read: [old id, split position, first half, second half]. */
@@ -242,7 +254,7 @@ export class Net {
     return this.under(e, t.width / 2 - 1.5).map(q => q[0]);   // a wider street may take a strip of the front gardens
   }
   /** Buildings within r of a road's centre line, and whether the player placed them. */
-  private under(c: Edge, r: number): [number, boolean][] {
+  under(c: Edge, r: number): [number, boolean][] {
     const near = new Set<number>(), k = Math.ceil(c.len / 1.5), out: [number, boolean][] = [];
     for (let i = 0; i <= k; i++) { if (this.tunnel(c, c.len * i / k)) continue; const p = this.at(c, c.len * i / k), [rx, rz] = right(p.dx, p.dz); for (let o = -r - 2; o <= r + 2; o += 1.5) { const q = ras(p.x + rx * o, p.z + rz * o), id = q < 0 ? 0 : this.bld[q]; if (id) near.add(id); } }
     for (const id of near) { const b = this.onBlocked?.(id); if (b?.pts.some(([x, z]) => { const q = this.nearest(c, x, z); return q.d < r && !this.tunnel(c, q.s); })) out.push([id, b.fixed]); } return out;
@@ -252,16 +264,31 @@ export class Net {
   settle(): { edges: number[]; nodes: number[] } {
     const nodes = new Set([...this.dirtyN].filter(i => this.nodes[i]));
     for (const id of nodes) this.junction(this.nodes[id]!);
-    const edges = new Set([...this.dirtyE]); for (const id of nodes) for (const e of this.nodes[id]!.e) edges.add(e);
+    const edges = new Set([...this.dirtyE]), was = this.rings; for (const id of nodes) for (const e of this.nodes[id]!.e) edges.add(e); this.rings = this.circles();
     const around = new Set<Edge>();
     for (const id of edges) { const e = this.edges[id]; if (e) for (let s = 0; s <= e.len; s += 40) { const p = this.at(e, s); for (const q of this.near(p.x, p.z, 72)) around.add(q); } }
     const gone = [...this.dirtyE].some(i => !this.edges[i]) ? [...this.all()] : [...around];
     for (const e of gone) this.release(e);
     for (const e of gone.sort((p, q) => p.id - q.id)) this.columns(e);
     const res = { edges: [...edges, ...this.dirtyE], nodes: [...this.dirtyN] };
-    this.dirtyE.clear(); this.dirtyN.clear(); this.moved.length = 0;
+    this.dirtyE.clear(); this.dirtyN.clear(); this.moved.length = 0; this.version++; this.signs = [...this.allNodes()].some(n => n.ctl && (n.ctl.noleft || n.ctl.lanes)); for (const r of this.rings) if (!was.some(q => q.edges[0] === r.edges[0] && Math.abs(q.r0 - r.r0) < .01)) res.edges.push(r.edges[0]);
     return res;
   }
+  private circles(): Ring[] {
+    const R: Ring[] = [], next = new Map<number, Edge>(), done = new Set<number>(); for (const e of this.all()) if (isRing(this.type(e))) next.set(e.a, e);
+    for (const e0 of next.values()) { if (done.has(e0.id)) continue; const L: Edge[] = []; let e: Edge | undefined = e0; while (e && !done.has(e.id)) { done.add(e.id); L.push(e); e = next.get(e.b); } if (e !== e0 || L.length < 2) continue;
+      let x = 0, z = 0, y = 0, n = 0; for (const q of L) for (let i = 0; i < q.n; i++) { x += q.px[i]; z += q.pz[i]; y += q.py[i]; n++; } x /= n; z /= n; y /= n; let r = 0, lo = 1e9; for (const q of L) for (let i = 0; i < q.n; i++) { const d = Math.hypot(q.px[i] - x, q.pz[i] - z); r += d / n; lo = Math.min(lo, d); } R.push({ x, z, y, r, r0: lo - this.type(e0).width / 2, edges: L.map(q => q.id) }); }
+    return R;
+  }
+  /** The roundabout an edge belongs to. */
+  ring(id: number): Ring | null { return this.rings.find(r => r.edges.includes(id)) ?? null; }
+  /** A network of its own to try changes on. It shares the ground and the buildings, which stay as they are, and has no building plots. */
+  copy(): Net {
+    const c = Object.create(Net.prototype) as Net, land = Object.create(this.land) as Land; land.touch = () => {}; land.wake = () => {}; land.settle = () => ({}) as never;
+    Object.assign(c, { map: this.map, land, nodes: this.nodes.map(n => n && { ...n, e: [...n.e] }), edges: this.edges.map(e => e && { ...e, cols: [], vol: [...e.vol] }), road: this.road.slice(), bld: this.bld, hash: new Map([...this.hash].map(([k, l]) => [k, [...l]])), claims: new Map(), version: 0, dirtyE: new Set(), dirtyN: new Set(), onBlocked: this.onBlocked, moved: [], signs: this.signs, rings: this.rings }); c.junctions = new Junctions(c); return c;
+  }
+  /** Works out the setbacks around changed junctions, without building plots. */
+  trim() { for (const id of this.dirtyN) { const n = this.nodes[id]; if (n) this.junction(n); } this.version++; }
   private junction(n: Node) {
     const L = n.e.map(i => { const e = this.edges[i]!, d = this.out(e, n.id), t = this.type(e), f = e.a === n.id; return { e, d, ang: Math.atan2(d[1], d[0]), hw: t.width / 2, f, cut: 0 }; }).sort((p, q) => p.ang - q.ang);
     n.smooth = false;
@@ -282,13 +309,18 @@ export class Net {
     for (const p of L) if (p.f) p.e.cutA = n.smooth || L.length < 2 ? 0 : p.cut; else p.e.cutB = n.smooth || L.length < 2 ? 0 : p.cut;
   }
 
+  /** Building at a point, 0 for none. */
+  houseAt(x: number, z: number): number { const k = ras(x, z); return k < 0 ? 0 : this.bld[k]; }
+
   // ---- lots -------------------------------------------------------------------
   private ck(x: number, z: number) { return Math.floor((x + 4096) / 8) * 2048 + Math.floor((z + 4096) / 8); }
   private cellAt(c: Col, j: number): [number, number] { return [c.x + c.nx * (4 + 8 * j), c.z + c.nz * (4 + 8 * j)]; }
   cell = this.cellAt;
   private release(e: Edge) { for (const c of e.cols) for (let j = 0; j < c.n; j++) { const [x, z] = this.cellAt(c, j), k = this.ck(x, z), l = this.claims.get(k); if (l) { const r = l.filter(q => q !== c); if (r.length) this.claims.set(k, r); else this.claims.delete(k); } } e.cols = []; }
   /** Whether a point lies on a carriageway or pavement. The raster only rules points out: its 2 m cells overhang slanted roads. */
-  onRoad(x: number, z: number, m = .15): boolean { const k = ras(x, z); if (k < 0 || !this.road[k]) return false; for (const e of this.near(x, z, 30)) { const q = this.nearest(e, x, z); if (q.d < this.type(e).width / 2 - m && !this.tunnel(e, q.s)) return true; } return false; }
+  /** Is this in the middle of a roundabout? Without a height, only roundabouts on the ground count. */
+  island(x: number, z: number, y?: number, m = 0): boolean { for (const r of this.rings) if (Math.hypot(x - r.x, z - r.z) < r.r - m && (y === undefined ? r.y - this.land.nat(r.x, r.z) < 2.5 : Math.abs(r.y - y) < 4)) return true; return false; }
+  onRoad(x: number, z: number, m = .15): boolean { const k = ras(x, z); if (this.rings.length && this.island(x, z)) return true; if (k < 0 || !this.road[k]) return false; for (const e of this.near(x, z, 30)) { const q = this.nearest(e, x, z); if (q.d < this.type(e).width / 2 - m && !this.tunnel(e, q.s)) return true; } return false; }
   private columns(e: Edge) {
     const T = this.type(e), L = this.land; if (!T.zone || (!L.on ? Math.max(this.nodes[e.a]!.y, this.nodes[e.b]!.y) > .5 : false)) return;
     const u = e.len - Math.max(e.cutA, 1) - Math.max(e.cutB, 1), n = Math.floor((u + .5) / 8); if (n < 1) return;
@@ -308,7 +340,8 @@ export class Net {
 
   // ---- routing ----------------------------------------------------------------
   /** Dijkstra over nodes. weight() gets the edge and whether it is driven a->b; return Infinity to forbid. */
-  search(src: [number, number][], weight: (e: Edge, fwd: boolean) => number, max = Infinity, goal?: (n: number, d: number) => boolean): { d: Float64Array; via: Int32Array } {
+  search(src: [node: number, cost: number, from?: number][], weight: (e: Edge, fwd: boolean) => number, max = Infinity, goal?: (n: number, d: number) => boolean, cars = false): Found {
+    if (cars && this.signs) return this.turnwise(src, weight, max);
     const N = this.nodes.length, d = new Float64Array(N).fill(Infinity), via = new Int32Array(N).fill(-1), H: number[] = [], K: number[] = [];
     const push = (n: number, k: number) => { let i = H.length; H.push(n); K.push(k); while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; H[i] = H[p]; K[i] = K[p]; i = p; } H[i] = n; K[i] = k; };
     const pop = (): [number, number] => { const n = H[0], k = K[0], hn = H.pop()!, hk = K.pop()!; if (H.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= H.length) break; if (c + 1 < H.length && K[c + 1] < K[c]) c++; if (K[c] >= hk) break; H[i] = H[c]; K[i] = K[c]; i = c; } H[i] = hn; K[i] = hk; } return [n, k]; };
@@ -319,8 +352,28 @@ export class Net {
     }
     return { d, via };
   }
+  /** The same search over driven edges, so that forbidden turns are left out. A state is an edge and a direction. */
+  private turnwise(src: [number, number, number?][], weight: (e: Edge, fwd: boolean) => number, max: number): Found {
+    const N = this.nodes.length, d = new Float64Array(N).fill(Infinity), via = new Int32Array(N).fill(-1), S = this.edges.length * 2, D = new Float64Array(S).fill(Infinity), pre = new Int32Array(S).fill(-1), Q = new Heap();
+    const step = (n: number, k: number, from: number, s: number) => { const q = this.nodes[n]; if (!q) return; for (const id of q.e) { if (id === from && q.e.length > 1) continue; const e = this.edges[id]!, f = e.a === n, w = k + weight(e, f), t = id * 2 + (f ? 0 : 1); if (w >= D[t] || w > max || (from >= 0 && !mayTurn(this, q, from, id))) continue; D[t] = w; pre[t] = s; Q.push(t, w); } };
+    for (const [n, k, from] of src) if (this.nodes[n]) { if (k < d[n]) d[n] = k; step(n, k, from ?? -1, -1); }
+    while (Q.n) { const [s, k] = Q.pop(); if (k > D[s]) continue; const e = this.edges[s >> 1]!, n = s & 1 ? e.a : e.b; if (k < d[n]) { d[n] = k; via[n] = e.id; } step(n, k, e.id, s); }
+    return { d, via, pre, D };
+  }
+  private trace(R: Found, to: number, next?: number): [number, boolean][] {
+    const n = this.nodes[to]; if (!n) return []; let s = -1, best = Infinity; for (const id of n.e) { const e = this.edges[id]!, t = id * 2 + (e.b === to ? 0 : 1); if (R.D![t] < best && (next === undefined || (id !== next && mayTurn(this, n, id, next)))) { best = R.D![t]; s = t; } }
+    if (R.via[to] < 0) return []; const out: [number, boolean][] = []; for (let g = 0; s >= 0 && g < 5000; g++) { out.push([s >> 1, !(s & 1)]); s = R.pre![s]; } return out.reverse();
+  }
   /** Edge list [id, driven forward] from the search origin to a node. */
-  path(via: Int32Array, to: number): [number, boolean][] { const out: [number, boolean][] = []; let n = to, g = 0; while (via[n] >= 0 && g++ < 5000) { const e = this.edges[via[n]]!, f = e.b === n; out.push([e.id, f]); n = f ? e.a : e.b; } return out.reverse(); }
+  path(R: Found, to: number, next?: number): [number, boolean][] { if (R.pre) return this.trace(R, to, next); const via = R.via, out: [number, boolean][] = []; let n = to, g = 0; while (via[n] >= 0 && g++ < 5000) { const e = this.edges[via[n]]!, f = e.b === n; out.push([e.id, f]); n = f ? e.a : e.b; } return out.reverse(); }
   /** Connected component per node, any road type. */
   components(): Int32Array { const c = new Int32Array(this.nodes.length).fill(-1); let k = 0; for (const n of this.allNodes()) if (c[n.id] < 0) { const st = [n.id]; c[n.id] = k; while (st.length) { const q = this.nodes[st.pop()!]!; for (const id of q.e) { const e = this.edges[id]!, m = e.a === q.id ? e.b : e.a; if (c[m] < 0) { c[m] = k; st.push(m); } } } k++; } return c; }
+}
+/** Result of a route search: cost to each node and the edge it is reached by; `pre` and `D` per driven edge when turns are restricted. */
+export interface Found { d: Float64Array; via: Int32Array; pre?: Int32Array; D?: Float64Array }
+/** Smallest key first. */
+class Heap {
+  n = 0; private H: number[] = []; private K: number[] = [];
+  push(v: number, k: number) { let i = this.n++; const { H, K } = this; while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; H[i] = H[p]; K[i] = K[p]; i = p; } H[i] = v; K[i] = k; }
+  pop(): [number, number] { const { H, K } = this, v = H[0], k = K[0], n = --this.n, hv = H[n], hk = K[n]; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && K[c + 1] < K[c]) c++; if (K[c] >= hk) break; H[i] = H[c]; K[i] = K[c]; i = c; } H[i] = hv; K[i] = hk; return [v, k]; }
 }

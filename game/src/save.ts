@@ -1,7 +1,7 @@
 // Saved cities live in the browser's IndexedDB; a compact text form carries them between machines.
 import type { MapId } from './sim/map';
 
-export interface Slot { id: string; name: string; map: MapId; pop: number; day: number; at: number; json: string }
+export interface Slot { id: string; name: string; map: MapId; pop: number; day: number; /** Calendar of the city; older saves have only `day`. */ clock?: number; at: number; json: string }
 const memory = new Map<string, Slot>();   // used when the browser refuses storage
 let db: Promise<IDBDatabase | null> | null = null;
 const open = () => db ??= new Promise(done => { try { const r = indexedDB.open('buildcontrol', 1); r.onupgradeneeded = () => r.result.createObjectStore('saves', { keyPath: 'id' }); r.onsuccess = () => done(r.result); r.onerror = r.onblocked = () => done(null); } catch { done(null); } });

@@ -3,7 +3,9 @@ import type { RoadType, StripKind } from '../data/roads';
 import { SURFACES } from '../data/roads';
 import { Geo } from '../geo/geo';
 import { carBox } from '../geo/parts';
-import { right, type Edge, type Net, type Node } from '../sim/net';
+import { isRing, lanesOf, lit } from '../sim/junction';
+import { PARKED } from './flow';
+import { right, type Edge, type Net, type Node, type Ring } from '../sim/net';
 
 type P3 = [number, number, number];
 interface Sec { x: number; z: number; y: number; rx: number; rz: number; dx: number; dz: number; s: number }
@@ -74,7 +76,7 @@ export function edgeMesh(net: Net, e: Edge): Geo {
     if (!dash) { for (let i = 0; i < N; i++) if (!hid(i) && C[i + 1].s > a && C[i].s < b) seg(i, x - w / 2, x + w / 2, MARK, key); return; }
     for (let s = a + gap / 2; s + dash <= b; s += dash + gap) { if (net.tunnel(e, s)) continue; const p = section(net, e, s), q = section(net, e, s + dash); g.face([pt(p, x - w / 2, MARK), pt(p, x + w / 2, MARK), pt(q, x + w / 2, MARK), pt(q, x - w / 2, MARK)], key); }
   };
-  const cross = (n: Node) => n.e.length > 2 && T.cat !== 'palya' && !T.rail && T.walk && SS.some(s => s.k === 's') && (T.fwd + T.back > 0), za = cross(na) ? 4.6 : 0, zb = cross(nb) ? 4.6 : 0, long = s1 - s0 > 13;
+  const cross = (n: Node) => n.e.length > 2 && T.cat !== 'palya' && !T.rail && !isRing(T) && T.walk && SS.some(s => s.k === 's') && (T.fwd + T.back > 0), za = cross(na) ? 4.6 : 0, zb = cross(nb) ? 4.6 : 0, long = s1 - s0 > 13;
   if (T.surface === 'aszfalt') {
     const lanes = T.fwd + T.back, ma = s0 + (long ? za : 0), mb = s1 - (long ? zb : 0);
     for (let k = 0; k < SS.length; k++) {
@@ -111,7 +113,7 @@ export function edgeMesh(net: Net, e: Edge): Geo {
     if (s.k === 's' && s.w >= 2.4 && T.speed <= 50 && !air.some(Boolean)) each(44, 17 + (k % 2) * 13, (c, i) => { const sd = s.x > 0 ? 1 : -1, x = s.x + sd * (s.w / 2 - .45), p = pt(c, x, top('s')); if (hash(i * 2.3 + e.id + k) < .6) { g.prop('bench', p[0], p[1], p[2], rotOf(c) + (sd > 0 ? 180 : 0)); const q = pt(section(net, e, Math.min(s1, c.s + 1.6)), x, top('s')); g.prop('bin', q[0], q[1], q[2]); } });
     if (s.k === 'p') each(5.6, 3, (c, i) => {
       const a = pt(c, s.x - s.w / 2, MARK), b = pt(c, s.x + s.w / 2, MARK), d = .05; g.face([[a[0] - c.dx * d, a[1] + c.dz * d, a[2]], [b[0] - c.dx * d, b[1] + c.dz * d, b[2]], [b[0] + c.dx * d, b[1] - c.dz * d, b[2]], [a[0] + c.dx * d, a[1] - c.dz * d, a[2]]], 'paint_white');
-      if (hash(i * 5.3 + e.id * 1.9 + k) < .74) { const m = section(net, e, Math.min(s1, c.s + 2.8)), p = pt(m, s.x, -.05); g.at(p[0], p[1], p[2], rotOf(m) + 90 + (s.x > 0 ? 0 : 180), () => carBox(g, 0, 0, ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c'][(hash(i + e.id * 3.7) * 8) | 0], (hash(i * 3.1 + e.id) * 3) | 0)); }
+      if (hash(i * 5.3 + e.id * 1.9 + k) < PARKED) { const m = section(net, e, Math.min(s1, c.s + 2.8)), p = pt(m, s.x, -.05); g.at(p[0], p[1], p[2], rotOf(m) + 90 + (s.x > 0 ? 0 : 180), () => carBox(g, 0, 0, ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c'][(hash(i + e.id * 3.7) * 8) | 0], (hash(i * 3.1 + e.id) * 3) | 0)); }
     }, s0 + 6, s1 - 9);
   }
   if (T.lamps) {
@@ -123,6 +125,14 @@ export function edgeMesh(net: Net, e: Edge): Geo {
       }
     });
   }
+  // ---- where to go from which lane
+  if (T.surface === 'aszfalt' && !T.rail && s1 - s0 > 26) for (const [n, m, d] of [[na, s0, 1], [nb, s1, -1]] as [Node, number, 1 | -1][]) {
+    const J = n.e.length > 2 ? net.junctions.get(n.id) : null, a = J ? J.arm(e.id) : -1; if (!J || a < 0) continue; const X = J.exits(a), L = lanesOf(T, d < 0, 'd'), R = J.lanes(a); if (!X.length || (L.length < 2 && X.every(b => R[0]?.includes(J.arms[b].e)))) continue;
+    for (const at of s1 - s0 > 60 ? [9, 27] : [9]) { const c = section(net, e, m + d * at); if (net.tunnel(e, m + d * at)) continue; L.forEach((k, i) => { const x = SS[k].x, w = new Set((R[i] ?? []).map(q => J.arm(q)).filter(b => b >= 0).map(b => J.turn(a, b))), P = (u: number, v: number): P3 => { const f = -d * u, r = -d * v; return A(c.x + c.dx * f + c.rx * (x + r), c.z + c.dz * f + c.rz * (x + r), c.y + MARK + .004); }, q = (...L: [number, number][]) => g.face(L.map(([u, v]) => P(u, v)), 'paint_white'), up = w.has(0) ? 2.3 : 1.5;
+      if (!w.size) { for (const t of [-1, 1]) q([.2, -.62 * t - .1], [.2, -.62 * t + .1], [1.8, .62 * t + .1], [1.8, .62 * t - .1]); return; }
+      q([-1.6, -.09], [-1.6, .09], [up, .09], [up, -.09]); if (w.has(0)) q([2.2, -.34], [2.2, .34], [3.3, 0]); if (w.has(-1)) { q([1.25, -.62], [1.25, 0], [1.45, 0], [1.45, -.62]); q([.95, -.6], [1.35, -1.12], [1.75, -.6]); } if (w.has(1)) { q([1.25, 0], [1.25, .62], [1.45, .62], [1.45, 0]); q([.95, .6], [1.75, .6], [1.35, 1.12]); } }); }
+  }
+  const isle = net.rings.find(r => r.edges[0] === e.id); if (isle) island(g, net, isle, e.id);
   // ---- piers and arches
   let run = -1; for (let i = 0; i <= N; i++) {
     if (i < N && deck(i) && run < 0) run = i;
@@ -140,6 +150,14 @@ export function edgeMesh(net: Net, e: Edge): Geo {
   // buffer stop at a free railway end
   for (const [n, s, d] of [[na, 0, 1], [nb, e.len, -1]] as [Node, number, number][]) if (T.rail && n.e.length === 1 && !n.ext) { const c = section(net, e, s + d * 1.2); for (const k of SS) if (k.k === 'k') { const p = pt(c, k.x, .1); g.at(p[0], p[1], p[2], rotOf(c), () => { g.box(-.3, -1.3, 0, .3, 1.3, 1.1, 'red', ''); g.box(-.35, -1.35, .5, .35, 1.35, .75, 'white', ''); }); } }
   return g;
+}
+
+/** Planted middle of a roundabout. */
+function island(g: Geo, net: Net, o: Ring, seed: number) {
+  const r = o.r0 + .05, n = Math.max(20, Math.round(r * 2.4)); if (r < 2 || o.y - ground(net, o.x, o.z) > 2.5) return; const P = (q: number, a: number, h: number): P3 => A(o.x + Math.cos(a) * q, o.z + Math.sin(a) * q, o.y + h), tau = Math.PI * 2, top = .34 + Math.min(1.1, r * .06), S: [number, number, string][] = [[r, RAISED, 'grass'], [r * .72, .3, 'grass'], [r * .5, top, 'hedge'], [r * .44, top + .02, 'soil']];
+  for (let i = 0; i < n; i++) { const a = -tau * i / n, b = -tau * (i + 1) / n; for (let k = 0; k < S.length; k++) { const [q, h, key] = S[k], N = S[k + 1]; if (N) g.face([P(q, a, h), P(q, b, h), P(N[0], b, N[1]), P(N[0], a, N[1])], N[2] === 'hedge' ? 'grass' : N[2] === 'soil' ? 'leaf' : key); else g.face([P(0, 0, h), P(q, a, h), P(q, b, h)], key); } }
+  const bed = r * .42, m = Math.round(bed * bed * 1.7), col = ['#e0496b', '#f2c94c', '#f4f0f7', '#a259c4', '#ee7b3a'], ring = Math.floor(hash(seed * 1.3) * 5); for (let i = 0; i < m; i++) { const q = bed * Math.sqrt((i + .5) / m), a = i * 2.39996, p = P(q, a, top); g.box(p[0] - .19, p[1] - .19, p[2], p[0] + .19, p[1] + .19, p[2] + .2, col[(ring + Math.floor(q / bed * 2.99)) % 5]); }
+  const t = r > 20 ? 7 : r > 14 ? 5 : r > 9 ? 3 : 0; for (let i = 0; i < t; i++) { const a = tau * i / t + .6, p = P(r * .62, a, .3); g.trees.push({ x: p[0], z: -p[1], y: p[2], kind: i % 2, s: .62 + hash(i * 3.7 + seed) * .16 }); }
 }
 
 /** Concrete mouth of a tunnel: a frame, a short gallery into the hillside and darkness behind it. `d` is the way in along the road. */
@@ -165,9 +183,6 @@ export function arms(net: Net, n: Node): Arm[] {
     return { e, T, f, c, dx: c.dx, dz: c.dz, l: f ? T.road[0] : -T.road[1], r: f ? T.road[1] : -T.road[0], ang: Math.atan2(net.out(e, n.id)[1], net.out(e, n.id)[0]), side: T.strips.some(s => s.k === 's' || s.k === 'w'), w: T.width / 2 };
   }).sort((p, q) => p.ang - q.ang);
 }
-/** Is this junction controlled by lights? */
-export function lit(net: Net, n: Node): boolean { if (n.e.length < 3 || n.ext) return false; let lanes = 0, big = 0, pal = false; for (const id of n.e) { const t = net.type(net.edges[id]!); lanes += t.fwd + t.back; if (t.cat === 'fout' || t.cat === 'kotott' || t.cat === 'gyujto') big++; if (t.cat === 'palya') pal = true; } return !pal && big >= 2 && lanes >= 8; }
-
 export function nodeMesh(net: Net, n: Node): Geo | null {
   if (n.smooth || !n.e.length || (n.ext && n.e.length === 1)) return null;
   const g = new Geo(n.id + 1), L = arms(net, n); if ((L.length === 1 && (L[0].T.rail || L[0].T.cat === 'palya')) || L.every(a => net.tunnel(a.e, a.f ? 0 : a.e.len))) return null; const low = (p: P3) => net.land.on ? Math.max(-16, Math.min(-.6, ground(net, p[0], -p[1]) - p[2] - .7)) : -.6;
@@ -183,7 +198,7 @@ export function nodeMesh(net: Net, n: Node): Geo | null {
       const R: P3[] = []; for (let j = 1; j < seg; j++) { const s = j / seg, u = 1 - s; R.push([u * u * p[0] + 2 * u * s * X + s * s * q[0], u * u * p[1] + 2 * u * s * -Z + s * s * q[1], u * p[2] + s * q[2]]); } return R;
     };
     const K = [k1, ...curve(k1, k2, 7), k2], Q = [o1, ...curve(o1, o2, 7), o2]; for (let j = 1; j < K.length - 1; j++) P.push(K[j]);
-    const walk = a.side || b.side, solid = Math.abs(a.r - a.w) > .05 || Math.abs(-b.l - b.w) > .05, m = walk ? 'pavers#cfcac2' : 'grass', H = walk || solid ? RAISED : 0, up = (p: P3, h: number): P3 => [p[0], p[1], p[2] + h];
+    const inner = isRing(a.T) && isRing(b.T), walk = !inner && (a.side || b.side), solid = Math.abs(a.r - a.w) > .05 || Math.abs(-b.l - b.w) > .05, m = walk ? 'pavers#cfcac2' : 'grass', H = walk || solid ? RAISED : 0, up = (p: P3, h: number): P3 => [p[0], p[1], p[2] + h];
     const lerp = (R: P3[], t: number): P3 => { const f = t * (R.length - 1), j = Math.min(R.length - 2, f | 0), u = f - j; return [0, 1, 2].map(q => R[j][q] + (R[j + 1][q] - R[j][q]) * u) as P3; }, M = Math.max(K.length, Q.length) - 1;
     for (let j = 0; j < M; j++) {
       const kA = lerp(K, j / M), kB = lerp(K, (j + 1) / M), qA = lerp(Q, j / M), qB = lerp(Q, (j + 1) / M); kA[2] -= h0; kB[2] -= h0;
@@ -204,8 +219,14 @@ export function nodeMesh(net: Net, n: Node): Geo | null {
   // deck under a raised junction
   if (n.y - ground(net, n.x, n.z) > .9) { const B = O.map(p => [p[0], p[1], p[2] - 1.15] as P3); for (let i = 0; i < O.length; i++) { const a = O[i], b = O[(i + 1) % O.length]; g.face([b, a, [a[0], a[1], a[2] - 1.15], [b[0], b[1], b[2] - 1.15]].reverse() as P3[], 'concrete#c3c2bc'); g.face([[c[0], c[1], c[2] - 1.15], B[i], B[(i + 1) % B.length]], 'concrete#a9a8a2'); } g.box(n.x - 1.6, -n.z - 1.6, ground(net, n.x, n.z) - .6, n.x + 1.6, -n.z + 1.6, n.y - 1.1, 'concrete#b5b3ad'); }
   if (lit(net, n)) for (const a of L) { if (!(a.f ? a.T.back : a.T.fwd)) continue; const s = signal(a); g.cyl(s.x, -s.z, a.c.y, a.c.y + 5.4, .08, 'steel_dark', .06, 6); const q = pt(a.c, a.l + 2.2, 5.3); g.tube([s.x, -s.z, a.c.y + 5.3], q, .05, 'steel_dark', 4); for (const [x, y, z] of [[s.x, -s.z, a.c.y + 3.2], [q[0], q[1], q[2] - .35]]) g.at(x, y, z, Math.atan2(-a.dz, a.dx) * 180 / Math.PI, () => g.prop('signal', .17, 0, 0, 90)); }
-  else if (n.e.length > 2 && L.some(a => a.T.lamps)) { const s = L[0], p = pt(s.c, s.w - .5, 0); g.light(p[0], p[1], 0, 14); }
+  else { const J = n.e.length > 2 ? net.junctions.get(n.id) : null; if (J && (J.mode === 'fout' || J.mode === 'stop' || J.mode === 'kor')) for (const a of L) { const q = J.arms[J.arm(a.e.id)]; if (q && !q.rank && a.T.cat !== 'gyalogos' && !a.T.rail && a.T.surface !== 'fold' && lanesOf(a.T, !a.f, 'd').length) sign(g, a, q.stop); } }
+  if (n.e.length > 2 && !lit(net, n) && L.some(a => a.T.lamps)) { const s = L[0], p = pt(s.c, s.w - .5, 0); g.light(p[0], p[1], 0, 14); }
   return g;
+}
+/** Give-way or stop sign at the right-hand kerb, facing whoever drives in. */
+function sign(g: Geo, a: Arm, stop: boolean) {
+  const s = signal(a), y = a.c.y; g.cyl(s.x, -s.z, y, y + 2.75, .045, 'steel', .045, 6); const face = (n: number, r: number, turn: number, off: number, key: string) => { const P: P3[] = []; for (let i = 0; i < n; i++) { const t = turn + i * Math.PI * 2 / n, w = Math.cos(t) * r, u = Math.sin(t) * r; P.push(A(s.x - a.c.rx * w + a.dx * off, s.z - a.c.rz * w + a.dz * off, y + 2.4 + u)); } g.face(P, key); g.face(P.slice().reverse(), '#8d9498'); };
+  if (stop) { face(8, .46, Math.PI / 8, .07, '#f4f4f2'); face(8, .41, Math.PI / 8, .08, '#c4202b'); const b = (w0: number, w1: number, u0: number, u1: number) => g.face([[w0, u0], [w1, u0], [w1, u1], [w0, u1]].map(([w, u]) => A(s.x - a.c.rx * w + a.dx * .09, s.z - a.c.rz * w + a.dz * .09, y + 2.4 + u)), '#f4f4f2'); b(-.28, .28, -.07, .07); } else { face(3, .56, -Math.PI / 2, .07, '#c4202b'); face(3, .36, -Math.PI / 2, .08, '#f4f4f2'); }
 }
 /** Traffic-light pole beside the incoming lanes of an arm (their right-hand kerb is the arm's left side seen from the node). */
 export const signal = (a: Arm) => { const x = a.l - .45; return { x: a.c.x + a.c.rx * x, z: a.c.z + a.c.rz * x }; };

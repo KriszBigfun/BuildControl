@@ -40,7 +40,7 @@ describe('road network', () => {
   it('routes and respects one-way streets', () => {
     const n = net(); road(n, -200, 0, 0, 0, 'egyiranyu'); road(n, -200, 0, -200, 100); road(n, -200, 100, 0, 100); road(n, 0, 100, 0, 0);
     const at = (x: number, z: number) => [...n.allNodes()].find(q => Math.hypot(q.x - x, q.z - z) < 1)!.id, w = (e: { t: string; len: number }, f: boolean) => (f ? ROAD[e.t].fwd : ROAD[e.t].back) ? e.len : Infinity;
-    expect(n.search([[at(-200, 0), 0]], w).d[at(0, 0)]).toBeCloseTo(200, 0); const back = n.search([[at(0, 0), 0]], w); expect(back.d[at(-200, 0)]).toBeCloseTo(400, 0); expect(n.path(back.via, at(-200, 0)).length).toBe(3);
+    expect(n.search([[at(-200, 0), 0]], w).d[at(0, 0)]).toBeCloseTo(200, 0); const back = n.search([[at(0, 0), 0]], w); expect(back.d[at(-200, 0)]).toBeCloseTo(400, 0); expect(n.path(back, at(-200, 0)).length).toBe(3);
   });
   it('survives removal and keeps the raster clean', () => {
     const n = net(); road(n, -200, 0, 0, 0); road(n, -100, -100, -100, 100); for (const e of [...n.all()]) n.removeEdge(e.id); n.settle(); expect(count(n)).toEqual([0, 0]); expect(n.road.some(v => v)).toBe(false);

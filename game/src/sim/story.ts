@@ -1,5 +1,6 @@
 // The campaign: eight chapters about Újrév, a town rebuilding after a flood. State lives in game.extra.story and is saved with the city.
 import { DEF } from '../data/buildings';
+import { CALM } from './clock';
 import { fmt, type Game } from './game';
 import { shore } from './map';
 
@@ -15,7 +16,7 @@ export interface Line { who: Who; text: string; /** What the voice says when the
 export interface Option { label: string; hint: string; flag: string; run?: (g: Game) => void; reply: Line[] }
 export interface Goal { text: string; now: number; need: number; money?: boolean; pct?: boolean; /** Advisor command that helps with this goal. */ go?: string }
 export interface Chapter { title: string; intro: Line[]; choice?: { ask: Line; options: Option[] }; goals: (g: Game, s: State) => Goal[]; done: Line[]; reward: number }
-export interface State { ch: number; phase: 'intro' | 'play' | 'done' | 'end'; flags: string[]; since: number; flood?: number; lost?: number; hold?: number; road?: number }
+export interface State { ch: number; phase: 'intro' | 'play' | 'rest' | 'end'; flags: string[]; since: number; /** Clock when the chapter began, and when the next one will. */ from?: number; next?: number; flood?: number; lost?: number; hold?: number; road?: number }
 export interface Scene { title: string; lines: Line[]; choice?: Chapter['choice']; end?: boolean; reward?: number }
 
 const has = (g: Game, id: string) => [...g.all()].filter(b => b.def === id && b.built >= 1).length;
@@ -24,6 +25,8 @@ const cov = (g: Game, i: number) => { let s = 0, n = 0; for (const b of g.all())
 export function across(g: Game): number { let n = 0; for (const b of g.all()) if (b.pop && b.x > -100) { let wet = false; for (let i = 1; i < 60 && !wet; i++) wet = shore(g.map, -760 + (b.x + 760) * i / 60, b.z) < 0; if (wet) n += b.pop; } return n; }
 const roadLen = (g: Game) => { let s = 0; for (const e of g.net.all()) if (!g.nodeExt(e)) s += e.len; return s; };
 const met = (q: Goal) => q.now >= q.need;
+/** Hours of quiet between two chapters, and from the flood warning to the flood. */
+export const REST = 6, WARNING = 48;
 
 export const CHAPTERS: Chapter[] = [
   { title: 'Az árvíz után', reward: 200,
@@ -85,7 +88,7 @@ export const CHAPTERS: Chapter[] = [
       { label: 'Elfogadjuk Bárdos ajánlatát', hint: 'A tartozás eltűnik, de lekötelezettje leszel', flag: 'adu', reply: [{ who: 'viktor', text: 'Örülök, hogy értjük egymást. A papírokat már elő is készítettem.' }, { who: 'nora', text: 'Kár. Ezt most kénytelen leszek megírni.' }] },
       { label: 'Kifizetjük a saját pénzünkből', hint: '-1800 M Ft, de senkinek nem tartozunk', flag: 'onallo', run: g => g.exp('hitel', 1800), reply: [{ who: 'ilona', text: 'Fájni fog. De legalább a mi fájdalmunk.' }, { who: 'gergo', text: 'A költségvetés paneljén átnézhetjük az adókat és a kiadásokat. Hitelt is ott lehet felvenni.' }] },
     ] },
-    goals: g => [{ text: 'Legyen havi 60 M Ft többlet', now: Math.max(0, g.balance()), need: 60, money: true, go: 'panel:penz/adok' }, { text: 'Legyen 1000 M Ft tartalék', now: Math.max(0, g.money), need: 1000, money: true, go: 'panel:penz/adok' }, { text: 'Érd el a 3500 lakost', now: g.pop, need: 3500, go: 'zone:R' }],
+    goals: g => [{ text: 'Legyen óránként 60 M Ft többlet', now: Math.max(0, g.balance()), need: 60, money: true, go: 'panel:penz/adok' }, { text: 'Legyen 1000 M Ft tartalék', now: Math.max(0, g.money), need: 1000, money: true, go: 'panel:penz/adok' }, { text: 'Érd el a 3500 lakost', now: g.pop, need: 3500, go: 'zone:R' }],
     done: [{ who: 'ilona', text: 'Zöld számok. Kétszer is átszámoltam, mert nem hittem el.' }] },
   { title: 'Választás', reward: 1500,
     intro: [
@@ -96,11 +99,11 @@ export const CHAPTERS: Chapter[] = [
       { label: 'Jelenjen meg a cikk', hint: 'Bárdos kivonul: -700 M Ft, de a lakosok bíznak benned', flag: 'igaz', run: g => { g.exp('egyeb', 700); g.mood = Math.min(1.25, g.mood + .12); }, reply: [{ who: 'nora', text: 'Köszönöm. A többi már a dolgom.' }, { who: 'viktor', text: 'Ezt meg fogja bánni. Nem fenyegetés. Tapasztalat.' }] },
       { label: 'Maradjon csendben', hint: '+1500 M Ft Bárdostól, de a hír egyszer kiderül', flag: 'csend', run: g => { g.inc('jutalom', 1500); g.mood = Math.max(.75, g.mood - .06); }, reply: [{ who: 'viktor', text: 'Kellemes önnel dolgozni.' }, { who: 'nora', text: 'Azt hittem, ön más.' }] },
     ] },
-    goals: g => [{ text: 'Legyen legalább 60% az elégedettség', now: g.hap / 100, need: .6, pct: true }, { text: 'A munkanélküliség legyen 12% alatt', now: g.unemp <= .12 ? 1 : 0, need: 1, go: 'zone:I' }, { text: 'Érd el az 5000 lakost', now: g.pop, need: 5000, go: 'zone:R' }],
+    goals: g => [{ text: 'Nyerd meg a választást', now: (g.extra.council as { story?: number } | undefined)?.story ? 1 : 0, need: 1, go: 'panel:hivatal/kampany' }, { text: 'Legyen legalább 60% az elégedettség', now: g.hap / 100, need: .6, pct: true }, { text: 'A munkanélküliség legyen 12% alatt', now: g.unemp <= .12 ? 1 : 0, need: 1, go: 'zone:I' }, { text: 'Érd el az 5000 lakost', now: g.pop, need: 5000, go: 'zone:R' }],
     done: [{ who: 'ilona', text: 'Megszámoltuk. Kétszer. Maradunk, polgármester.' }] },
   { title: 'Az új árvíz', reward: 2500,
     intro: [
-      { who: 'gergo', text: 'Az északi vízmércék hatvan centivel a rekord fölött vannak. Száz napunk van, talán kevesebb. A víz visszajön.' },
+      { who: 'gergo', text: 'Az északi vízmércék hatvan centivel a rekord fölött vannak. Két napunk van, talán kevesebb. A víz visszajön.' },
       { who: 'ilona', text: 'Kórház, tűzoltók, tartalék. Ezúttal nem futunk el előle.' },
       { who: 'feri', text: 'Hozok homokzsákot. Tudom, hol gyenge a gát. Hetven évig rajta ültem.' },
     ],
@@ -108,24 +111,24 @@ export const CHAPTERS: Chapter[] = [
       { label: 'Megépítjük a gátat', hint: '-2500 M Ft, a legtöbb parti ház megmenekül', flag: 'gat', run: g => g.exp('epitkezes', 2500), reply: [{ who: 'gergo', text: 'Holnap reggel indulnak a gépek.' }] },
       { label: 'A mentésre készülünk', hint: 'A pénz marad, de a parti sáv elveszhet', flag: 'mentes', reply: [{ who: 'ilona', text: 'Akkor kopogtatok minden ajtón a parton. Egyenként.' }] },
     ] },
-    goals: (g, s) => [{ text: 'Építs kórházat', now: has(g, 'korhaz') + has(g, 'klinika'), need: 1, go: 'build:korhaz' }, { text: 'Érje el a tűzvédelem a lakosok 55%-át', now: cov(g, 0), need: .55, pct: true, go: 'build:tuzoltosag' }, { text: 'Legyen 800 M Ft tartalék', now: Math.max(0, g.money), need: 800, money: true, go: 'panel:penz/adok' }, { text: 'Készülj, amíg meg nem jön a víz (nap)', now: Math.min(100, g.day - s.since), need: 100 }],
+    goals: (g, s) => [{ text: 'Építs kórházat', now: has(g, 'korhaz') + has(g, 'klinika'), need: 1, go: 'build:korhaz' }, { text: 'Érje el a tűzvédelem a lakosok 55%-át', now: cov(g, 0), need: .55, pct: true, go: 'build:tuzoltosag' }, { text: 'Legyen 800 M Ft tartalék', now: Math.max(0, g.money), need: 800, money: true, go: 'panel:penz/adok' }, { text: 'Készülj, amíg meg nem jön a víz (óra)', now: Math.min(WARNING, g.clock - (s.from ?? g.clock)), need: WARNING }],
     done: [] },
 ];
 
 export class Story {
   queue: Scene[] = [];
-  constructor(public g: Game) { if (!g.extra.story) g.extra.story = { ch: 0, phase: 'intro', flags: [], since: g.day, road: roadLen(g) } satisfies State; if (this.s.phase === 'intro') this.open(); }
+  constructor(public g: Game) { if (!g.extra.story) g.extra.story = { ch: 0, phase: 'intro', flags: [], since: g.day, from: g.clock, road: roadLen(g) } satisfies State; g.pace = CALM; this.s.from ??= g.clock; if (this.s.phase === 'intro') this.open(); }
   get s(): State { return this.g.extra.story as State; }
   get chapter(): Chapter | undefined { return CHAPTERS[this.s.ch]; }
   goals(): Goal[] { return this.s.phase === 'play' && this.chapter ? this.chapter.goals(this.g, this.s) : []; }
   private open() { const c = this.chapter; if (c) this.queue.push({ title: `${this.s.ch + 1}. fejezet: ${c.title}`, lines: c.intro, choice: c.choice }); }
   /** The player closed the opening scene of a chapter, possibly after a decision. */
-  begin() { if (this.s.phase === 'intro') { this.s.phase = 'play'; this.s.since = this.g.day; } }
+  begin() { if (this.s.phase === 'intro') { this.s.phase = 'play'; this.s.since = this.g.day; this.s.from = this.g.clock; } }
   choose(o: Option) { if (this.s.flags.includes(o.flag)) return; this.s.flags.push(o.flag); o.run?.(this.g); }
-  /** Daily check. */
+  /** Looks at the goals after every step. */
   tick() {
-    const s = this.s, c = this.chapter; if (s.phase !== 'play' || !c || this.g.over) return; const G = this.goals(); if (!G.every(met)) { s.hold = 0; if (s.ch === 7 && this.g.day - s.since > 220) this.flood(); return; }
-    s.hold = (s.hold ?? 0) + 1; if (s.hold < 3) return; s.hold = 0; if (s.ch === 7) { this.flood(); return; } if (c.reward) this.g.inc('jutalom', c.reward); this.queue.push({ title: `Teljesítve: ${c.title}`, lines: this.after(s.ch), reward: c.reward }); s.ch++; s.phase = 'intro'; this.open();
+    const s = this.s, c = this.chapter; if (s.phase === 'rest' && this.g.clock >= (s.next ?? 0) && !this.queue.length) { s.phase = 'intro'; this.open(); return; } if (s.phase !== 'play' || !c || this.g.over) return; const G = this.goals(); if (!G.every(met)) { s.hold = 0; if (s.ch === 7 && this.g.clock - s.from! > WARNING * 2) this.flood(); return; }
+    s.hold = (s.hold ?? 0) + 1; if (s.hold < CALM / 2) return; s.hold = 0; if (s.ch === 7) { this.flood(); return; } if (c.reward) this.g.inc('jutalom', c.reward); this.queue.push({ title: `Teljesítve: ${c.title}`, lines: this.after(s.ch), reward: c.reward }); s.ch++; s.phase = 'rest'; s.next = this.g.clock + REST;
   }
   private after(ch: number): Line[] {
     const L = [...CHAPTERS[ch].done], f = this.s.flags; if (ch === 2) L.push(f.includes('acel') ? { who: 'gergo', text: 'A levegőmérő viszont pirosat mutat. Fásítsunk, vagy szereljünk szűrőt.' } : { who: 'feri', text: 'A kenyérnek pedig illata van. Kifogtunk a füstön.' });

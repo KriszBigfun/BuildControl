@@ -73,7 +73,7 @@ export class Transit {
     if (!src.length) return null;
     const r = this.net.search(src, w), da = r.d[B.a] + inF * b.s / B.len, db = r.d[B.b] + inB * (1 - b.s / B.len);
     const best = Math.min(Number.isFinite(da) ? da : Infinity, Number.isFinite(db) ? db : Infinity); if (!Number.isFinite(best)) return null;
-    const fwd = da <= db, mid = this.net.path(r.via, fwd ? B.a : B.b), start = mid.length ? (mid[0][1] ? this.net.edges[mid[0][0]]!.a : this.net.edges[mid[0][0]]!.b) : fwd ? B.a : B.b, outF = start === A.b && Number.isFinite(wf) && !(start === A.a && wb < wf);
+    const fwd = da <= db, mid = this.net.path(r, fwd ? B.a : B.b), start = mid.length ? (mid[0][1] ? this.net.edges[mid[0][0]]!.a : this.net.edges[mid[0][0]]!.b) : fwd ? B.a : B.b, outF = start === A.b && Number.isFinite(wf) && !(start === A.a && wb < wf);
     const path: [number, boolean][] = [[A.id, outF], ...mid, [B.id, fwd]], len = path.reduce((s, [id]) => s + this.net.edges[id]!.len, 0) - (outF ? a.s : A.len - a.s) - (fwd ? B.len - b.s : b.s);
     return { path, s0: a.s, s1: b.s, len, time: best + 18 };
   }
