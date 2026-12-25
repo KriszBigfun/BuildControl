@@ -4,7 +4,7 @@ import { ROAD } from '../data/roads';
 import type { Game } from './game';
 
 export class Mayor {
-  log: string[] = []; private ring = 0; private was = 0; private ind = 0;
+  log: string[] = []; ring = 0; was = 0; ind = 0;
   constructor(public g: Game, public ox: number, public oz: number) { this.lines = this.plan(); }
   road(x0: number, z0: number, x1: number, z1: number, t: string, c?: [number, number]): boolean { const n = this.g.net, a = n.snap(x0, z0, 0), b = n.snap(x1, z1, 0), p = n.plan(a, b, c?.[0] ?? (a.x + b.x) / 2, c?.[1] ?? (a.z + b.z) / 2, ROAD[t]); const ok = this.g.buildRoad(p); if (!ok) this.log.push(`road ${t} ${x0},${z0}-${x1},${z1}: ${p.why || 'pénz'}`); return ok; }
   /** Streets this town will still need: [x0, z0, x1, z1, type]. Buildings must not block them. */
@@ -15,7 +15,7 @@ export class Mayor {
     for (const k of [176, 264, 352, 440, 528]) L.push([x + 80, z + k, x - 520, z + k, 'lako_park']); for (let n = 1; n <= 5; n++) L.push([x + 80 - n * 120, z + 176, x + 80 - n * 120, z + 528, 'gyujto_fa']); return L;
   }
   private lines: ReturnType<Mayor['plan']>;
-  private blocks(id: string, m: { x: number; z: number; rot: number }): boolean {
+  protected blocks(id: string, m: { x: number; z: number; rot: number }): boolean {
     const l = DEF[id].lot, W = l[0] * 4 - .3, D = l[1] * 4 - .3, c = Math.cos(m.rot), s = Math.sin(m.rot), nu = Math.ceil(W / 2), nv = Math.ceil(D / 2);
     for (let i = -nu; i <= nu; i++) for (let j = -nv; j <= nv; j++) { const u = W * i / nu, v = D * j / nv, X = m.x + u * c + v * s, Z = m.z - u * s + v * c; for (const [a, b, e, f, t] of this.lines) { const w = ROAD[t].width / 2 - .1; if (X > Math.min(a, e) - w && X < Math.max(a, e) + w && Z > Math.min(b, f) - w && Z < Math.max(b, f) + w) return true; } } return false;
   }

@@ -1,7 +1,7 @@
 """Packs the rendered pictures into sprite sheets the game loads.   python -m modern.sheet <render dir> <game/public/art>"""
 import glob, json, os, sys
 from PIL import Image, ImageEnhance
-src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); IDX = {}
+src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); ART = os.path.join(out, '..', '..', 'src', 'ui', 'art.json'); IDX = json.load(open(ART)) if os.path.exists(ART) else {}  # sheets without new pictures stay as they are
 
 
 def pop(im, sat, con, br=1.0):
@@ -20,4 +20,4 @@ if g('tr'): sheet('utak', g('tr'), 176, 132, 8, 1.15, 1.08, 1.0, 80)
 if g('ic'): sheet('ikonok', g('ic'), 96, 96, 8, 1.55, 1.14, .96, 86)
 if g('pe'): sheet('arcok', g('pe'), 256, 256, 4, 1.35, 1.10, .97, 84)
 if os.path.exists(f'{src}/key/key.png') and '--key' in sys.argv: pop(Image.open(f'{src}/key/key.png').convert('RGBA'), 1.2, 1.08).save(f'{out}/cim.webp', quality=82, method=6); print('cim', os.path.getsize(f'{out}/cim.webp') // 1024, 'KB')
-json.dump(IDX, open(os.path.join(out, '..', '..', 'src', 'ui', 'art.json'), 'w'))
+json.dump(IDX, open(ART, 'w'))

@@ -58,6 +58,21 @@ def _(p):
 @icon('penz', -62, 26)
 def _(p):
     for x, y, n in ((-.55, .25, 5), (.72, -.25, 3)): [p.cyl((x + .03 * math.sin(i * 2), y, i * .24), (x + .03 * math.sin(i * 2), y, i * .24 + .22), .72, 'gold#f0b93c', n=40, bevel=.05) for i in range(n)]
+@icon('napom', -68, 24)
+def _(p):
+    p.box(-1.3, -.3, 0, 1.3, .3, 2.3, 'paint#f4f1ea', .1); p.box(-1.32, -.34, 1.75, 1.32, .34, 2.34, 'paint#f2734e', .1); [p.cyl((x, -.05, 2.15), (x, -.05, 2.62), .09, 'steel', n=16, bevel=.03) for x in (-.7, .7)]
+    for i, (x, z) in enumerate([(x, z) for z in (1.22, .72, .22) for x in (-.98, -.42, .14, .70)]): p.box(x, -.36, z, x + .34, -.28, z + .32, 'paint#3f9be0' if i == 6 else 'paint#c5ccd2', .03)
+@icon('partom', -64, 14)
+def _(p):
+    p.cyl((-.95, 0, 0), (-.95, 0, 2.9), .09, 'steel', n=18, bevel=.03); p.ball(-.95, 0, 2.95, .16, 'gold#f0b93c', n=3); p.cyl((-.95, 0, 0), (-.95, 0, .16), .55, 'graphite', n=32, bevel=.05)
+    N = 14; A = [(-.88 + 2.3 * i / N, .20 * math.sin(i / N * 5.6)) for i in range(N + 1)]; p.loft([[(x, y - .05, 1.32), (x, y + .05, 1.32), (x, y + .05, 2.72), (x, y - .05, 2.72)] for x, y in A], 'paint#3f9be0')
+    p.cyl((.22, -.36, 2.02), (.22, .02, 2.02), .36, 'white', n=30, bevel=.03)
+@icon('hivatal', -62, 26)
+def _(p):
+    p.cyl((0, 0, 0), (0, 0, .30), 1.15, 'paint#8a5a34', n=44, bevel=.07); p.cyl((0, 0, .30), (0, 0, .42), .86, 'paint#b67c4a', n=44, bevel=.05)
+    a, b = (-.72, -.1, 1.12), (.72, .1, 1.42); p.cyl(a, b, .44, 'paint#b67c4a', n=32, bevel=.05)
+    for t in (.10, .82): q = [a[i] + (b[i] - a[i]) * t for i in range(3)]; r = [a[i] + (b[i] - a[i]) * (t + .08) for i in range(3)]; p.cyl(tuple(q), tuple(r), .47, 'gold#f0b93c', n=32, bevel=.02)
+    p.cyl((.02, .1, 1.35), (-.35, 1.75, 2.35), .11, 'paint#8a5a34', r1=.15, n=20, bevel=.03)
 @icon('lakos', -72, 12)
 def _(p):
     for x, y, s, c in ((-.62, .5, .86, '#4a9be8'), (.62, .5, .86, '#5fbf6a'), (0, -.2, 1.05, '#f2734e')): p.ball(x, y, 1.72 * s, .42 * s, 'skin', n=3); p.cyl((x, y, 0), (x, y, 1.18 * s), .58 * s, 'paint' + c, r1=.34 * s, n=30, bevel=.14 * s)

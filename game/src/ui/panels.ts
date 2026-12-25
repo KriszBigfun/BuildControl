@@ -16,13 +16,14 @@ import { bars, lineChart, parts } from './chart';
 import { button, clamp, el, esc, icon, meter, num, pct, slider } from './dom';
 import { BuildTool, junctionName, LineTool, MODE, problemsOf, RoadTool } from './tools';
 import { dwellers, folks, person } from './folk';
+import { club, mine } from './life';
 import type { UI } from './ui';
 
 export interface Panel { title: string; html: string; after?: (root: HTMLElement) => void }
 type PanelFn = (ui: UI) => Panel;
 const tabs = (act: string, now: string, L: [string, string][]) => `<div class="tabs" role="tablist">${L.map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === now}" data-a="${act}" data-v="${k}">${n}</button>`).join('')}</div>`;
 /** The pages behind the City button. */
-export const HUB: Partial<Record<PanelId, [string, string]>> = { penz: ['wallet', 'Pénz'], hivatal: ['landmark', 'Hivatal'], lakok: ['users', 'Lakók'], kerulet: ['map', 'Kerületek'], stat: ['chart-line', 'Adatok'], hirek: ['newspaper', 'Hírek'] };
+export const HUB: Partial<Record<PanelId, [string, string]>> = { penz: ['wallet', 'Pénz'], hivatal: ['landmark', 'Hivatal'], lakok: ['users', 'Lakók'], kerulet: ['map', 'Kerületek'], stat: ['chart-line', 'Adatok'], hirek: ['newspaper', 'Hírek'], napom: ['user', 'Én'] };
 const live = (ui: UI, key: string, fn: () => string) => { ui.live[key] = fn; return `<span data-l="${key}">${fn()}</span>`; };
 const row = (k: string, v: string) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
 export { date };
@@ -36,7 +37,7 @@ const BUD: Record<BudKey, string> = { oktatas: 'Oktatás', egeszseg: 'Egészség
 
 // ---- money ---------------------------------------------------------------------
 const money: PanelFn = ui => {
-  const g = ui.g, t = ui.tab.penz ?? 'mérleg'; const all = ui.pro || ui.wide || t === 'kiadas' || t === 'piac'; let h = tabs('tab:penz', t, [['mérleg', 'Mérleg'], ['adok', 'Adók'], ['hitel', 'Hitelek'], ...(all ? [['kiadas', 'Kiadások'], ['piac', 'Kereskedelem']] as [string, string][] : [])]);
+  const g = ui.g, t = ui.tab.penz ?? 'mérleg'; const all = ui.pro || ui.wide || t === 'kiadas' || t === 'piac'; if (ui.life.guest && t !== 'piac') ui.tab.penz = 'mérleg'; let h = ui.life.guest ? tabs('tab:penz', t, [['mérleg', 'Mérleg'], ['piac', 'Kereskedelem']]) : tabs('tab:penz', t, [['mérleg', 'Mérleg'], ['adok', 'Adók'], ['hitel', 'Hitelek'], ...(all ? [['kiadas', 'Kiadások'], ['piac', 'Kereskedelem']] as [string, string][] : [])]);
   if (t === 'mérleg') {
     const L = g.hist.length ? g.last : g.led, I = Object.entries(L.in).filter(q => q[1] >= .05).sort((a, b) => b[1] - a[1]).map(([k, v]) => [IN[k] ?? k, v] as [string, number]), O = Object.entries(L.out).filter(q => q[1] >= .05).sort((a, b) => b[1] - a[1]).map(([k, v]) => [OUT[k] ?? k, v] as [string, number]);
     h += `<div class="figure"><b class="${g.balance(L) < 0 ? 'neg' : ''}">${g.balance(L) >= 0 ? '+' : ''}${esc(fmt(Math.round(g.balance(L))))}</b><small>${g.hist.length ? 'az előző óra eredménye, építkezés nélkül' : 'eddigi eredmény ebben az órában, építkezés nélkül'}</small></div><h3>Bevételek</h3>${I.length ? bars(I, fmt, 'in') : '<p>Még nincs bevétel. Az első lakók beköltözése után jönnek az adók.</p>'}<h3>Kiadások</h3>${O.length ? bars(O, fmt, 'out') : '<p>Még nincs kiadás.</p>'}`;
@@ -45,7 +46,7 @@ const money: PanelFn = ui => {
   if (t === 'kiadas') h += `<p>A nagyobb keret erősebb szolgáltatást ad, de többe kerül.</p>${(Object.keys(BUD) as BudKey[]).map(k => `<label class="slide"><span>${BUD[k]}</span>${slider(`bud:${k}`, g.bud[k], 50, 150, 5, `${BUD[k]} költségkerete`)}<output>${g.bud[k]}%</output></label>`).join('')}`;
   if (t === 'hitel') h += LOANS.map(L => { const l = g.loans.find(q => q.id === L.id), open = g.open(L.unlock), total = L.sum * (1 + L.rate * L.hours / 24); return `<div class="item"><div><b>${L.name}</b><small>${l ? `Hátralék ${fmt(Math.round(l.left))}, óránként ${fmt(Math.round(l.pay * 10) / 10)}` : `${fmt(L.sum)}, ${span(L.hours)} alatt visszafizetendő ${fmt(Math.round(total))}`}</small></div>${l ? button('repay', L.id, 'Visszafizetem', '', g.money < l.left ? 'disabled' : '') : button('borrow', L.id, open ? 'Felveszem' : `${num(L.unlock)} lakostól`, 'main', open ? '' : 'disabled')}</div>`; }).join('');
   if (t === 'piac') h += `<p>Ami helyben készül, azt nem kell behozni. A felesleget a város eladja.</p><div class="scroll"><table><thead><tr><th>Áru</th><th>Készlet</th><th>Gyártás</th><th>Fogyasztás</th><th>Kivitel</th></tr></thead><tbody>${(Object.keys(GOODS) as (keyof typeof GOODS)[]).map(k => { const f = g.flow[k]; return `<tr><th scope="row">${GOODS[k].name}</th><td>${num(g.stock[k])}</td><td>${num(f.made)}</td><td>${num(f.used)}</td><td class="${f.net < -.5 ? 'neg' : ''}">${f.net > .5 ? '+' : ''}${num(f.net)}</td></tr>`; }).join('')}</tbody></table></div><small>Tonna, az elmúlt óra átlaga. A negatív kivitel behozatal.</small>`;
-  if (!ui.pro) h += `<div class="acts foot">${button('moretab', '', all ? `${icon('minus')} Kevesebb` : `${icon('plus')} Kiadások és kereskedelem`)}</div>`;
+  if (ui.life.guest) h += '<p>A kasszáról a polgármester dönt. Javaslatot a testületben adhatsz be.</p>'; else if (!ui.pro) h += `<div class="acts foot">${button('moretab', '', all ? `${icon('minus')} Kevesebb` : `${icon('plus')} Kiadások és kereskedelem`)}</div>`;
   return { title: 'Városi pénzügyek', html: h };
 };
 
@@ -73,7 +74,7 @@ const lineBody = (ui: UI, l: Line) => {
 };
 const transit: PanelFn = ui => {
   const g = ui.g, L = [...g.tr.allLines()];
-  return { title: 'Járatok', html: `<p>Válassz járműfajtát, majd kattints sorban a megállókra. A sűrű, gyors és olcsó járat vonzza az utasokat.</p><div class="modes">${(Object.keys(MODES) as Mode[]).map(m => { const o = g.open(MODES[m].unlock); return button('newline', m, `${icon(o ? MODE_ICON[m] : 'lock')}<span>${MODES[m].name}</span>${o ? '' : `<small>${num(MODES[m].unlock)} lakos</small>`}`, '', o ? '' : 'disabled'); }).join('')}</div>
+  return { title: 'Járatok', html: `<p class="${ui.life.guest ? 'off' : ''}">Válassz járműfajtát, majd kattints sorban a megállókra. A sűrű, gyors és olcsó járat vonzza az utasokat.</p><div class="modes">${(Object.keys(MODES) as Mode[]).map(m => { const o = g.open(MODES[m].unlock); return button('newline', m, `${icon(o ? MODE_ICON[m] : 'lock')}<span>${MODES[m].name}</span>${o ? '' : `<small>${num(MODES[m].unlock)} lakos</small>`}`, '', o ? '' : 'disabled'); }).join('')}</div>
     <div class="modes two">${([['busz', 'Helyközi busz', 'buszpályaudvar kell', 'buszpalyaudvar'], ['vonat', 'Távolsági vonat', 'vasútállomás kell', 'vasutallomas']] as [Mode, string, string, string][]).map(([m, n, need]) => { const ok = g.terminals(m).length > 0 && g.open(MODES[m].unlock); return button('regional', m, `${icon(ok ? MODE_ICON[m] : 'lock')}<span>${n}</span>${ok ? '' : `<small>${need}</small>`}`, '', ok ? 'title="Járat a szomszédos városokba: ingázókat és turistákat hoz"' : 'disabled'); }).join('')}</div>
     ${g.region > 1 ? row('Utas a régióból naponta', live(ui, 'region', () => num(g.region))) : ''}
     ${L.length ? `<div class="figure"><b>${live(ui, 'riders', () => num([...g.tr.allLines()].reduce((q, l) => q + l.riders, 0)))}</b><small>utas naponta, az utazások ${live(ui, 'shareT', () => pct(g.share.tomeg))}-a</small></div>` : '<p>Még nincs járat a városban.</p>'}
@@ -119,7 +120,7 @@ const plan: PanelFn = ui => {
 
 const building: PanelFn = ui => {
   const g = ui.g, b = g.blds[ui.sel]; if (!b) return { title: 'Épület', html: '<p>Ez az épület már nem áll.</p>' };
-  const d = DEF[b.def], t = ui.tab.epulet ?? 'adat', look = g.looks(b), k = `b${b.id}`; let h = `${sprite('epuletek', b.def, 'hero')}<div class="who"><small>${esc(g.street(b.e))}${b.own ? '' : ', magántulajdon'}</small><span class="stars" aria-label="${b.level}. szint">${[1, 2, 3, 4, 5].map(i => icon('star', i <= b.level ? 'full' : '')).join('')}</span></div>${tabs('tab:epulet', t, [['adat', 'Adatok'], ['kulso', 'Megjelenés'], ['bovit', 'Bővítés']])}`;
+  const d = DEF[b.def], t = ui.life.guest ? 'adat' : ui.tab.epulet ?? 'adat', look = g.looks(b), k = `b${b.id}`; let h = `${sprite('epuletek', b.def, 'hero')}<div class="who"><small>${esc(g.street(b.e))}${b.own ? '' : ', magántulajdon'}</small><span class="stars" aria-label="${b.level}. szint">${[1, 2, 3, 4, 5].map(i => icon('star', i <= b.level ? 'full' : '')).join('')}</span></div>${ui.life.guest ? '' : tabs('tab:epulet', t, [['adat', 'Adatok'], ['kulso', 'Megjelenés'], ['bovit', 'Bővítés']])}`;
   if (t === 'adat') {
     const cat = live(ui, k + 'p', () => b.prob.length ? `<ul class="probs">${problemsOf(b).map(q => `<li>${icon('triangle-alert')} ${q}</li>`).join('')}</ul>` : (d.stats.svc || d.stats.power || d.stats.water || d.stats.sewage) && b.load > 1 ? `<ul class="probs"><li>${icon('triangle-alert')} Túlterhelt. Bővítsd, vagy építs mellé még egyet.</li></ul>` : `<p class="good">${icon('check')} Minden rendben.</p>`);
     h += b.built < 1 ? row('Építkezés', live(ui, k + 'e', () => pct(b.built))) : cat; if (d.stats.homes) h += row('Lakók', live(ui, k + 'l', () => `${num(b.pop)} / ${num(g.capHome(b))}`)); if (d.stats.jobs) h += row('Dolgozók', live(ui, k + 'w', () => `${num(b.work)} / ${num(g.capJob(b))}`));
@@ -190,7 +191,7 @@ const radio: PanelFn = ui => {
     ${on('helper', 'Tanácsadók beszélnek', 'Szólnak, ha baj van vagy valami elkészült.')}${on('ads', 'Reklámok a rádióban', 'Kitalált helyi hirdetések.')}${on('subs', 'Feliratok', 'A rádió és a tanácsadók szövege is olvasható.')}` };
 };
 
-export const PANELS = { radio, penz: money, stat: stats, jaratok: transit, hivatal: hall, kerulet: districts, hirek: news, terv: plan, epulet: building, lakok: folks, szemely: person, ut: road, csomopont: junction, tervezo: designer, beall: settings, rangok: ranks };
+export const PANELS = { radio, penz: money, stat: stats, jaratok: transit, hivatal: hall, kerulet: districts, hirek: news, terv: plan, epulet: building, lakok: folks, szemely: person, ut: road, csomopont: junction, tervezo: designer, beall: settings, rangok: ranks, napom: mine, partom: club };
 export type PanelId = keyof typeof PANELS;
 export const isPlacing = (ui: UI) => ui.tool instanceof BuildTool || ui.tool instanceof RoadTool || ui.tool instanceof LineTool;
 export { clamp, el, ROAD, MODE_ICON };

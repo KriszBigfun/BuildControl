@@ -13,7 +13,7 @@ export const weekday = (clock: number) => dayOf(clock) % 7;
 export const weekend = (clock: number) => weekday(clock) > 4;
 export interface Citizen { id: number; seed: number; sex: Sex; name: string; /** Day of birth; most were born before the town was founded. */ born: number; home: number; job: number; mate?: number; kids?: number[]; /** Came to town on this day. */ since: number; /** What has happened to them. */ log: [number, string][]; star?: boolean; /** Clothes and colours chosen by the player. */ fix?: Look }
 export type Act = 'alszik' | 'otthon' | 'munka' | 'iskola' | 'vasarlas' | 'sport' | 'seta' | 'kave' | 'vendeg' | 'program' | 'orvos' | 'kutya';
-export interface Item { from: number; act: Act; /** Building; 0 is out in the streets. */ at: number }
+export interface Item { from: number; act: Act; /** Building; 0 is out in the streets. */ at: number; /** What to call it when it is something special. */ say?: string }
 export interface State { L: Citizen[]; n: number; seed: number; hour: number }
 export interface Trip { c: Citizen; from: number; to: number; act: Act; t: number; d: number }
 export type Life = { c: Citizen; text: string; end?: boolean };
@@ -36,6 +36,8 @@ const usable = (b: Bld | undefined): b is Bld => !!b && b.built >= 1 && !b.dead 
 export class Folk {
   /** Life events of people the player follows. */
   news: Life[] = [];
+  /** The day of the player's own character is planned elsewhere. */
+  own?: (c: Citizen, day: number, base: Item[]) => Item[] | null;
   private spots = { at: -1, v: new Map<string, Bld[]>() }; private plans = new Map<number, { day: number; L: Item[] }>();
   constructor(public g: Game) {}
   get s(): State { return (this.g.extra.folk ??= { L: [], n: 0, seed: (this.g.seed * 6151 + 91) >>> 0, hour: -1 } satisfies State) as State; }
@@ -69,7 +71,7 @@ export class Folk {
   // ---- the day ------------------------------------------------------------------------
   /** Everything somebody does on a day, in order. It is worked out in the morning and then holds. */
   plan(c: Citizen, day = dayOf(this.g.clock)): Item[] {
-    const old = this.plans.get(c.id); if (old?.day === day) return old.L; const L = this.make(c, day); if (day === dayOf(this.g.clock)) this.plans.set(c.id, { day, L }); return L;
+    const old = this.plans.get(c.id); if (old?.day === day) return old.L; const base = this.make(c, day), L = this.own?.(c, day, base) ?? base; if (day === dayOf(this.g.clock)) this.plans.set(c.id, { day, L }); return L;
   }
   /** The seven days of this week. */
   week(c: Citizen): Item[][] { const d = dayOf(this.g.clock), m = d - d % 7; return Array.from({ length: 7 }, (_, i) => this.plan(c, m + i)); }
@@ -120,26 +122,37 @@ export class Folk {
   }
   /** Turns a passer-by into somebody with a name, so that they can be met again. */
   meet(w: Who): Citizen { const home = this.lodging(), c = this.born(w.age, home, this.one(FAMILY), w.sex); c.seed = w.seed; this.employ(c, true); return c; }
+  /** Gives the player's character a home and a job among the given places, or takes over changes made to them. */
+  settle(me: { id: number; name: string; sex: Sex; age: number; look: Look }, jobs: Bld[]) {
+    let c = this.get(me.id); if (!c) { const h = this.lodging(); c = this.born((me.age + .25), h, '', me.sex); me.id = c.id; } c.name = me.name; c.sex = me.sex; c.fix = me.look; c.star = true; if (!this.g.blds[c.home]) c.home = this.lodging(); const H = this.g.blds[c.home], J = jobs.filter(b => b.work >= .5 || jobs.length < 3); if (!usable(this.g.blds[c.job]) || !jobs.some(b => b.id === c!.job)) c.job = (J.length ? J : jobs).sort((a, b) => H ? Math.hypot(a.x - H.x, a.z - H.z) - Math.hypot(b.x - H.x, b.z - H.z) : 0)[0]?.id ?? 0; this.plans.delete(c.id);
+  }
+  /** Plans the day of somebody again. */
+  forget(id: number) { this.plans.delete(id); }
+  /** A place of some kind near somebody's home. */
+  place(kind: string, c: Citizen): number { return this.close(kind, c, .1 + (dayOf(this.g.clock) * .37 + c.id * .13) % .6); }
+  /** Writes something into somebody's life. */
+  mark(c: Citizen, text: string) { this.note(c, text); }
+  private me(c: Citizen) { return c.id === (this.g.extra.me as { id: number } | undefined)?.id; }
   private leave(c: Citizen, text: string) { this.note(c, text, true); const s = this.s; s.L = s.L.filter(q => q !== c); for (const q of s.L) { if (q.mate === c.id) q.mate = undefined; if (q.kids?.includes(c.id)) q.kids = q.kids.filter(i => i !== c.id); } this.plans.delete(c.id); }
   private employ(c: Citizen, quiet = false) {
-    const a = this.age(c); if (a < 18 || a >= 65) { c.job = 0; return; } const J = this.at('job'); if (!J.length) return; const h = this.habit(c), H = this.g.blds[c.home]; let best = 0, bs = -1; for (let i = 0; i < 7; i++) { const b = this.one(J), e = DEF[b.def].stats.edu ?? .5, d = H ? Math.hypot(b.x - H.x, b.z - H.z) : 500, s = (1.6 - Math.abs(e - h.school * 2.4)) * (.4 + this.rnd()) + 300 / (300 + d) + Math.min(.5, b.work / 80); if (s > bs) { bs = s; best = b.id; } } if (best) { c.job = best; if (!quiet) this.note(c, `Munkába állt: ${DEF[this.g.blds[best]!.def].name}`); }
+    const a = this.age(c); if (this.me(c)) return; if (a < 18 || a >= 65) { c.job = 0; return; } const J = this.at('job'); if (!J.length) return; const h = this.habit(c), H = this.g.blds[c.home]; let best = 0, bs = -1; for (let i = 0; i < 7; i++) { const b = this.one(J), e = DEF[b.def].stats.edu ?? .5, d = H ? Math.hypot(b.x - H.x, b.z - H.z) : 500, s = (1.6 - Math.abs(e - h.school * 2.4)) * (.4 + this.rnd()) + 300 / (300 + d) + Math.min(.5, b.work / 80); if (s > bs) { bs = s; best = b.id; } } if (best) { c.job = best; if (!quiet) this.note(c, `Munkába állt: ${DEF[this.g.blds[best]!.def].name}`); }
   }
   /** Called after every step; does its work once an hour, and lives go on at dawn. */
   tick() {
-    const g = this.g, s = this.s, h = Math.floor(g.clock); if (s.hour === h) return; s.hour = h; for (const c of [...s.L]) { if (c.job && !usable(g.blds[c.job])) { c.job = 0; this.note(c, 'Megszűnt a munkahelye'); } const b = g.blds[c.home]; if (!b || b.dead || (b.pop < .5 && b.built >= 1)) { const n = this.lodging(c.home); if (n) { c.home = n; this.plans.delete(c.id); this.note(c, `Új otthona: ${g.street(g.blds[n]!.e)}`); } else this.leave(c, 'Elköltözött a városból'); } }
+    const g = this.g, s = this.s, h = Math.floor(g.clock); if (s.hour === h) return; s.hour = h; for (const c of [...s.L]) { if (c.job && !usable(g.blds[c.job])) { c.job = 0; this.note(c, 'Megszűnt a munkahelye'); } const b = g.blds[c.home]; if (!b || b.dead || (b.pop < .5 && b.built >= 1)) { const n = this.lodging(c.home); if (n) { c.home = n; this.plans.delete(c.id); this.note(c, `Új otthona: ${g.street(g.blds[n]!.e)}`); } else if (!this.me(c)) this.leave(c, 'Elköltözött a városból'); } }
     let tries = 0; while (s.L.length < this.want && tries++ < 12) if (!this.arrive()) break; if (s.L.length && h % 24 === 4) this.dawn(); this.jobs();
   }
   /** Keeps the share of people without work near that of the town. */
-  private jobs() { const A = this.s.L.filter(c => { const a = this.age(c); return a >= 18 && a < 65 && !(a < 23 && this.habit(c).school > .55); }), idle = A.filter(c => !c.job), want = Math.round(A.length * this.g.unemp); for (const c of idle.slice(0, Math.max(0, idle.length - want))) this.employ(c, dayOf(this.g.clock) - c.since < 1); }
+  private jobs() { const A = this.s.L.filter(c => { const a = this.age(c); return a >= 18 && a < 65 && !this.me(c) && !(a < 23 && this.habit(c).school > .55); }), idle = A.filter(c => !c.job), want = Math.round(A.length * this.g.unemp); for (const c of idle.slice(0, Math.max(0, idle.length - want))) this.employ(c, dayOf(this.g.clock) - c.since < 1); }
   private dawn() {
     const s = this.s, room = s.L.length < this.want * 1.12 + 2; for (const c of [...s.L]) {
-      const a = this.age(c), y = LIFE, was = a - y; if (was < 6 && a >= 6) this.note(c, 'Iskolába ment'); if (was < 18 && a >= 18) this.note(c, 'Nagykorú lett'); if (a >= 65 && c.job) { c.job = 0; this.note(c, 'Nyugdíjba ment'); }
+      if (this.me(c)) continue; const a = this.age(c), y = LIFE, was = a - y; if (was < 6 && a >= 6) this.note(c, 'Iskolába ment'); if (was < 18 && a >= 18) this.note(c, 'Nagykorú lett'); if (a >= 65 && c.job) { c.job = 0; this.note(c, 'Nyugdíjba ment'); }
       if (a > 68 && this.rnd() < y * Math.exp((a - 98) / 9.5)) { const m = this.get(c.mate); this.leave(c, `${Math.floor(a)} évesen elhunyt`); if (m) this.note(m, `Elveszítette a társát: ${c.name}`); for (const k of c.kids ?? []) { const q = this.get(k); if (q) this.note(q, `Meghalt a szülője: ${c.name}`); } continue; }
-      if (!c.mate && a > 20 && a < 58 && this.rnd() < .035) { const m = s.L.find(q => q !== c && !q.mate && q.home !== c.home && Math.abs(this.age(q) - a) < 8 && this.age(q) > 19 && (q.sex !== c.sex || this.rnd() < .06)); if (m) { c.mate = m.id; m.mate = c.id; m.home = c.home; this.plans.delete(m.id); this.note(c, `Összeköltözött vele: ${m.name}`); this.note(m, `Összeköltözött vele: ${c.name}`); } }
+      if (!c.mate && a > 20 && a < 58 && this.rnd() < .035) { const m = s.L.find(q => q !== c && !this.me(q) && !q.mate && q.home !== c.home && Math.abs(this.age(q) - a) < 8 && this.age(q) > 19 && (q.sex !== c.sex || this.rnd() < .06)); if (m) { c.mate = m.id; m.mate = c.id; m.home = c.home; this.plans.delete(m.id); this.note(c, `Összeköltözött vele: ${m.name}`); this.note(m, `Összeköltözött vele: ${c.name}`); } }
       if (c.sex === 'f' && c.mate && a > 20 && a < 43 && room && (c.kids?.length ?? 0) < 4 && this.rnd() < .04) { const m = this.get(c.mate); if (m && m.home === c.home) { const k = this.born(0, c.home, (m.sex === 'n' ? m : c).name.split(' ')[0]); for (const q of [c, m]) { (q.kids ??= []).push(k.id); this.note(q, `Gyermeke született: ${k.name}`); } } }
       if (a > 19 && a < 30 && !c.mate && this.rnd() < .06 && s.L.some(q => q.kids?.includes(c.id) && q.home === c.home)) { const n = this.lodging(c.home); if (n) { c.home = n; this.plans.delete(c.id); this.note(c, 'Elköltözött a szüleitől'); } }
     }
-    while (s.L.length > this.want * 1.25 + 6) { const c = [...s.L].reverse().find(q => !q.star && !q.kids?.length && this.age(q) > 18); if (!c) break; this.leave(c, 'Elköltözött a városból'); }
+    while (s.L.length > this.want * 1.25 + 6) { const c = [...s.L].reverse().find(q => !q.star && !this.me(q) && !q.kids?.length && this.age(q) > 18); if (!c) break; this.leave(c, 'Elköltözött a városból'); }
   }
 }
 /** Buildings get new numbers when a city is saved. */

@@ -185,6 +185,11 @@ export const HALL: Record<string, Said> = Object.fromEntries(([
   ['kampany', 'nora', 'Megkezdődött a kampány. Mostantól minden szavát leírjuk.'], ['nyert', 'nora', 'Megvan az eredmény. A város önt választotta.'], ['vesztett', 'nora', 'Megvan az eredmény. A város most mást választott.'],
   ...DEBATE.map((d, i) => [`vita${i}`, 'nora', d.q]),
 ] as [string, Voice, string][]).map(([id, v, text]) => [id, { id: `hiv-${id}`, v, text }]));
-export const SPOKEN = { nyito: [...PROLOGUE, FINALE, ...CHAPTER_VOICE], tanacs: [...Object.values(ADVICE), ...Object.values(EVENTS), ...Object.values(HALL)], radio: [...JINGLES, ...HOSTS, ...NEWS, ...WEATHER, ...ADVERTS] as Said[] };
+/** The career of the player's own character. */
+export const LIFE: Record<string, Said> = Object.fromEntries(([
+  ['nyit1', 'mesel', 'Hajnalodik. A város már ébren van, és ma eggyel többen lakják, mint tegnap.'], ['nyit2', 'mesel', 'Van munkád, van egy kulcsod, és néhány szabad estéd. Innen indul mindenki.'], ['nyit3', 'mesel', 'A városházán valaki más ül. Egyelőre.'],
+  ['part', 'nora', 'Új párt alakult a városban. Megkérdeztük, kik ők. Azt mondták, majd vasárnap megtudjuk.'], ['kepviselo', 'ilona', 'Üdvözlöm a testületben. A helye balról van, a kávé jobbról.'], ['polgar', 'mesel', 'Volt idő, amikor csak munkába járt ezen az utcán. Ma ő dönti el, merre megy tovább.'],
+] as [string, Voice, string][]).map(([id, v, text]) => [id, { id: `elet-${id}`, v, text }]));
+export const SPOKEN = { nyito: [...PROLOGUE, FINALE, ...CHAPTER_VOICE], tanacs: [...Object.values(ADVICE), ...Object.values(EVENTS), ...Object.values(HALL), ...Object.values(LIFE)], radio: [...JINGLES, ...HOSTS, ...NEWS, ...WEATHER, ...ADVERTS] as Said[] };
 /** Campaign lines are found by speaker and text, so the story file stays free of ids. */
 export const lineKey = (who: string, text: string) => { let h = 5381; for (const c of who + text) h = (Math.imul(h, 33) ^ c.codePointAt(0)!) >>> 0; return 's' + h.toString(36); };

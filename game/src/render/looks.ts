@@ -4,10 +4,11 @@ export type Sex = 'f' | 'n';
 export interface Look { m: string; top: string; skin: number; hair: number; bottom: number; accent: number; k: number }
 export interface Who { seed: number; sex: Sex; age: number; /** what they are dressed for */ as?: 'munka' | 'iroda' | 'sport' | 'szabad'; /** clothes change from day to day, within what they like */ day?: number; /** made by the player */ fix?: Look }
 
-const hex = (c: string) => parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) * 256 + parseInt(c.slice(5, 7), 16) * 65536;
+export const hex = (c: string) => parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) * 256 + parseInt(c.slice(5, 7), 16) * 65536;
 export const SKIN = ['#f3cfb3', '#ecc0a0', '#e3b08c', '#d79d78', '#c08560', '#9a6547', '#6e452f'], HAIR = ['#17120f', '#2b1c13', '#46301f', '#6a4a2c', '#8f6a3c', '#c49a58', '#dcc089', '#7d3a1e'], GREY = ['#8d8b88', '#b5b3af', '#d9d7d2', '#efeeea'];
 export const TOPS = ['#2f3e55', '#5b6b7d', '#8a949c', '#ece9e1', '#d8cbb3', '#a98f6d', '#6e7a55', '#47614f', '#7c2f35', '#b34a3c', '#d9793f', '#e2b04a', '#4f7fae', '#8db2cf', '#5d4a72', '#c58a9c', '#24272c', '#3b7d78', '#ffffff', '#c9d6c4'];
-const BOTTOMS = ['#26334a', '#34486a', '#4c6485', '#1f2227', '#4a4d52', '#8b8069', '#b9a98a', '#5a4634', '#3d4a3c', '#6f7681'], SUITS = ['#232a38', '#2d2f34', '#4a505a', '#3a3230', '#5d5a55', '#28384a'], ACCENTS = ['#a8322d', '#d9a441', '#2f5f8f', '#e6e1d6', '#3f6b52', '#7a4a2e', '#8a4f7d', '#1f2125', '#c96f4a', '#6fa3b8'];
+export const BOTTOMS = ['#26334a', '#34486a', '#4c6485', '#1f2227', '#4a4d52', '#8b8069', '#b9a98a', '#5a4634', '#3d4a3c', '#6f7681'], ACCENTS = ['#a8322d', '#d9a441', '#2f5f8f', '#e6e1d6', '#3f6b52', '#7a4a2e', '#8a4f7d', '#1f2125', '#c96f4a', '#6fa3b8'];
+const SUITS = ['#232a38', '#2d2f34', '#4a505a', '#3a3230', '#5d5a55', '#28384a'];
 /** Repeatable draws from a seed. */
 export function draws(seed: number) { let a = (Math.imul(seed ^ 0x5bd1e995, 0x9e3779b1) ^ 0x2545f491) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
