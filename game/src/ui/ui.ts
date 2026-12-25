@@ -1,4 +1,5 @@
 // The interface: top plate, tool tray, side panel, dialogs, pointer and keyboard input.
+import { CamPad } from './campad';
 import { CATS, DEF, DEFS, type Cat, type Def, type Mode, type Params, type Zone } from '../data/buildings';
 import { addCustomRoad, makeRoad, ROAD, ROAD_CATS, ROADS, STRIPS, type RoadCat, type RoadType, type StripKind, type Surface } from '../data/roads';
 import { MILESTONES, MODES, SVCS, SVC_IDS, ZONES, ZONE_IDS, type Style } from '../data/rules';
@@ -59,6 +60,7 @@ export class UI {
   snd = new Sound(); private peekEl!: HTMLElement; private subs!: HTMLElement; private spoken = new Map<string, number>(); private film: { say: Said[]; i: number; end: () => void; t: number; el: HTMLElement } | null = null; private shown = -1;
   private top: HTMLElement; private dock: HTMLElement; private side: HTMLElement; private goals: HTMLElement; private toasts: HTMLElement; private tipEl: HTMLElement; menuEl: HTMLElement;
 
+  private cam: CamPad;
   constructor(public w: World, public root: HTMLElement, public canvas: HTMLCanvasElement) {
     root.innerHTML = `<header class="top"></header><section class="goals hud" hidden></section><div class="toasts" role="status"></div><aside class="side hud" hidden></aside><div class="dock"></div><div class="subs hud" hidden></div><div class="tip" hidden></div><div class="peek hud" hidden></div><div class="dialog" hidden></div><div class="menu"></div>`;
     const q = (s: string) => root.querySelector<HTMLElement>(s)!; this.top = q('.top'); this.peekEl = q('.peek'); this.subs = q('.subs'); this.dock = q('.dock'); this.side = q('.side'); this.goals = q('.goals'); this.toasts = q('.toasts'); this.tipEl = q('.tip'); this.dialog = q('.dialog'); this.menuEl = q('.menu');
@@ -66,7 +68,7 @@ export class UI {
     root.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') this.peek((e.target as HTMLElement).closest<HTMLElement>('[data-peek], [title], [data-tip]')); }); root.addEventListener('pointerleave', () => this.peek(null)); root.addEventListener('scroll', () => this.peek(null), true);
     this.snd.city = () => this.playing ? [this.g, { hour: this.w.hour, rain: this.w.rain > .4, snow: this.w.snow > .4, season: (['tavasz', 'nyar', 'osz', 'tel'] as const)[seasonOf(this.g.clock)], jam: worstJam(this.g) }] : null; this.snd.onChange = () => this.heard();
     const input = (e: globalThis.Event, final: boolean) => { const n = e.target as HTMLInputElement; if (n.dataset?.i) this.input(n.dataset.i, n.value, n, final); }; root.addEventListener('input', e => input(e, false)); root.addEventListener('change', e => input(e, true));
-    this.pointers(); this.keyboard(); w.onQuality = q => { if (!w.pin) store.set('bc-q-auto', q); if (this.panel === 'beall') this.renderPanel(); };
+    this.cam = new CamPad(root, w, () => this.peek(null)); this.pointers(); this.keyboard(); w.onQuality = q => { if (!w.pin) store.set('bc-q-auto', q); if (this.panel === 'beall') this.renderPanel(); };
     const c = (window as unknown as { claude?: { use?: (n: string) => Promise<unknown> } }).claude; void c?.use?.('downloads').then(d => { if (d) { this.dl = d as typeof this.dl; this.canDownload = true; } }).catch(() => { });
   }
 
@@ -90,7 +92,7 @@ export class UI {
     if (run && !this.g.over) { this.acc += dt * SPEEDS[run] * this.g.pace / HOUR; let n = 0; while (this.acc >= 1 && n++ < 8) { this.acc -= 1; this.g.step(); if (this.haste && this.stop) { this.hurry(false); this.acc = 0; break; } if (this.story?.queue.length) { this.acc = 0; break; } } if (this.acc > 1) this.acc = 0; }
     this.w.drain(e => this.event(e)); for (const n of this.g.folk.news.splice(0)) this.toast(`${n.c.name}: ${n.text}`, 'info', undefined, undefined, n.end ? '' : `folk:ki:${n.c.id}`); if (this.film) this.roll(dt); else if (this.story?.queue.length && !this.scene && !this.hall.on) this.nextScene(); else { this.hall.tick(); this.life.tick(); } if (this.g.over && this.dialog.hidden) this.gameOver();
     if (this.cellsDirty && this.w.terrain.cells.visible) { this.w.terrain.showCells(this.g, true); } this.cellsDirty = false;
-    const k = this.keys, v = dt * Math.max(30, this.w.distT) * 1.1, s = Math.sin(this.w.yawT), c = Math.cos(this.w.yawT), mx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0), my = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0); if (mx || my) { this.w.follow = 0; this.w.pT.x += (mx * c + my * s) * v; this.w.pT.z += (-mx * s + my * c) * v; } if (k.has('q')) this.w.yawT -= dt * 1.4; if (k.has('e')) this.w.yawT += dt * 1.4;
+    const k = this.keys, v = dt * Math.max(30, this.w.distT) * 1.1, s = Math.sin(this.w.yawT), c = Math.cos(this.w.yawT), mx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0), my = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0); if (mx || my) { this.w.follow = 0; this.w.pT.x += (mx * c + my * s) * v; this.w.pT.z += (-mx * s + my * c) * v; } this.w.turn(((k.has('e') ? 1 : 0) - (k.has('q') ? 1 : 0)) * dt * 1.6, ((k.has('r') ? 1 : 0) - (k.has('f') ? 1 : 0)) * dt * .9); if (k.has('+') || k.has('x')) this.w.zoom(Math.exp(-1.6 * dt)); if (k.has('-') || k.has('y')) this.w.zoom(Math.exp(1.6 * dt)); this.cam.tick(dt);
     this.t.top += dt; this.t.live += dt; this.t.view += dt; if (this.w.autoTime && !this.film) this.w.hour = hourOf(this.g.clock + this.acc / this.g.pace); if (this.t.top > .25) { this.t.top = 0; this.renderTop(); this.updateGoals(); } if (this.t.live > .5) { this.t.live = 0; this.refresh(); } if (this.t.view > 2.5 && this.view) { this.t.view = 0; this.setView(this.view); }
     this.t.tips += dt; if (this.t.tips > 2) { this.t.tips = 0; const was = this.worry.map(q => q.id).join(); this.worry = this.life.guest ? [] : needs(this.g).filter(q => q.urgent); this.advise(); if (was !== this.worry.map(q => q.id).join() || (this.tray === 'tanacs' && JSON.stringify(this.advice()) !== JSON.stringify(this.steps))) this.renderDock(); }
     this.tool?.tick?.(dt); this.ambience(dt);
@@ -331,30 +333,30 @@ export class UI {
 
   // ---- pointer and keyboard ------------------------------------------------------------------------------------------------------------------
   private pointers() {
-    const c = this.canvas, P = new Map<number, { x: number; y: number; b: number }>(); let moved = 0, start = [0, 0], tooling = false, pinch: { d: number; a: number; x: number; y: number } | null = null;
+    const c = this.canvas, P = new Map<number, { x: number; y: number; b: number }>(); let moved = 0, start = [0, 0], tooling = false, pinch: { d: number; a: number; x: number; y: number } | null = null, alt = false;
     const at = (x: number, y: number): Pt | null => { const lv = this.tool instanceof RoadTool ? Math.max(0, this.tool.level * 8) : 0, q = this.w.ground(x, y, lv); return q ? { ...q, mx: x, my: y } : null; };
     const pan = (x0: number, y0: number, x1: number, y1: number) => { const a = this.w.ground(x0, y0), b = this.w.ground(x1, y1); if (a && b) { const dx = a.x - b.x, dz = a.z - b.z, m = this.w.dist * .25, l = Math.hypot(dx, dz), k = l > m ? m / l : 1; this.w.pT.x += dx * k; this.w.pT.z += dz * k; this.w.p.copy(this.w.pT); this.w.follow = 0; } };
-    const turn = (dx: number, dy: number) => { this.w.yawT -= dx * .006; this.w.tiltT += dy * .005; };
+    const turn = (dx: number, dy: number) => this.w.turn(-dx * .006, dy * .005); let lean = 0, both = 0;   // two fingers going up or down together tilt, anything else moves, turns and zooms
     c.addEventListener('contextmenu', e => e.preventDefault());
     c.addEventListener('pointerdown', e => {
-      if (!this.playing || this.film) return; c.setPointerCapture(e.pointerId); (document.activeElement as HTMLElement | null)?.blur?.(); P.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button }); this.mouse = [e.clientX, e.clientY]; if (P.size === 1) { moved = 0; start = [e.clientX, e.clientY]; }
-      if (P.size === 2) { if (tooling) { this.tool?.up?.({ x: 0, z: 0, mx: 0, my: 0 }); tooling = false; } pinch = null; return; }
+      if (!this.playing || this.film) return; c.setPointerCapture(e.pointerId); (document.activeElement as HTMLElement | null)?.blur?.(); P.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button }); this.mouse = [e.clientX, e.clientY]; if (P.size === 1) { moved = 0; start = [e.clientX, e.clientY]; alt = e.altKey && e.button === 0; }
+      if (P.size === 2) { if (tooling) { this.tool?.up?.({ x: 0, z: 0, mx: 0, my: 0 }); tooling = false; } pinch = null; lean = both = 0; return; }
       if (e.button === 0 && this.tool?.paint) { const p = at(e.clientX, e.clientY); if (p) { tooling = true; this.tool.down(p); } } else if (e.button === 0 && this.tool instanceof RoadTool && e.pointerType === 'mouse') { const p = at(e.clientX, e.clientY); if (p) this.tool.hold(p); } else if (e.button === 0 && this.tool && e.pointerType !== 'mouse') { const p = at(e.clientX, e.clientY); if (p) this.tool.move(p); }
     });
     c.addEventListener('pointermove', e => {
       if (!this.playing) return; this.mouse = [e.clientX, e.clientY]; if (!this.tipEl.hidden) this.placeTip(); const q = P.get(e.pointerId);
       if (!q) { const p = this.tool && at(e.clientX, e.clientY); if (p) this.tool!.move(p); return; } const x0 = q.x, y0 = q.y; q.x = e.clientX; q.y = e.clientY; moved = Math.max(moved, Math.hypot(e.clientX - start[0], e.clientY - start[1]));
-      if (P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y), an = Math.atan2(b.y - a.y, b.x - a.x), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (pinch) { this.w.distT *= pinch.d / Math.max(20, d); let t = an - pinch.a; if (t > Math.PI) t -= 2 * Math.PI; if (t < -Math.PI) t += 2 * Math.PI; this.w.yawT += t; pan(pinch.x, pinch.y, x, y); } pinch = { d, a: an, x, y }; return; }
-      if (q.b === 2) { if (moved > 4) turn(e.clientX - x0, e.clientY - y0); return; } if (q.b === 1) { pan(x0, y0, e.clientX, e.clientY); return; }
+      if (P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y), an = Math.atan2(b.y - a.y, b.x - a.x), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (pinch) { both += Math.abs(y - pinch.y) + Math.abs(x - pinch.x) + Math.abs(d - pinch.d) + Math.abs(an - pinch.a) * d * .5; if (!lean && both > 26) lean = Math.abs(y - start[2]) > 6 && Math.abs(y - start[2]) > 1.6 * (Math.abs(d - start[3]) + Math.abs(x - start[4]) + Math.abs(an - start[5]) * d * .5) ? 1 : -1; if (lean > 0) { turn(0, (y - pinch.y) * 1.3); pinch = { d, a: an, x, y }; return; } if (!lean) { pinch = { d, a: an, x, y }; return; } this.w.distT *= pinch.d / Math.max(20, d); let t = an - pinch.a; if (t > Math.PI) t -= 2 * Math.PI; if (t < -Math.PI) t += 2 * Math.PI; this.w.yawT += t; pan(pinch.x, pinch.y, x, y); } else start = [start[0], start[1], y, d, x, an]; pinch = { d, a: an, x, y }; return; }
+      if (q.b > 0 || alt) { if (moved > 4) turn(e.clientX - x0, e.clientY - y0); return; }
       if (this.tool) { const p = at(e.clientX, e.clientY); if (tooling && p) this.tool.drag?.(p); else if (p) this.tool.move(p); } else if (moved > 5) pan(x0, y0, e.clientX, e.clientY);
     });
     const end = (e: PointerEvent) => {
       const q = P.get(e.pointerId); if (!q) return; const two = P.size > 1; P.delete(e.pointerId); pinch = null; if (two) { moved = 99; return; } const p = at(e.clientX, e.clientY);
       if (tooling) { tooling = false; if (p) this.tool?.up?.(p); return; } if (e.type === 'pointercancel') return; if (q.b === 2) { if (moved <= 4) this.escape(); return; }
-      if (q.b === 0 && p) { if (this.tool) { if (e.pointerType !== 'mouse' || moved < 12 || this.tool instanceof RoadTool) this.tool.down(p); } else if (moved <= 5) this.pick(p); }
+      if (q.b === 0 && p && !(alt && moved > 4)) { if (this.tool) { if (e.pointerType !== 'mouse' || moved < 12 || this.tool instanceof RoadTool) this.tool.down(p); } else if (moved <= 5) this.pick(p); }
     };
     c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
-    c.addEventListener('wheel', e => { e.preventDefault(); if (!this.playing) return; const f = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * .0014), a = this.w.ground(e.clientX, e.clientY), d = this.w.distT; this.w.distT = clamp(d * f, 16, 3200); if (a && !this.w.follow) { const k = 1 - this.w.distT / d; this.w.pT.x += (a.x - this.w.pT.x) * k; this.w.pT.z += (a.z - this.w.pT.z) * k; } }, { passive: false });
+    c.addEventListener('wheel', e => { e.preventDefault(); if (!this.playing) return; const f = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * .0014), a = this.w.ground(e.clientX, e.clientY), d = this.w.distT; this.w.zoom(f); if (a && !this.w.follow) { const k = 1 - this.w.distT / d; this.w.pT.x += (a.x - this.w.pT.x) * k; this.w.pT.z += (a.z - this.w.pT.z) * k; } }, { passive: false });
   }
   /** A click without a tool: vehicle, building, stop or road. */
   /** Opens the card of a resident; `go` takes the camera there as well. */
