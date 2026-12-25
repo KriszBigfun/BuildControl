@@ -52,7 +52,7 @@ export class Self {
   private set(b: number, show: number) { const B = this.g.blds[b], p = this.from ?? this.place(); if (!B || !p) return null; const { look, who } = this.body(), h = this.w.traffic.flow.people.send(this.id, look, who, p, B, show); this.from = null; if (h && this.w.follow === -this.id) this.w.distT = clamp(this.w.distT, 9, 19); return h; }
   private cut(fn: () => void) { const v = this.veil; v.classList.remove('on'); void v.offsetWidth; v.classList.add('on'); setTimeout(fn, 160); }
   /** Shows the home or the street. */
-  show(home: boolean) { this.close(); if (!this.on || this.w.inside === home) return; this.cut(() => { if (home) { if (this.ui.tool) this.ui.setTool(null); this.ui.untray(); this.w.inside = true; } else { this.w.watch(this.id); if (!this.hero) this.w.distT = 60; } this.ui.renderDock(); }); }
+  show(home: boolean) { this.close(); this.off(); if (!this.on || this.w.inside === home) return; this.cut(() => { if (home) { if (this.ui.tool) this.ui.setTool(null); this.ui.untray(); this.w.inside = true; } else { this.w.watch(this.id); if (!this.hero) this.w.distT = 60; } this.ui.renderDock(); }); }
 
   private street(dt: number) {
     const s = this.sim!, S = s.s, w = this.w, P = w.traffic.flow.people, j = S.job;
@@ -85,7 +85,7 @@ export class Self {
   tick(dt: number, film: boolean) {
     this.ensure(); const s = this.sim, w = this.w; if (!s?.ok || film) { this.hud.hidden = this.pin.hidden = this.coach.hidden = true; if (!film) this.w.inside = false; return; } if (!this.ui.haste) this.hj = null;
     for (const n of s.news.splice(0)) { this.ui.toast(n.text, n.kind, undefined, undefined, n.go); this.ui.snd.hit(n.kind === 'baj' ? 'hiba' : 'uzenet', .4); if (this.ui.panel === 'baratok') this.ui.renderPanel(); }
-    if (this.ui.speed || this.ui.haste) this.street(dt); this.talking(dt); this.mark(); if ((this.t += dt) > .25) { this.t = 0; this.draw(); }
+    if (!w.within) this.off(); if (this.ui.speed || this.ui.haste) this.street(dt); this.talking(dt); this.mark(); if ((this.t += dt) > .25) { this.t = 0; this.draw(); }
   }
   /** The sign over the character's head. */
   private mark() {
@@ -109,7 +109,10 @@ export class Self {
   }
   /** A click while the home is on screen. */
   tap(x: number, y: number) { const q = this.w.home!.pick(x, y); this.xy = [x, y]; if (!q) { this.close(); return; } if (q.who) { if (q.who === this.id) this.own(); else this.person(q.who); } else if (q.thing === 'ajto') this.door(); else this.thing(q.thing!); }
-  over(x: number, y: number) { const h = this.w.home!, q = x < 0 ? null : h.pick(x, y), t = q?.thing ?? ''; h.hover(this.opened ? '' : t); this.ui.canvas.style.cursor = q ? 'pointer' : ''; this.ui.tip(q && !this.opened ? q.who ? this.g.folk.get(q.who)?.name ?? '' : t === 'ajto' ? 'Kijárat' : THINGS[t as Thing].levels[this.sim!.s.own[t as Thing] - 1] ?? '' : ''); }
+  private lit = false;
+  /** The mouse has left the furniture. */
+  off() { if (!this.lit) return; this.lit = false; this.w.home?.hover(''); this.ui.canvas.style.cursor = ''; this.ui.tip(''); }
+  over(x: number, y: number) { this.lit = true; const h = this.w.home!, q = x < 0 ? null : h.pick(x, y), t = q?.thing ?? ''; h.hover(this.opened ? '' : t); this.ui.canvas.style.cursor = q ? 'pointer' : ''; this.ui.tip(q && !this.opened ? q.who ? this.g.folk.get(q.who)?.name ?? '' : t === 'ajto' ? 'Kijárat' : THINGS[t as Thing].levels[this.sim!.s.own[t as Thing] - 1] ?? '' : ''); }
   private deed(id: string, b?: number): Choice { const A = ACTS[id]; return { go: `do:${id}:${b ?? ''}`, icon: A.icon, name: A.name, sub: `${A.open ? 'amíg kipihened magad' : span(A.hours)}${A.cost ? `, ${A.cost} E Ft` : ''}`, off: this.sim!.bar({ id, b }) }; }
   private thing(t: Thing) { const s = this.sim!, n = s.s.own[t], T = THINGS[t], L = s.uses(t).map(a => this.deed(a)); if (n < 3) L.push({ go: `buy:${t}`, icon: 'sparkles', name: `Csere: ${T.levels[n].toLowerCase()}`, sub: `${T.price[n]} E Ft. ${T.plus}.`, off: s.purse < T.price[n] ? `${T.price[n]} E Ft kell hozzá` : null }); this.open(T.levels[n - 1] ?? T.name, '', L); }
   private door() { const s = this.sim!, L: Choice[] = []; for (const v of ['kave', 'park', 'bolt', 'program', 'sport', 'iskola', 'hivatal'] as Venue[]) { const b = s.near(v)[0]; if (b && !L.some(q => q.go === `bld:${b.id}`)) L.push({ go: `bld:${b.id}`, icon: VENUE[v][0], name: VENUE[v][1], sub: placeName(b) }); } this.open('Hová mész?', '', L, `<footer>${me('view', `${icon('eye')} Kinézek az utcára`)}</footer>`); }

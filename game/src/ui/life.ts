@@ -43,7 +43,7 @@ export class Life {
   get guest() { return !!this.k?.boss; }
   get on() { return !!this.card || !!this.plan || (!!this.ed && !this.ed.fresh); }
   /** A small portrait of the player's character for the council chamber. */
-  face(): string { const me = this.k.me; if (!me) return ''; if (!this.shot0) { const c = document.createElement('canvas'); c.width = c.height = 76; this.ui.w.studio.shoot(me.look, c, 'fej', .3); this.shot0 = c.toDataURL(); } return `<img class="face" src="${this.shot0}" alt="">`; }
+  face(): string { const me = this.k.me; if (!me) return ''; if (!this.shot0) { const c = document.createElement('canvas'); c.width = c.height = 76; if (!this.ui.w.studio.shoot(me.look, c, 'fej', .3)) return ''; this.shot0 = c.toDataURL(); } return `<img class="face" src="${this.shot0}" alt="">`; }
 
   // ---- what happens -----------------------------------------------------------------
   /** Called every frame: tells what has come of the plans and shows the big moments. */

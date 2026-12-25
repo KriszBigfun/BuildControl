@@ -16,6 +16,7 @@ export const NOISE = 'vec2 i = floor(p), f = p - i; return textureLod(tNoise, (i
 export const U = {
   tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
+  /** Whom the camera follows, and 1 while it does: crowns in between open up. */ uWatch: { value: new THREE.Vector4() },
   uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
 };
 /** Soft shadows (PCSS): sharp where a thing touches the ground, wider the farther away it stands. `shadowRadius` holds the width per unit of depth. */
@@ -91,7 +92,7 @@ async function strip(url: string, n: number, srgb: boolean, one: boolean, aniso:
   const b = await bitmap(url), one8 = one ? new Uint8Array(b.w * b.h) : null; if (one8) for (let i = 0; i < one8.length; i++) one8[i] = b.d[i * 4]; const t = new THREE.DataArrayTexture(one8 ?? new Uint8Array(b.d.buffer), b.w, b.h / n, n);
     t.format = one ? THREE.RedFormat : THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
 }
-const MICRO = ['gyep', 'aszfalt', 'asvany', 'lomb', 'talaj'];
+export const MICRO = ['gyep', 'aszfalt', 'asvany', 'lomb', 'talaj'];
 let fine: Promise<void> | null = null;
 /** Fetches the close-up detail when a quality level first asks for it. */
 export function loadFine(on: boolean, aniso: number) {
