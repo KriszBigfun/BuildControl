@@ -9,7 +9,7 @@ import { MODELS, type Model } from './vehicles';
 
 type Pose = [number, number, number, number, number];
 /** A piece of the way: a pavement, a corner, a crossing or the path to a door. `lim` is how far one may stray from its middle. */
-interface Seg { len: number; lim: number; lift: number; e?: number; f?: boolean; u?: number; x?: number; c?: { P: Float32Array; n: number; len: number }; z?: { key: number; node: number; arm: number; atB: boolean; zc: number; x0: number; x1: number; rail: boolean } }
+interface Seg { len: number; lim: number; lift: number; /** the junction it leads across or round */ n?: number; e?: number; f?: boolean; u?: number; x?: number; c?: { P: Float32Array; n: number; len: number }; z?: { key: number; node: number; arm: number; atB: boolean; zc: number; x0: number; x1: number; rail: boolean } }
 export interface Ped { id: number; m: Model; look: Look; who: Who; /** named resident, what they are up to and where they are going */ c?: number; act?: Act; to?: number; dog?: number; /** a fixed draw for habits */ way: number; ph: number; amp: number; pose: number; take: number; path: [number, boolean][]; k: number; side: -1 | 1; S: Seg[]; s: number; lat: number; q: number; pace: number; v: number; goal: number; age: number; wait: number; calm: number; grow: number; dead?: boolean; /** the player's character: stays where the way ends */ hero?: boolean; /** stands still */ halt?: boolean; /** talking to this one: face each other */ mate?: { X: number; Z: number }; /** what the body does while standing */ say?: number; X: number; Y: number; Z: number; dx: number; dz: number; px: number; on?: number; /** left over from the last turn: how far beside the way they still are */ ox?: number; oz?: number }
 interface Zeb { on: Ped[]; want: number; last: number }
 /** Middle and half width of the part of a road for people on one side; x is measured from the road axis to the right. */
@@ -60,7 +60,7 @@ export class People {
     const b = e.len - (f ? e.cutB : e.cutA); let L: ReturnType<People['links']> = null; const nx = p.path[p.k + 1], n = N.nodes[f ? e.b : e.a]!;
     if (nx && N.edges[nx[0]]) { if (n.smooth) { const g = N.edges[nx[0]]!.a === n.id; L = { end: 0, S: [], side: (f === g ? p.side : -p.side) as -1 | 1, start: 0 }; } else { const J = N.junctions.get(n.id)!, i = J.arm(id), j = J.arm(nx[0]); if (i >= 0 && j >= 0 && i !== j) L = this.links(J, i, (f ? -p.side : p.side) as -1 | 1, j); } }
     if (!L || p.k >= p.path.length - 1) { const g = f ? p.goal : e.len - p.goal, q = Math.max(u + .5, this.calmSpot(e, f, x, nx ? u + (b - u) * .8 : Math.min(b - 1, Math.max(u + 2, g)), u + 1, b - 1)); p.path.length = p.k + 1; p.S.push(walk(u, q)); const w = this.at(p.S[p.S.length - 1], q - u); if (T.cat !== 'gyalogos') p.S.push(this.door(w, e, x, p.side, false)); return; }
-    p.S.push(walk(u, b - L.end), ...L.S); const g = N.edges[nx[0]]!.a === n.id; p.k++; p.side = n.smooth ? L.side : (g ? L.side : -L.side) as -1 | 1; (p as Ped & { from: number }).from = (g ? N.edges[nx[0]]!.cutA : N.edges[nx[0]]!.cutB) + L.start; this.more.add(p);
+    for (const q of L.S) q.n = n.id; p.S.push(walk(u, b - L.end), ...L.S); const g = N.edges[nx[0]]!.a === n.id; p.k++; p.side = n.smooth ? L.side : (g ? L.side : -L.side) as -1 | 1; (p as Ped & { from: number }).from = (g ? N.edges[nx[0]]!.cutA : N.edges[nx[0]]!.cutB) + L.start; this.more.add(p);
   }
   private more = new Set<Ped>();
   /** A place for a door with no car standing in front of it. */
@@ -73,7 +73,11 @@ export class People {
     const p: Ped = { id: this.uid++, m: MODELS.person, look: look(who, this.F.cold), who, c: trip?.c.id, act: trip?.act, to: trip?.to, way: this.rnd(), ph: 0, amp: 0, pose: 0, take: 0, path: path.map(q => [...q] as [number, boolean]), k: 0, side, S: [], s: 0, lat: 0, q: .2 + this.rnd() * .75, pace: (1.12 + this.rnd() * .45) * (who.age > 70 ? .74 : who.age > 62 ? .88 : 1), v: 0, goal: s1, age: 0, wait: 0, calm: 0, grow: inside ? 0 : 1, X: 0, Y: 0, Z: 0, dx: 0, dz: 1, px: 0 };
     const [x, lim] = pavement(N.type(e), side), u = this.calmSpot(e, f, x, u0, a + 5, b - 6); if (inside && N.type(e).cat !== 'gyalogos') { const w = this.at({ len: 1, lim, lift: 0, e: id, f, u, x }, 0); p.S.push(this.door(w, e, x, side, true)); } this.lay(p, u); if (trip ? trip.act === 'kutya' : p.way > .965 && who.age > 13 && this.F.wet < .3) p.dog = 1 + Math.floor(p.way * 9973) % 7; if (p.dead || !p.S.length) return false; const w = this.at(p.S[0], 0); [p.X, p.Y, p.Z, p.dx, p.dz] = w; if (this.L.some(q => (q.X - p.X) ** 2 + (q.Z - p.Z) ** 2 < 1.4)) { this.more.delete(p); return false; } this.L.push(p); return true;
   }
-  netChanged(bad: (e: number) => boolean) { const H = this.hero; this.L = this.L.filter(p => !p.path.some(([id]) => bad(id)) && !p.S.some(s => s.z && bad(s.z.key >> 1))); if (H && !this.L.includes(H)) this.hero = null; this.zeb.clear(); this.more.clear(); for (const p of this.L) if (p.S[0]?.z) this.zone(p.S[0].z.key).on.push(p); for (const p of this.L) if (p.on !== undefined) p.on = p.S[0]?.z?.key; }
+  private corners = new Map<number, string>();
+  /** Whoever is on a way that is no longer there leaves: also at a junction where only another street has joined, for that one now lies across their corner. */
+  netChanged(bad: (e: number) => boolean) {
+    const now = new Map<number, string>(), old = this.corners; for (const n of this.net.allNodes()) if (!n.smooth) now.set(n.id, n.e.join()); this.corners = now;
+    const H = this.hero; this.L = this.L.filter(p => !p.path.some(([id]) => bad(id)) && !p.S.some(s => s.z && bad(s.z.key >> 1) || s.n !== undefined && old.get(s.n) !== now.get(s.n))); if (H && !this.L.includes(H)) this.hero = null; this.zeb.clear(); this.more.clear(); for (const p of this.L) if (p.S[0]?.z) this.zone(p.S[0].z.key).on.push(p); for (const p of this.L) if (p.on !== undefined) p.on = p.S[0]?.z?.key; }
   private zone(key: number) { let z = this.zeb.get(key); if (!z) this.zeb.set(key, z = { on: [], want: -9, last: -99 }); return z; }
   /** May a person start across? */
   private go(S: Seg, pace: number): boolean {

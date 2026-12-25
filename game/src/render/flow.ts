@@ -292,8 +292,15 @@ export class Flow {
     for (let q = 0; q < 3; q++) { const e = this.round[Math.floor(this.rnd() * this.round.length)]; if (!N.edges[e.id] || (this.now > 9 && Math.hypot(e.cx - fx, e.cz - fz) < 170)) continue; const T = N.type(e), f = T.fwd && T.back ? this.rnd() < .5 : !!T.fwd, path: [number, boolean][] = [[e.id, f]]; this.wander(path, 9); const [i, g] = path[path.length - 1], E = N.edges[i]!, r = this.rnd(), id = r < .06 ? 'van' : r < .09 ? 'truck' : carOf((r - .09) / .91), v = this.fresh(r < .09 ? 'teher' : 'auto', MODELS[id], Math.floor(this.rnd() * 1000), path, E.len * (g ? .7 : .3)); if (this.enter(v, 0, e.len * (.2 + this.rnd() * .5))) { v.v = Math.min(8, T.speed / 5); v.grow = this.now < 9 ? 1 : 0; this.veh.push(v); } }
   }
 
+  /** The clock runs faster than the cars: what the rush hour left behind goes home when the streets should be calm, those stuck longest first. */
+  private thinT = 0;
+  private thin() {
+    if (this.now < this.thinT) return; this.thinT = this.now + 1.5; const L = this.veh.filter(v => v.line === undefined && !v.pull && !v.fade && !v.dead && !v.out), most = this.max * Math.min(1, .16 + .8 * this.rush()); let n = Math.min(6, L.length - most); if (n <= 0) return;
+    for (const v of L.sort((a, b) => b.calm - a.calm)) { if (n-- <= 0) break; v.fade = true; }
+  }
+
   step(dt: number) {
-    this.now += dt; this.fill(); this.people.step(dt); for (const v of this.veh) if (v.line !== undefined && !v.path.length) this.glide(v, dt); else this.drive(v, dt); if (this.veh.some(v => v.dead)) { for (const v of this.veh) if (v.dead) { this.strip(v); this.unbay(v); } this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); }
+    this.now += dt; this.thin(); this.fill(); this.people.step(dt); for (const v of this.veh) if (v.line !== undefined && !v.path.length) this.glide(v, dt); else this.drive(v, dt); if (this.veh.some(v => v.dead)) { for (const v of this.veh) if (v.dead) { this.strip(v); this.unbay(v); } this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); }
   }
 }
 const hash = (n: number) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
