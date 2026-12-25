@@ -30,6 +30,7 @@ WebGL 2-t támogató böngésző és hardveres gyorsítás kell hozzá.
 - négy rádióadó műsorvezetőkkel, hírekkel és kitalált reklámokkal, magyarul beszélő szereplők, narrált kampány
 - „Mi a következő lépés?” tanácsadó, kereshető épületlista, egyszerű és haladó kezelőfelület (Menü)
 - látvány: elágazó fák levélmintás lombbal, valódi mélységű falak és tetők, lágy árnyék, tükröződő és folyó víz, fénysugarak, hajnali pára, évszakok; négy minőségi szint
+- gépigény: a játék a videokártya alapján választ minőséget, menet közben igazít rajta, 60 (vagy 30) képkockára korlátozza magát, szünetben és háttérben ritkábban rajzol
 - élő telkek: kertek, sövények, kocsibeállók, sétálók és forgalom a kamera körül
 
 ## A kód felépítése

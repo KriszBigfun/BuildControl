@@ -1,12 +1,13 @@
 // Planar reflection: the town drawn once more upside down, for the rivers and lakes. Only runs while water is on the screen.
 import * as THREE from 'three';
+import { hdr } from './post';
 import { WATER_Y, shore, type MapId } from '../sim/map';
 
 export class Mirror {
-  private rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0 }); private cam = new THREE.PerspectiveCamera(); private v = new THREE.Vector3(); private pl = new THREE.Plane(); private q = new THREE.Vector4(); private c4 = new THREE.Vector4();
+  private rt: THREE.WebGLRenderTarget; private cam = new THREE.PerspectiveCamera(); private v = new THREE.Vector3(); private pl = new THREE.Plane(); private q = new THREE.Vector4(); private c4 = new THREE.Vector4();
   /** Share of the screen's resolution; 0 turns the reflection off. */
   size = 0; private w = 0; private h = 0;
-  constructor(private U: { tMir: { value: THREE.Texture | null }; uMir: { value: number }; uMirM: { value: THREE.Matrix4 } }) { this.rt.texture.generateMipmaps = false; }
+  constructor(private U: { tMir: { value: THREE.Texture | null }; uMir: { value: number }; uMirM: { value: THREE.Matrix4 } }, gl: THREE.WebGLRenderer) { this.rt = new THREE.WebGLRenderTarget(4, 4, { ...hdr(gl), samples: 0 }); this.rt.texture.generateMipmaps = false; }
   resize(w: number, h: number) { this.w = w; this.h = h; const a = Math.max(4, Math.round(w * this.size)), b = Math.max(4, Math.round(h * this.size)); if (this.rt.width !== a || this.rt.height !== b) this.rt.setSize(a, b); }
   /** Whether any of a grid of lines of sight ends on water. */
   sees(cam: THREE.PerspectiveCamera, map: MapId): boolean {
@@ -18,6 +19,6 @@ export class Mirror {
     this.U.uMirM.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
     // the near plane is tilted onto the water, so nothing below the surface shows up in it
     this.pl.set(new THREE.Vector3(0, 1, 0), -(WATER_Y - .05)).applyMatrix4(c.matrixWorldInverse); const p = this.pl, P = c.projectionMatrix.elements, C = this.c4.set(p.normal.x, p.normal.y, p.normal.z, p.constant), q = this.q.set((Math.sign(C.x) + P[8]) / P[0], (Math.sign(C.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]); C.multiplyScalar(2 / C.dot(q)); P[2] = C.x; P[6] = C.y; P[10] = C.z + 1; P[14] = C.w; c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-    const vis = hide.map(o => o.visible), sh = gl.shadowMap.autoUpdate; hide.forEach(o => { o.visible = false; }); gl.shadowMap.autoUpdate = false; gl.setRenderTarget(this.rt); gl.clear(); gl.render(scene, c); gl.setRenderTarget(null); gl.shadowMap.autoUpdate = sh; hide.forEach((o, i) => { o.visible = vis[i]; }); this.U.tMir.value = this.rt.texture;
+    const vis = hide.map(o => o.visible), sh = gl.shadowMap.needsUpdate; hide.forEach(o => { o.visible = false; }); gl.shadowMap.needsUpdate = false; gl.setRenderTarget(this.rt); gl.clear(); gl.render(scene, c); gl.setRenderTarget(null); gl.shadowMap.needsUpdate = sh; hide.forEach((o, i) => { o.visible = vis[i]; }); this.U.tMir.value = this.rt.texture;
   }
 }

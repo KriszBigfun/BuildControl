@@ -27,8 +27,9 @@ export class Sky {
   private mat: THREE.ShaderMaterial; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private rt?: THREE.WebGLRenderTarget; private lastEnv = -9; private lastCloud = -1; cloud = .25; night = 0; day = 1;
   constructor(private scene: THREE.Scene, private gl: THREE.WebGLRenderer) {
     const u = { uSun: { value: this.dir }, uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uTime: U.uTime, uNight: { value: 0 }, uCloud: { value: .25 }, uEnv: { value: 1 } };
-    this.mat = new THREE.ShaderMaterial({ vertexShader: V, fragmentShader: F, uniforms: u, side: THREE.BackSide, depthWrite: false }); this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), this.mat); this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
-    this.pm = new THREE.PMREMGenerator(gl); this.fog = new THREE.Fog(0xcfdbe6, 900, 7800); scene.fog = this.fog;
+    this.mat = new THREE.ShaderMaterial({ vertexShader: V, fragmentShader: F, uniforms: u, side: THREE.BackSide, depthWrite: false }); this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), this.mat); this.dome.frustumCulled = false; this.dome.renderOrder = 2; scene.add(this.dome);
+    this.pm = new THREE.PMREMGenerator(gl); { const pm = this.pm as unknown as { _setSize?: () => void; _cubeSize: number }; if (pm._setSize) pm._setSize = () => { pm._cubeSize = 64; }; }   // the sky is all gradients: at the usual 256 every refresh stole a whole frame's time
+    this.fog = new THREE.Fog(0xcfdbe6, 900, 7800); scene.fog = this.fog;
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0003; this.sun.shadow.normalBias = .35; scene.add(this.sun, this.sun.target, this.hemi);
   }
   /** hour 0..24; focus is the point the camera looks at, reach the shadowed radius. */
@@ -42,8 +43,8 @@ export class Sky {
     const moon = el < -.02, L = this.sun, d = moon ? new THREE.Vector3(-this.dir.x, Math.max(.45, -el), -this.dir.z + .3).normalize() : this.dir; const sc = mix([1, .93, .82], [1, .52, .25], dusk); if (moon) L.color.setRGB(.5, .64, 1); else L.color.setRGB(sc[0], sc[1], sc[2]);
     L.intensity = moon ? 1.5 * sm(.02, .2, -el) * (1 - c * .6) : 5.2 * sm(-.03, .2, el) * (1 - c * .75); this.hemi.intensity = .3 + .75 * nt + .35 * dusk; this.hemi.color.setRGB(hor[0] * .5 + .15, hor[1] * .5 + .2, hor[2] * .5 + .3);
     const step = reach / 512, ax = focus.x + ahead.x * reach * .34, az = focus.z + ahead.z * reach * .34, f = new THREE.Vector3(Math.round(ax / step) * step, 0, Math.round(az / step) * step); L.target.position.copy(f); L.position.copy(f).addScaledVector(d, 1400); L.target.updateMatrixWorld();
-    const C = L.shadow.camera; if (Math.abs(C.right - reach) > 1) { C.left = C.bottom = -reach; C.right = C.top = reach; C.near = 200; C.far = 2600; C.updateProjectionMatrix(); L.shadow.normalBias = reach / 1200; L.shadow.radius = 2400 * .034 / (2 * reach); }
-    if (Math.abs(hour - this.lastEnv) > .22 || Math.abs(c - this.lastCloud) > .06) { this.lastEnv = hour; this.lastCloud = c; S.uEnv.value = 0; this.envScene.add(this.dome); const old = this.rt; this.rt = this.pm.fromScene(this.envScene, .01, .1, 200); this.scene.add(this.dome); S.uEnv.value = 1; this.scene.environment = this.rt.texture; this.scene.environmentIntensity = 1; old?.dispose(); }
+    L.shadow.intensity = 1 - .45 * this.night; const C = L.shadow.camera; if (Math.abs(C.right - reach) > 1) { C.left = C.bottom = -reach; C.right = C.top = reach; C.near = 200; C.far = 2600; C.updateProjectionMatrix(); L.shadow.normalBias = reach / 1200; L.shadow.radius = 2400 * .034 / (2 * reach); }
+    if (Math.abs(hour - this.lastEnv) > .3 || Math.abs(c - this.lastCloud) > .06) { this.lastEnv = hour; this.lastCloud = c; S.uEnv.value = 0; this.envScene.add(this.dome); const old = this.rt; this.rt = this.pm.fromScene(this.envScene, 0, .1, 200); this.scene.add(this.dome); S.uEnv.value = 1; this.scene.environment = this.rt.texture; this.scene.environmentIntensity = 1; old?.dispose(); }
     void this.gl;
   }
 }

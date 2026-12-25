@@ -37,12 +37,13 @@ const GROUPS: { id: string; name: string; icon: string; views: string[] }[] = [{
 const BASIC = ['lakoutca', 'gyujto', 'negy', 'setany', 'ap2'];
 /** Fewer, broader building groups for the simple interface. Homes, shops, offices and industry grow in zones. */
 const SIMPLE: Record<string, [string, Cat[]]> = { kozmu: ['Közművek', ['kozmu']], szolg: ['Szolgáltatások', ['oktatas', 'egeszseg', 'biztonsag']], kozlek: ['Közlekedés', ['kozlek']], park: ['Parkok', ['park']], igazgatas: ['Nevezetességek', ['igazgatas']] };
-const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
+export const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 /** A typical building stands for each zone. */
 const ZONE_PIC: Record<string, string> = { RL: 'csaladi_haz', RM: 'kis_tarsashaz', RH: 'lakotorony', CL: 'kisbolt', CH: 'aruhaz', O: 'irodahaz', I: 'kisuzem', A: 'farm' };
 const HEADER: Record<string, string> = { tanacs: 'Mi a következő lépés?', utak: 'Utak', ovezet: 'Övezetek', epulet: 'Épületek', nezet: 'Nézetek' };
 
 export class UI {
+  /** Most frames per second to draw, 0 for no limit. */ cap = +(store.get('bc-cap') ?? 60);
   g!: Game; story: Story | null = null; tool: Tool | null = null; panel: PanelId | null = null; tray: Tray = null; live: Record<string, () => string> = {}; tab: Record<string, string> = {};
   sel = 0; edge = -1; lineId = -1; districtId = 0; speed = 1; weather = 'auto'; snapAngles = true; strip = 0; canDownload = window.top === window; playing = false;
   design: Design = { name: 'Saját út', strips: [{ k: 's', w: 3, dir: 0 }, { k: 't', w: 1.75, dir: 0 }, { k: 'c', w: 1.75, dir: -1 }, { k: 'd', w: 3.25, dir: -1 }, { k: 'd', w: 3.25, dir: 1 }, { k: 'c', w: 1.75, dir: 1 }, { k: 't', w: 1.75, dir: 0 }, { k: 's', w: 3, dir: 0 }], surface: 'aszfalt', speed: 50, wires: false };
@@ -58,7 +59,7 @@ export class UI {
     root.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') this.peek((e.target as HTMLElement).closest<HTMLElement>('[data-peek], [title], [data-tip]')); }); root.addEventListener('pointerleave', () => this.peek(null)); root.addEventListener('scroll', () => this.peek(null), true);
     this.snd.city = () => this.playing ? [this.g, { hour: this.w.hour, rain: this.w.rain > .4, snow: this.w.snow > .4, season: (['tel', 'tavasz', 'nyar', 'osz'] as const)[Math.floor(((this.g.day + 45) % 360) / 90)], jam: worstJam(this.g) }] : null; this.snd.onChange = () => this.heard();
     const input = (e: globalThis.Event, final: boolean) => { const n = e.target as HTMLInputElement; if (n.dataset?.i) this.input(n.dataset.i, n.value, n, final); }; root.addEventListener('input', e => input(e, false)); root.addEventListener('change', e => input(e, true));
-    this.pointers(); this.keyboard(); w.onQuality = () => { if (this.panel === 'beall') this.renderPanel(); };
+    this.pointers(); this.keyboard(); w.onQuality = q => { if (!w.pin) store.set('bc-q-auto', q); if (this.panel === 'beall') this.renderPanel(); };
     const c = (window as unknown as { claude?: { use?: (n: string) => Promise<unknown> } }).claude; void c?.use?.('downloads').then(d => { if (d) { this.dl = d as typeof this.dl; this.canDownload = true; } }).catch(() => { });
   }
 
@@ -224,6 +225,8 @@ export class UI {
 
   // ---- main menu ----------------------------------------------------------------------------------------------------------
   private map: MapId = 'folyo'; private sandbox = false; demo: (() => Game) | null = null;
+  /** Without the graphics chip everything runs on the processor: say so, because the player can usually fix it. */
+  warn() { this.toast('A böngésző most videokártya nélkül rajzol, ezért lassú a játék. Kapcsold be a hardveres gyorsítást a böngésző beállításaiban.', 'baj'); }
   menu(sub = '') {
     this.playing = false; if (this.film) { this.film.el.remove(); this.film = null; } this.snd.quiet(); this.snd.scene('fotema'); this.subs.hidden = true; this.peek(null); this.root.classList.remove('on'); this.setTool(null); this.closePanel(); this.dialog.hidden = true; this.menuEl.hidden = false; this.toasts.replaceChildren(); this.w.hideGhost();
     if (sub === 'new') this.menuEl.innerHTML = `<div class="card0 box"><h1>Szabad játék</h1><div class="maps">${(Object.keys(MAPS) as MapId[]).map(m => button('map', m, `<b>${MAPS[m].name}</b><small>${MAPS[m].desc}</small>`, '', `aria-pressed="${m === this.map}"`)).join('')}</div><label class="field col"><span>A város neve</span><input id="i-cityname" maxlength="20" value="Újrév"></label><div class="item"><div><b>Korlátlan pénz</b><small>Minden épület és út azonnal elérhető.</small></div><button type="button" class="switch" role="switch" aria-checked="${this.sandbox}" aria-label="Korlátlan pénz" data-a="sandbox" data-v=""><i></i></button></div><div class="acts">${button('menu', '', 'Vissza')}${button('newgame', '', 'Kezdhetjük', 'main')}</div></div>`;
@@ -296,7 +299,7 @@ export class UI {
     else if (k === 'price' && line) { line.price = +v; say(`${v} Ft`); } else if (k === 'stripw') { this.design.strips[this.strip].w = +v; say(`${v.replace('.', ',')} m`); if (final) this.renderPanel(); } else if (k === 'rspeed') { this.design.speed = +v; say(`${v} km/h`); if (final) this.renderPanel(); } else if (k === 'rname') this.design.name = v; else if (k === 'rsurface') { this.design.surface = v as Surface; this.renderPanel(); }
     else if (k === 'look') { if (a === 'floors') say(v); else if (a === 'sx') say(pct(+v)); if (final) this.look({ [a]: a === 'floors' || a === 'sx' ? +v : v }); } else if (k === 'colour') { if (final) this.look({ [a]: `${b2}${v}` }); } else if (k === 'bname') { const b = this.bld(); if (b) { b.name = v.trim() || undefined; const s = g.tr.stops.find(q => q?.b === b.id); if (s && b.name) s.name = b.name; } }
     else if (k === 'lname' && line) line.name = v || line.name; else if (k === 'lcolor' && line) { line.color = v; if (final) { g.emit({ t: 'line' }); this.renderPanel(); } } else if (k === 'veh' && line && final) { this.fail(g.setVehicle(line, v)); this.renderPanel(); } else if (k === 'dname' && dist) { dist.name = v || dist.name; } else if (k === 'dstyle' && dist && final) { g.setStyle(dist, v as Style['id']); this.renderPanel(); }
-    else if (k === 'quality' && final) { w.pin = true; w.setQuality(v as Quality); } else if (k === 'weather') { this.weather = v; w.auto = v === 'auto'; w.rainy = v === 'eso' || v === 'ho' ? 1 : 0; w.snowy = v === 'ho' ? 1 : 0; } else if (k === 'file' && final && n.files?.[0]) void n.files[0].text().then(unpack).then(j => this.loadJson(j)).catch(() => this.toast('Ez nem érvényes mentés', 'baj'));
+    else if (k === 'quality' && final) { w.pin = v !== 'auto'; store.set('bc-q', w.pin ? v : ''); if (!w.pin) w.suit(matchMedia('(pointer: coarse)').matches); w.setQuality(w.pin ? v as Quality : w.quality); } else if (k === 'cap' && final) { this.cap = +v; store.set('bc-cap', v); } else if (k === 'weather') { this.weather = v; w.auto = v === 'auto'; w.rainy = v === 'eso' || v === 'ho' ? 1 : 0; w.snowy = v === 'ho' ? 1 : 0; } else if (k === 'file' && final && n.files?.[0]) void n.files[0].text().then(unpack).then(j => this.loadJson(j)).catch(() => this.toast('Ez nem érvényes mentés', 'baj'));
   }
 
   // ---- pointer and keyboard ------------------------------------------------------------------------------------------------------------------

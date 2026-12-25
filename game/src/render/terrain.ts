@@ -6,7 +6,7 @@ import type { Game } from '../sim/game';
 import { GRID } from '../sim/game';
 import { LN, STEP, type Land, type Rect } from '../sim/land';
 import { fbm, HALF, height, noise, shore, SIZE, smooth, WATER_Y, type MapId } from '../sim/map';
-import { air, U } from './material';
+import { air, NOISE, U } from './material';
 
 const TOP = -.14, CH = 8, CS = SIZE / CH, CN = 48;
 export const heat = { tHeat: { value: null as THREE.DataTexture | null }, uHeat: { value: 0 }, tUrban: { value: null as THREE.DataTexture | null }, tYard: { value: null as THREE.DataTexture | null } };
@@ -14,10 +14,15 @@ const L = (n: string) => LAYERS.indexOf(n).toFixed(1);
 /** Where the fields lie: whole plots between green balks, none in town. Shared by the ground and by the wheat standing on it. */
 export const FIELD = /* glsl */`
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }
+#ifndef BC_NOISE
+#define BC_NOISE
+uniform sampler2D tNoise;
+#endif
+float vn(vec2 p) { ${NOISE} }
+float vx(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }   // exact, for borders that must stay sharp
 float field(vec2 q, out float hh, out float e, out vec2 fr) {
-  const vec2 F = vec2(148., 84.); float reg = vn(q / 520. + 3.), rb = reg * 5., an = floor(rb) * .55, rd = min(fract(rb), 1. - fract(rb)) / max(length(vec2(vn((q + vec2(4., 0.)) / 520. + 3.), vn((q + vec2(0., 4.)) / 520. + 3.)) - reg) * 1.25, 1e-5); mat2 R = mat2(cos(an), sin(an), -sin(an), cos(an)); vec2 f = R * q / F; float sl = h2(vec2(floor(f.y), 3.)) * .8; f.x += sl; vec2 id = floor(f), ct = ((id + .5 - vec2(sl, 0.)) * F) * R; fr = fract(f); hh = h2(id + 17.3); e = min(min(min(fr.x, 1. - fr.x) * 148., min(fr.y, 1. - fr.y) * 84.), rd);
-  float in0 = step(max(abs(ct.x), abs(ct.y)), ${HALF.toFixed(1)}); return (1. - step(.3, texture2D(tUrban, ct / ${SIZE.toFixed(1)} + .5).r * in0)) * step(.48, vn(ct / 640. + 11.)); }`;
+  const vec2 F = vec2(148., 84.); float reg = vx(q / 520. + 3.), rb = reg * 5., an = floor(rb) * .55, rd = min(fract(rb), 1. - fract(rb)) / max(length(vec2(vx((q + vec2(4., 0.)) / 520. + 3.), vx((q + vec2(0., 4.)) / 520. + 3.)) - reg) * 1.25, 1e-5); mat2 R = mat2(cos(an), sin(an), -sin(an), cos(an)); vec2 f = R * q / F; float sl = h2(vec2(floor(f.y), 3.)) * .8; f.x += sl; vec2 id = floor(f), ct = ((id + .5 - vec2(sl, 0.)) * F) * R; fr = fract(f); hh = h2(id + 17.3); e = min(min(min(fr.x, 1. - fr.x) * 148., min(fr.y, 1. - fr.y) * 84.), rd);
+  float in0 = step(max(abs(ct.x), abs(ct.y)), ${HALF.toFixed(1)}); return (1. - step(.3, textureLod(tUrban, ct / ${SIZE.toFixed(1)} + .5, 0.).r * in0)) * step(.48, vx(ct / 640. + 11.)); }`;
 
 function groundMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
@@ -25,38 +30,46 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     Object.assign(s.uniforms, U, heat);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aG; varying vec2 vG; varying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aG; vWp = (modelMatrix * vec4(position, 1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-      precision highp sampler2DArray; varying vec2 vG; varying vec3 vWp; uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tLamp, tHeat, tUrban, tYard; uniform float uTime, uNight, uSnow, uWet, uHeat, uAutumn;${FIELD}`)
+      precision highp sampler2DArray; varying vec2 vG; varying vec3 vWp; uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tLamp, tHeat, tUrban, tYard; uniform float uTime, uNight, uSnow, uWet, uHeat, uAutumn, uLite; uniform vec3 uGrass;${FIELD}`)
       .replace('#include <map_fragment>', /* glsl */`
-      vec2 q = vWp.xz; float a = vn(q / 210.) * .6 + vn(q / 61.) * .4, b = vn(q / 17.), far = smoothstep(150., 900., length(vViewPosition));
-      vec2 q1 = mat2(.77, .64, -.64, .77) * q; vec3 g1 = mix(texture(tCol, vec3(q / 9., ${L('grass')})).rgb, texture(tCol, vec3(q1 / 12.7 + .37, ${L('grass')})).rgb, smoothstep(.3, .7, vn(q / 11.))), g2 = texture(tCol, vec3(q.yx / 47. + .3, ${L('grass')})).rgb, gr = mix(mix(g1, g2, .4), textureLod(tCol, vec3(q / 9., 16.), 9.).rgb * (.9 + .2 * vn(q / 37.)), .25 + .7 * smoothstep(50., 420., length(vViewPosition)));
+      vec2 q = vWp.xz; float a = vn(q / 210.) * .6 + vn(q / 61.) * .4, b = vn(q / 17.), dv = length(vViewPosition); bool close = dv < 330. && uLite < .5; vec2 qx = dFdx(q), qy = dFdy(q);   // blades of grass only where they can be seen
+      const mat2 GR = mat2(.77, .64, -.64, .77); vec3 g1 = uGrass, g2 = uGrass; if (close) { // two turned copies hide the repeat, a coarse one breaks up the tone
+        float tm = smoothstep(.4, .6, vn(q / 11.)); g1 = tm < 1. ? textureGrad(tCol, vec3(q / 9., ${L('grass')}), qx / 9., qy / 9.).rgb : vec3(0.); if (tm > 0.) g1 = mix(g1, textureGrad(tCol, vec3(GR * q / 12.7 + .37, ${L('grass')}), GR * qx / 12.7, GR * qy / 12.7).rgb, tm);
+        g2 = textureLod(tCol, vec3(q.yx / 47. + .3, ${L('grass')}), .25 * log2(dot(qx, qx) * dot(qy, qy)) + 3.45).rgb; } vec3 gr = mix(mix(g1, g2, .4), uGrass * (.9 + .2 * vn(q / 37.)), .25 + .75 * smoothstep(50., 330., dv));
       gr *= mix(vec3(1.06, .82, 1.0), vec3(.84, .74, 1.04), a) * (.93 + .15 * b); gr = mix(gr, gr * vec3(1.32, 1.06, .82), smoothstep(.5, .8, vn(q / 130. + 7.)) * .5 + uAutumn * .4);
-      vec3 lw = vec3(.3, .6, .1); float near = 1. - smoothstep(60., 420., length(vViewPosition)), det = clamp(dot(g1, lw) / max(dot(textureLod(tCol, vec3(q / 9., ${L('grass')}), 8.).rgb, lw), .01), .55, 1.6); gr *= 1. + (vn(q / 4.3) * .6 + vn(q / 1.7) * .4 - .5) * .14 * near;
+      vec3 lw = vec3(.3, .6, .1); float near = close ? 1. - smoothstep(60., 330., dv) : 0., det = clamp(dot(g1, lw) / max(dot(uGrass, lw), .01), .55, 1.6); if (close) gr *= 1. + (vn(q / 4.3) * .6 + vn(q / 1.7) * .4 - .5) * .14 * near;
       vec4 y = texture2D(tYard, q / ${SIZE.toFixed(1)} + .5) * step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)});
-      { // farmland: whole fields between green balks, none in town or on the verge of a road
+      vec3 wn = normalize(inverseTransformDirection(normalize(vNormal), viewMatrix));
+      if (y.a < .32 && vG.y < .42 && vG.x > 24. && vWp.y < 60. && wn.y > .93) { // farmland: whole fields between green balks, none in town or on the verge of a road
         float hh, e; vec2 fr; float fd = field(q, hh, e, fr);
-        float on = fd * (1. - smoothstep(.2, .32, y.a)) * (1. - smoothstep(.38, .42, vG.y)) * smoothstep(28., 31., vG.x + b * 3.) * smoothstep(60., 20., vWp.y) * smoothstep(.93, .975, normalize(inverseTransformDirection(normalize(vNormal), viewMatrix)).y); vec3 crop = hh < .3 ? vec3(.60, .47, .185) : hh < .5 ? vec3(.27, .38, .10) : hh < .64 ? vec3(.36, .255, .165) : hh < .8 ? vec3(.66, .55, .13) : vec3(.20, .33, .10); crop = mix(crop, crop * vec3(1.2, .92, .6), uAutumn);
-        float row = sin(fr.y * 84. * 2.6), rf = 1. - smoothstep(60., 420., length(vViewPosition)), tr = smoothstep(.45, .1, abs(fract(fr.y * 84. / 21.) * 21. - 10.5) - .75); crop *= .86 + .28 * vn(q / 23.) + row * .2 * rf; crop *= mix(1., det, .6) * (1. + (vn(q / 2.1) - .5) * .34 * near); crop *= 1. - .2 * tr * near; crop = mix(gr * .82, crop, smoothstep(1.3, 2.5, e + (vn(q / 7.) - .5) * .9)); gr = mix(gr, crop, on); }
-      { // gardens behind the houses: r soil, g tone, b hedge line, a strength; gravel yards have r = b = 0 and g above .8
-        float k = smoothstep(.55, .8, y.a), rf = 1. - smoothstep(90., 520., length(vViewPosition)); vec3 t1 = mix(mix(g1, g2, .35), textureLod(tCol, vec3(q / 9., 16.), 9.).rgb, .35 + .55 * smoothstep(40., 260., length(vViewPosition))), lawn = mix(t1, vec3(dot(t1, vec3(.3, .6, .1))), .2) * mix(vec3(.90, .80, .95), vec3(1.16, .94, 1.0), y.g / .8) * (.95 + .09 * b); lawn *= 1. + .07 * sin((q.x + q.y * .3) * 1.4) * rf;
+        float on = fd * (1. - smoothstep(.2, .32, y.a)) * (1. - smoothstep(.38, .42, vG.y)) * smoothstep(28., 31., vG.x + b * 3.) * smoothstep(60., 20., vWp.y) * smoothstep(.93, .975, wn.y); vec3 crop = hh < .3 ? vec3(.60, .47, .185) : hh < .5 ? vec3(.27, .38, .10) : hh < .64 ? vec3(.36, .255, .165) : hh < .8 ? vec3(.66, .55, .13) : vec3(.20, .33, .10); crop = mix(crop, crop * vec3(1.2, .92, .6), uAutumn);
+        float row = sin(fr.y * 84. * 2.6), rf = 1. - smoothstep(60., 420., dv), tr = smoothstep(.45, .1, abs(fract(fr.y * 84. / 21.) * 21. - 10.5) - .75); crop *= .86 + .28 * vn(q / 23.) + row * .2 * rf; crop *= mix(1., det, .6) * (1. + (vn(q / 2.1) - .5) * .34 * near); crop *= 1. - .2 * tr * near; crop = mix(gr * .82, crop, smoothstep(1.3, 2.5, e + (vn(q / 7.) - .5) * .9)); gr = mix(gr, crop, on); }
+      if (y.a > .55) { // gardens behind the houses: r soil, g tone, b hedge line, a strength; gravel yards have r = b = 0 and g above .8
+        float k = smoothstep(.55, .8, y.a), rf = 1. - smoothstep(90., 520., dv); vec3 t1 = mix(mix(g1, g2, .35), uGrass, .35 + .55 * smoothstep(40., 260., dv)), lawn = mix(t1, vec3(dot(t1, vec3(.3, .6, .1))), .2) * mix(vec3(.90, .80, .95), vec3(1.16, .94, 1.0), y.g / .8) * (.95 + .09 * b); lawn *= 1. + .07 * sin((q.x + q.y * .3) * 1.4) * rf;
         float bed = smoothstep(.42, .62, y.r + (b - .5) * .16), rw = sin(q.x * 3.6) * .5 + .5; vec3 plot = mix(vec3(.30, .205, .13), vec3(.22, .38, .10) * (.8 + .5 * bcN(q * .9)), smoothstep(.35, .75, mix(.52, rw, rf) + (bcN(q * .35) - .5) * .7)); lawn = mix(lawn, plot, bed);
-        float gv = smoothstep(.82, .95, y.g); vec3 grit = texture(tCol, vec3(q / 4.5, ${L('gravel')})).rgb * (.72 + .5 * a) * vec3(1.02, 1., .95); lawn = mix(lawn, mix(grit, lawn * vec3(.9, .88, .8), smoothstep(.55, .8, bcN(q / 7.)) * .7), gv);
+        float gv = smoothstep(.82, .95, y.g); if (gv > 0.) { vec3 grit = textureGrad(tCol, vec3(q / 4.5, ${L('gravel')}), qx / 4.5, qy / 4.5).rgb * (.72 + .5 * a) * vec3(1.02, 1., .95); lawn = mix(lawn, mix(grit, lawn * vec3(.9, .88, .8), smoothstep(.55, .8, bcN(q / 7.)) * .7), gv); }
         lawn = mix(lawn, vec3(.13, .23, .065), smoothstep(.5, .85, y.b) * .8); lawn = mix(lawn, lawn * vec3(1.18, .98, .74), uAutumn * .4); gr = mix(gr, lawn, k); }
-      vec3 sd = texture(tCol, vec3(q / 7., ${L('sand')})).rgb * vec3(.92, .90, .86);
-      float sh = vG.x + (b - .5) * 9.; vec3 c = mix(sd * mix(.45, 1., smoothstep(-12., 2., sh)), gr, smoothstep(3., 11., sh)); vec3 wn = normalize(inverseTransformDirection(normalize(vNormal), viewMatrix));
+      float sh = vG.x + (b - .5) * 9.; vec3 c = gr; if (sh < 11.) c = mix(textureGrad(tCol, vec3(q / 7., ${L('sand')}), qx / 7., qy / 7.).rgb * vec3(.92, .90, .86) * mix(.45, 1., smoothstep(-12., 2., sh)), gr, smoothstep(3., 11., sh));
       float inn = step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)}), st = (1. - wn.y) * mix(smoothstep(20., 70., vWp.y), 1., inn); vec3 rkN = vec3(0.);
       if (st > .1) { // rock face, projected from three sides; grass holds on where it is flatter and in the joints
-        vec3 an = pow(abs(wn), vec3(5.)); an /= an.x + an.y + an.z; float big = smoothstep(110., 380., length(vViewPosition)); const float RK = ${L('rock')}; vec3 rk = vec3(0.); vec2 na = vec2(0.), nb = na, nc = na; float rh = 0.;
+        vec3 an = pow(abs(wn), vec3(5.)); an /= an.x + an.y + an.z; float big = smoothstep(110., 380., dv); const float RK = ${L('rock')}; vec3 rk = vec3(0.); vec2 na = vec2(0.), nb = na, nc = na; float rh = 0.;
         for (int o = 0; o < 2; o++) { float z1 = o == 0 ? 9. : 38., m = o == 0 ? 1. - big : big; if (m < .01) continue; vec3 pa = vec3(vec2(vWp.z, -vWp.y) / z1, RK), pb = vec3(vec2(vWp.x, -vWp.y) / z1, RK), pc = vec3(q / z1, RK); vec2 gax = dFdx(pa.xy), gay = dFdy(pa.xy), gbx = dFdx(pb.xy), gby = dFdy(pb.xy), gcx = dFdx(pc.xy), gcy = dFdy(pc.xy);
           rk += m * (textureGrad(tCol, pa, gax, gay).rgb * an.x + textureGrad(tCol, pc, gcx, gcy).rgb * an.y + textureGrad(tCol, pb, gbx, gby).rgb * an.z); rh += m * (textureGrad(tHgt, pa, gax, gay).r * an.x + textureGrad(tHgt, pc, gcx, gcy).r * an.y + textureGrad(tHgt, pb, gbx, gby).r * an.z); na += m * (textureGrad(tNr, pa, gax, gay).rg * 2. - 1.); nb += m * (textureGrad(tNr, pb, gbx, gby).rg * 2. - 1.); nc += m * (textureGrad(tNr, pc, gcx, gcy).rg * 2. - 1.); }
         float k = smoothstep(.17, .30, st + (rh - .5) * .10 + (b - .5) * .09); rk *= (.50 + .5 * rh) * (.72 + .5 * vn(vec2(q.x + q.y, vWp.y * 1.7) / 47.)); rk = mix(rk, vec3(dot(rk, vec3(.33))) * vec3(1.03, 1., .95), big * .5); rk = mix(rk, gr * .72, smoothstep(.5, .8, vn(q / 6.) * .6 + vn(vec2(q.x + q.y, vWp.y * 2.) / 9.) * .4 + (wn.y - .6) * .8) * .7); c = mix(c, rk * vec3(1.02, 1., .95), k); rkN = (vec3(0., na.y, na.x) * an.x + vec3(nc.x, 0., -nc.y) * an.y + vec3(nb.x, nb.y, 0.) * an.z) * k * 1.3; } c = mix(c, c * vec3(.62, .74, .66), smoothstep(.42, .62, vG.y) * .85);
       float snow = uSnow * smoothstep(.4, .75, wn.y) * smoothstep(-1.5, 1., vWp.y + 1.); snow = max(snow, smoothstep(300., 420., vWp.y + b * 60.)); c = mix(c, vec3(.72, .77, .85) * (.95 + .07 * b), snow * .94); c *= 1. - .3 * uWet;
       if (uHeat > .001) { vec4 t = texture2D(tHeat, q / ${SIZE.toFixed(1)} + .5); float in1 = step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)}); c = mix(c, vec3(dot(c, vec3(.3, .6, .1))) * .7 + .12, uHeat * .75); c = mix(c, t.rgb, uHeat * t.a * in1); }
       diffuseColor.rgb = c;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.96, .5, uWet);').replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(rkN, 0.)).xyz);').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * 2.;`); air(s);
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.96, .5, uWet);').replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(rkN, 0.)).xyz);').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * 2.;`); air(s, true);
   };
   return m;
 }
 
+/** Tiling waves: height, and slope along both axes, 64 cells of 8 texels. */
+function ripples(): THREE.DataTexture {
+  const C = 64, N = 512, h = (i: number, j: number) => { const v = Math.sin((i % C) * 127.1 + (j % C) * 311.7) * 43758.5453; return v - Math.floor(v); }, d = new Uint16Array(N * N * 4), F = THREE.DataUtils.toHalfFloat;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const p = (x + .5) * C / N, q = (y + .5) * C / N, i = Math.floor(p), j = Math.floor(q), f = p - i, g = q - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), e = h(i + 1, j + 1), k = a - b - c + e, o = (y * N + x) * 4; d[o] = F(a + (b - a) * u + (c - a) * v + k * u * v); d[o + 1] = F(6 * f * (1 - f) * (b - a + k * v)); d[o + 2] = F(6 * g * (1 - g) * (c - a + k * u)); d[o + 3] = F(1); }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
 const TN = CS / STEP;
 interface Tile { ci: number; cj: number; ring: number[]; pos: THREE.BufferAttribute; nor: THREE.BufferAttribute; ag: THREE.BufferAttribute; geo: THREE.BufferGeometry[]; m: THREE.Mesh; lod: number; busy: boolean; y: number }
 export class Terrain {
@@ -66,12 +79,11 @@ export class Terrain {
     const ub = new THREE.DataTexture(this.urban, 128, 128, THREE.RedFormat); ub.minFilter = ub.magFilter = THREE.LinearFilter; ub.needsUpdate = true; heat.tUrban.value = ub;
     this.tShore = new THREE.DataTexture(this.shoreData, 1024, 1024, THREE.RGBAFormat); this.tShore.minFilter = this.tShore.magFilter = THREE.LinearFilter;
     const w = new THREE.MeshStandardMaterial({ roughness: .06, metalness: 0, transparent: true, envMapIntensity: 1.25 }); w.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { tShore: { value: this.tShore } }, this.mirror, U);
+      Object.assign(s.uniforms, { tShore: { value: this.tShore }, tRip: { value: ripples() } }, this.mirror, U);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(position, 1.)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
         varying vec3 vWp; uniform sampler2D tShore, tLamp, tMir; uniform float uTime, uNight, uMir; uniform mat4 uMirM;
-        float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        vec3 nd(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f), du = 6. * f * (1. - f); float a = h2(i), b = h2(i + vec2(1, 0)), c = h2(i + vec2(0, 1)), d = h2(i + 1.); return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y, du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx)); }
+        uniform sampler2D tRip; vec3 nd(vec2 p) { return texture2D(tRip, p / 64.).xyz; }   // height and slope of the ripples, from a table
         /** Ripples carried by the current: two copies drift downstream and take turns, so the pattern never stretches. */
         vec3 drift(vec2 p, vec2 fl, float sc, float per) { float t = uTime / per, a = fract(t), b = fract(t + .5); vec3 u = nd((p - fl * a * per) * sc + floor(t) * 17.3), w = nd((p - fl * b * per) * sc + floor(t + .5) * 31.7 + 5.1); return mix(u, w, abs(a * 2. - 1.)); }`)
         .replace('#include <map_fragment>', /* glsl */`vec4 sf = texture2D(tShore, vWp.xz / 12288. + .5); vec2 flow = (sf.gb * 255. - 128.) / 127. * 2.6; float sd = (sf.r * 255. - 200.) / 4.; float dep = clamp(-(sd - 6.) / 34., 0., 1.);
@@ -98,7 +110,7 @@ export class Terrain {
         pos.set([x, h + TOP, z], k * 3); nor.set([-dx / l, 1 / l, -dz / l], k * 3); ag.set([Math.min(60, Math.max(-40, shore(map, x, z))), Math.max(Math.abs(x), Math.abs(z)) > HALF ? fbm(x / 420, z / 420, 4) : 0], k * 2);
         if (i < nx - 1 && j < nz - 1 && !skip?.(i, j)) idx.push(k, k + nx, k + 1, k + 1, k + nx, k + nx + 1);
       }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aG', new THREE.BufferAttribute(ag, 2)); g.setIndex(idx); const m = new THREE.Mesh(g, this.mat); m.receiveShadow = true; m.userData.ground = true; this.group.add(m);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aG', new THREE.BufferAttribute(ag, 2)); g.setIndex(idx); const m = new THREE.Mesh(g, this.mat); m.receiveShadow = true; m.renderOrder = 1; m.userData.ground = true; this.group.add(m);
     };
     if (land.on) this.tiles(); else for (let cj = 0; cj < CH; cj++) for (let ci = 0; ci < CH; ci++) {
       const x0 = -HALF + ci * CS, z0 = -HALF + cj * CS; let flat = true; for (let j = 0; j <= 24 && flat; j++) for (let i = 0; i <= 24; i++) if (shore(map, x0 + i * CS / 24, z0 + j * CS / 24) < 60) { flat = false; break; }
@@ -114,7 +126,7 @@ export class Terrain {
     this.grid = []; for (let cj = 0; cj < CH; cj++) for (let ci = 0; ci < CH; ci++) {
       const N = W * W + ring.length, pos = new THREE.BufferAttribute(new Float32Array(N * 3), 3), nor = new THREE.BufferAttribute(new Float32Array(N * 3), 3), ag = new THREE.BufferAttribute(new Float32Array(N * 2), 2), geo = this.faces.map(f => { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nor); g.setAttribute('aG', ag); g.setIndex(f); g.boundingSphere = new THREE.Sphere(); return g; }), m = new THREE.Mesh(geo[2], this.mat), t: Tile = { ci, cj, ring, pos, nor, ag, geo, m, lod: 2, busy: false, y: 0 };
       for (let k = 0; k < N; k++) { const v = k < W * W ? k : ring[k - W * W], x = -HALF + ci * CS + (v % W) * STEP, z = -HALF + cj * CS + Math.floor(v / W) * STEP; pos.setXYZ(k, x, 0, z); ag.setXY(k, Math.min(60, Math.max(-40, shore(this.map, x, z))), 0); }
-      m.receiveShadow = true; m.userData.ground = true; m.userData.tile = true; this.group.add(m); this.grid.push(t); this.lift(t, 0, 0, n, n);
+      m.receiveShadow = true; m.renderOrder = 1; m.userData.ground = true; m.userData.tile = true; this.group.add(m); this.grid.push(t); this.lift(t, 0, 0, n, n);
     }
   }
   /** Copies finished heights into a tile, from vertex i0, j0 to i1, j1. */
