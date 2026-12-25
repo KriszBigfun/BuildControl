@@ -256,7 +256,7 @@ if (L > .5 && L < 99. && uLite < .5 && seen < 900.) { // weathering: broad tone 
 #endif`;
 const ROUGH = /* glsl */`float roughnessFactor = isCab ? .045 : vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
 const METAL = /* glsl */`float metalnessFactor = isCab ? .12 : isWin ? 0. : vM.z / 255.;`;
-const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2.;`;
+const GLOW = /* glsl */`{ vec3 bcA = diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2. * (.74 + .26 * dot(normal, viewMatrix[1].xyz)); totalEmissiveRadiance += gGlow + bcA / (1. + 1.1 * max(bcA.r, bcA.g)); }`;
 
 export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean } = {}): THREE.MeshStandardMaterial {
   if (o.paint) m.defines = { ...m.defines, PAINT: 1 };

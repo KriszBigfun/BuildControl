@@ -80,7 +80,8 @@ diffuseColor.rgb = min(diffuseColor.rgb, vec3(.92)) * (1. - .22 * uWet);`)
   if (t > 0. && u > 0.) { vec2 n = nr.xy * 2. - 1.; normal = normalize(T * inversesqrt(t) * n.x - B * inversesqrt(u) * n.y + normal * sqrt(max(.05, 1. - dot(n, n)))); } }`)
     .replace('#include <emissivemap_fragment>', /* glsl */`
 { float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .42, .26) * flesh * rim * .16 * (1. - uNight);   // light that has wandered through the skin
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / LAMPS + .5).r * exp(-max(0., vWp.y) * .16) * uNight * 2.; }`.replace('LAMPS', (HALF * 2).toFixed(1)));
+  if (uNight > .01) { vec2 q = vWp.xz / LAMPS + .5; float l = texture2D(tLamp, q).r; if (l > .004) { vec3 to = normalize(vec3((texture2D(tLamp, q + vec2(1.5 / LAMPS, 0.)).r - l) * 9., .75, (texture2D(tLamp, q + vec2(0., 1.5 / LAMPS)).r - l) * 9.)), k = diffuseColor.rgb * vec3(1., .67, .36) * l * exp(-max(0., vWp.y) * .16) * uNight * 2.3 * (.24 + .76 * clamp(dot(normal, (viewMatrix * vec4(to, 0.)).xyz) * .75 + .25, 0., 1.));   // the lamp stands where the pool of light grows
+    totalEmissiveRadiance += k / (1. + 1.1 * max(k.r, k.g)); } } }`.replaceAll('LAMPS', (HALF * 2).toFixed(1)));
   air(s);
 };
 export const personShade = new THREE.MeshDepthMaterial(); personShade.onBeforeCompile = s => { Object.assign(s.uniforms, { tWho: F.tWho }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + SKIN).replace('#include <begin_vertex>', 'vec3 transformed = position, bN = vec3(0., 1., 0.); bcSkin(transformed, bN);'); };

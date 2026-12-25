@@ -5,7 +5,7 @@ const SVG: Record<string, string> = Object.fromEntries(Object.entries(files).map
 export const icon = (name: string, cls = ''): string => (SVG[name] ?? SVG['circle-help']).replace('<svg', `<svg class="i ${cls}" aria-hidden="true"`);
 export const rawIcon = (name: string) => SVG[name];
 export const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-export const num = (v: number, d = 0) => v.toLocaleString('hu-HU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+export const num = (v: number, d = 0) => (Math.abs(v) * 10 ** d < .5 ? 0 : v).toLocaleString('hu-HU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 export const pct = (v: number) => `${Math.round(v * 100)}%`;
 export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export function el<T extends HTMLElement = HTMLElement>(html: string): T { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as T; }

@@ -22,4 +22,4 @@ def bike(p, basket=False):
 def umbrella(p):
     """Held in the raised right hand."""
     n = 8; p.tube([(0, 0, .0), (0, 0, .86)], .010, 'steel_dark', 5); p.tube([(0, 0, .0), (0, .02, -.05), (0, .05, -.05), (0, .06, -.02)], .012, 'wood_warm', 5); R = [[(math.cos(2 * PI * (k + .5) / 16) * r * (1 - .045 * (k % 2 == 1) * q), math.sin(2 * PI * (k + .5) / 16) * r * (1 - .045 * (k % 2 == 1) * q), z - .02 * (k % 2 == 1) * q) for k in range(16)] for r, z, q in ((.56, .62, 1), (.545, .665, 1), (.44, .755, .7), (.27, .82, .4), (.02, .855, 0))]
-    p.loft(R, 'paint', cap0=False, angle=50); p.loft([[(x * .985, y * .985, z - .012) for x, y, z in r][::-1] for r in R[:4]], 'paint', cap0=False, cap1=False, angle=50); p.tube([(0, 0, .85), (0, 0, .92)], .007, 'steel_dark', 4)
+    p.loft(R, 'dye', cap0=False, angle=50); p.loft([[(x * .985, y * .985, z - .012) for x, y, z in r][::-1] for r in R[:4]], 'dye', cap0=False, cap1=False, angle=50); p.tube([(0, 0, .85), (0, 0, .92)], .007, 'steel_dark', 4)

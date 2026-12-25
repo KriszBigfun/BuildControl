@@ -18,7 +18,7 @@ export const WIN_HOME = 100, WIN_OFFICE = 101, SIGN = 102;
 type Flat = [number, number, number, number, number, number];
 const FLAT: Record<string, Flat> = {
   skin: [.66, .40, .27, .55, 0, 0], hair: [.09, .05, .03, .62, 0, 0], bottom: [.04, .06, .10, .86, 0, 0], accent: [.60, .38, .09, .8, 0, 0],
-  paint: [1, 1, 1, .28, .1, 0], head: [1, .95, .85, .3, 0, 1], tail: [1, .05, .03, .4, 0, .8],
+  paint: [1, 1, 1, .28, .1, 0], dye: [1, 1, 1, .86, 0, 0], head: [1, .95, .85, .3, 0, 1], tail: [1, .05, .03, .4, 0, .8],
   white: [.82, .82, .80, .45, 0, 0], offwhite: [.70, .66, .58, .55, 0, 0], frame_dark: [.052, .06, .07, .45, .1, 0], frame_brown: [.12, .062, .035, .5, 0, 0],
   frame_green: [.05, .11, .085, .45, 0, 0], black: [.03, .035, .042, .35, .1, 0], steel: [.52, .53, .54, .35, .8, 0], steel_dark: [.11, .12, .135, .5, .15, 0],
   copper: [.27, .47, .40, .62, .2, 0], gold: [.72, .50, .20, .3, .9, 0], rubber: [.02, .02, .02, .85, 0, 0], paint_white: [.78, .78, .75, .7, 0, 0],
@@ -47,7 +47,7 @@ export function mat(key: string): Mat {
   const [name, tint] = key.split('#');
   if (name === 'cab') { const [b, t, k] = tint.split(',').map(Number); v = { layer: 90, c: [.045, .07, .085], r: (b / 2 + .5) / 255, m: (t / 2 + .5) / 255, g: (k + .5) / 255, s: 1, a: 255 }; } else if (FLAT[name]) {
     const f = FLAT[name];
-    v = { layer: name === 'hedge' || name === 'leaf' ? 91 : 0, c: tint ? srgb(tint) : [f[0], f[1], f[2]], r: f[3], m: f[4], g: f[5], s: 1, a: name === 'paint' ? 0 : 255 };
+    v = { layer: name === 'hedge' || name === 'leaf' ? 91 : 0, c: tint ? srgb(tint) : [f[0], f[1], f[2]], r: f[3], m: f[4], g: f[5], s: 1, a: name === 'paint' || name === 'dye' ? 0 : 255 };
   } else {
     const layer = name ? LAYERS.indexOf(name) : 0;
     if (layer < 0) throw new Error(`unknown material ${key}`);

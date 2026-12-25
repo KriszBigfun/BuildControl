@@ -212,6 +212,8 @@ export class UI {
   showDistricts() { const g = this.g, C = new Map(g.districts.map(d => [d.id, rgb(d.color)])); this.view = null; this.w.paintRoads(null); this.w.fade(true); this.w.terrain.overlay(i => { const c = C.get(g.dist[i]); return c ? [...c, 190] as [number, number, number, number] : [0, 0, 0, 0]; }); }
 
   // ---- side panel --------------------------------------------------------------------------------------
+  /** The camera pad looks for its place again when a box beside it has grown. */
+  fit() { this.cam?.place(this.dock); }
   openPanel(p: PanelId) { this.self.close(); if (innerWidth <= 720 && this.tray && p !== 'terv') { this.setTool(null); this.untray(); this.renderDock(); } if (this.panel && this.panel !== p) this.leave(this.panel); if (this.panel !== p) this.snd.hit('nyit', .5); this.panel = p; this.side.scrollTop = 0; this.renderPanel(); this.renderNav(); this.cam.place(this.dock); this.w.showRoutes(p === 'jaratok', this.lineId); this.under(); if (p === 'kerulet') this.showDistricts(); }
   closePanel() { if (!this.panel) return; this.snd.hit('zar', .4); const p = this.panel; this.panel = null; this.side.hidden = true; this.side.replaceChildren(); this.side.dataset.p = ''; this.root.classList.remove('has-side'); this.w.city.selected = 0; if (this.playing) this.renderNav(); this.leave(p); }
   private leave(p: PanelId) { if (p === 'csomopont' && !this.tool) this.w.hideGhost(); if (p === 'jaratok' && !(this.tool instanceof LineTool)) { this.w.showRoutes(false); this.w.metro.show(this.view === 'metro'); } if (p === 'kerulet' && !(this.tool instanceof DistrictTool)) this.setView(null); }
