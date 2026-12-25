@@ -24,6 +24,8 @@ const WALLSET: Wall[] = [
   { a: [X, Z], b: [-X, Z], out: [0, 1], gaps: [[1.4, 3.1, .85, 2.15], [7.6, 9.3, .85, 2.15]], deco: [['ablak', 2.25], ['ablak', 8.45], ['kep1', 5.6, 1.7]] }, { a: [-X, Z], b: [-X, -Z], out: [-1, 0], gaps: [[4.0, 5.7, .85, 2.15]], deco: [['ablak', 4.85]] },
   { a: [2.05, -Z], b: [2.05, -1.15], gaps: [], deco: [] }, { a: [2.05, -1.15], b: [X, -1.15], gaps: [[.35, 1.25, 0, 2.1]], deco: [] }, { a: [2.05, -1.15], b: [2.05, Z], gaps: [[.25, 1.2, 0, 2.1]], deco: [] },
 ];
+/** Distance from which the whole home is in the picture. */
+const WIDE = 19;
 const DOOR: [number, number] = [1.25, -3.75];
 /** Somebody in the home and where they are off to. */
 interface Doll { id: number; look: Look; x: number; y: number; z: number; dx: number; dz: number; v: number; gait: Gait; way: [number, number][]; spot?: Spot; key: string; wait: number; bored: number; gone?: boolean }
@@ -43,7 +45,7 @@ const FLOOR = [[0, '#b98a5c'], [0, '#a39a8d'], [1, '#7d5638'], [2, '#a9a59e'], [
 const EASE = (a: number, b: number, dt: number, s = 8) => a + (b - a) * (1 - Math.exp(-dt * s));
 
 export class HomeView {
-  scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(32, 1, .3, 80); yaw = .62; yawT = .62; tilt = .86; tiltT = .86; dist = 15; distT = 15; p = new THREE.Vector3(0, .4, 0); pT = new THREE.Vector3(0, .4, 0); /** The camera keeps to the character. */ follow = false;
+  scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(32, 1, .3, 80); yaw = .62; yawT = .62; tilt = .86; tiltT = .86; dist = WIDE; distT = WIDE; p = new THREE.Vector3(0, .4, 0); pT = new THREE.Vector3(0, .4, 0); /** The camera keeps to the character. */ follow = false;
   private parts: Part[] = []; private room = new THREE.Group(); private crowd = new Crowd(ROWS - 1 - INDOORS, INDOORS); private sun = new THREE.DirectionalLight(0xffffff, 2); private sky = new THREE.HemisphereLight(0xffffff, 0x8a7a6a, 1); private bulbs: THREE.PointLight[] = []; private glow = new THREE.PointLight(0x88aaff, 0, 5, 1.6); private dolls = new Map<number, Doll>(); private grid: Uint8Array = new Uint8Array(0); private built = ''; private highs: { full: THREE.Mesh; low: THREE.Mesh; w: Wall }[] = []; private hot: Thing | 'ajto' | '' = ''; private lid = new THREE.Mesh(); private tick = 0; private lit = 0; /** Set when the character has just come home or left. */ private was = 0;
   constructor() { this.scene.background = new THREE.Color(); this.scene.add(this.room, this.crowd.group, this.sun, this.sun.target, this.sky, this.glow); const s = this.sun; s.castShadow = true; s.shadow.mapSize.set(2048, 2048); Object.assign(s.shadow.camera, { left: -8.6, right: 8.6, top: 8.6, bottom: -8.6, near: 1, far: 50 }); s.shadow.bias = -.0004; s.shadow.normalBias = .02; s.shadow.radius = .07; for (const [x, y, z, r] of [[-3.9, 1.75, -.15, 7], [-2.05, 1.6, .9, 6], [5.6, .95, -.1, 5], [3.6, 2.2, -2.6, 5.5]]) { const l = new THREE.PointLight(0xffd6a3, 0, r, 1.5); l.position.set(x, y, z); this.bulbs.push(l); this.scene.add(l); } this.lid.visible = false; this.lid.material = veil; this.scene.add(this.lid); }
   get ready() { return hasKit('agy1'); }
@@ -113,9 +115,9 @@ export class HomeView {
 
   // ---- drawing ---------------------------------------------------------------------------------
   turn(yaw: number, tilt: number) { this.yawT += yaw; this.tiltT = Math.min(1.45, Math.max(.16, this.tiltT + tilt)); }
-  zoom(f: number) { this.distT = Math.min(24, Math.max(3.2, this.distT * f)); }
+  zoom(f: number) { this.distT = Math.min(27, Math.max(3.2, this.distT * f)); }
   pan(x: number, z: number) { this.follow = false; this.pT.x = Math.min(X, Math.max(-X, this.pT.x + x)); this.pT.z = Math.min(Z, Math.max(-Z, this.pT.z + z)); }
-  level() { this.yawT = Math.round((this.yaw - .62) / (2 * PI)) * 2 * PI + .62; this.tiltT = .86; this.distT = 15; this.pT.set(0, .4, 0); this.follow = false; }
+  level() { this.yawT = Math.round((this.yaw - .62) / (2 * PI)) * 2 * PI + .62; this.tiltT = .86; this.distT = WIDE; this.pT.set(0, .4, 0); this.follow = false; }
   /** The character's place, for the camera and for menus. */
   where(id: number): THREE.Vector3 | null { const d = this.dolls.get(id); return d ? new THREE.Vector3(d.x, d.y + 1, d.z) : null; }
   here(id: number) { return this.dolls.has(id); }
@@ -137,6 +139,8 @@ export class HomeView {
   // ---- pointing --------------------------------------------------------------------------------
   private rc = new THREE.Raycaster();
   private ray(mx: number, my: number) { this.rc.setFromCamera(new THREE.Vector2(mx / innerWidth * 2 - 1, 1 - my / innerHeight * 2), this.cam); return this.rc.ray; }
+  /** Point of the floor under the pointer. */
+  ground(mx: number, my: number): { x: number; z: number } | null { const r = this.ray(mx, my), t = -r.origin.y / r.direction.y; return t > 0 && t < 90 ? { x: r.origin.x + r.direction.x * t, z: r.origin.z + r.direction.z * t } : null; }
   pick(mx: number, my: number): { thing?: Thing | 'ajto'; who?: number } | null {
     const r = this.ray(mx, my), v = new THREE.Vector3(); let best = 1e9, o: { thing?: Thing | 'ajto'; who?: number } | null = null; for (const p of this.parts) { if (!p.thing || !p.mesh.visible) continue; const h = r.intersectBox(p.box, v); if (!h) continue; const d = h.distanceTo(r.origin) + (p.thing === 'zuhany' ? .3 : 0); if (d < best) { best = d; o = { thing: p.thing }; } }
     for (const d of this.dolls.values()) { for (const h of [.4, .9, 1.45]) { if (r.distanceToPoint(v.set(d.x, d.y + (d.gait.pose === DO.alszik ? .1 : h), d.z)) < .26) { const q = v.distanceTo(r.origin) - .6; if (q < best) { best = q; o = { who: d.id }; } } } } return o;

@@ -67,11 +67,11 @@ export class World {
   /** How close the camera may come: right up to people, a little farther from everything else. */
   get close() { return this.follow < 0 ? 2.4 : 6; }
   /** Turns the camera around what it looks at; a positive tilt goes up towards the bird's eye view. */
-  turn(yaw: number, tilt: number) { this.yawT += yaw; this.tiltT = Math.min(1.5, Math.max(.02, this.tiltT + tilt)); this.stir = this.now; }
-  zoom(f: number) { this.distT = Math.min(3200, Math.max(this.close, this.distT * f)); this.stir = this.now; }
+  turn(yaw: number, tilt: number) { if (this.within) { this.home!.turn(yaw, tilt); return; } this.yawT += yaw; this.tiltT = Math.min(1.5, Math.max(.02, this.tiltT + tilt)); this.stir = this.now; }
+  zoom(f: number) { if (this.within) { this.home!.zoom(f); return; } this.distT = Math.min(3200, Math.max(this.close, this.distT * f)); this.stir = this.now; }
   /** Back to a view from the south at an easy angle. */
-  level() { this.yawT = Math.round(this.yaw / (2 * Math.PI)) * 2 * Math.PI; this.tiltT = Math.abs(this.tiltT - .72) < .05 && Math.abs(this.yaw - this.yawT) < .05 ? 1.5 : .72; }
-  look(x: number, z: number, d?: number) { this.pT.set(x, this.floor(x, z), z); if (d) this.distT = d; this.follow = 0; }
+  level() { if (this.within) { this.home!.level(); return; } this.yawT = Math.round(this.yaw / (2 * Math.PI)) * 2 * Math.PI; this.tiltT = Math.abs(this.tiltT - .72) < .05 && Math.abs(this.yaw - this.yawT) < .05 ? 1.5 : .72; }
+  look(x: number, z: number, d?: number) { this.inside = false; this.pT.set(x, this.floor(x, z), z); if (d) this.distT = d; this.follow = 0; }
 
   /** Applies what happened in the simulation to the view. */
   drain(fn: (e: Game['ev'][number]) => void) {
@@ -88,14 +88,18 @@ export class World {
   private settle() { this.yards.update(this.g); this.trees.set('kertek', this.yards.spots); this.town = 0; this.wait = this.now + 4; this.ver++; }
   /** The player's home; the town is not drawn while the camera is in it. */
   home: HomeView | null = null; inside = false; sim: Sim | null = null;
+  /** The home is what is on screen. */
+  get within() { return this.inside && !!this.home?.ready && !!this.sim?.ok; }
+  /** Direction and tilt of the camera in use. */
+  get eye(): { yaw: number; tilt: number } { return this.within ? this.home! : this; }
   async furnish() { if (!hasKit('agy1')) await loadKit('art/otthon.bin', true); this.home ??= new HomeView(); this.home.reset(); }
   private indoors(dt: number) {
     const h = this.home!, d = Math.min(1, Math.max(0, (this.hour - 5.2) / 2.2)) * Math.min(1, Math.max(0, (20.4 - this.hour) / 2.4)), day = d * d * (3 - 2 * d); this.now += dt; U.uTime.value = this.now; this.sky.update(this.hour, this.p, 120, new THREE.Vector3(0, 0, -1)); h.update(this.sim!, dt, this.hour, day, this.sky.fog.color, innerWidth / innerHeight, this.scene.environment, this.speed); this.gl.info.reset(); this.clock.begin(); h.render(this.gl, this.post, day); this.clock.end(); this.sn = 99; this.frames++; this.ft += dt; if (this.ft > 1.5) { this.fps = this.frames / this.ft; this.frames = 0; this.ft = 0; }
   }
   frame(dt: number) {
-    if (this.inside && this.home?.ready && this.sim?.ok) { this.indoors(dt); return; }
+    if (this.within) { this.indoors(dt); return; }
     this.now += dt; if (this.town && this.now > Math.max(this.town, this.wait)) this.settle(); U.uTime.value = this.now; const k = 1 - Math.exp(-dt * 9);
-    if (this.follow < 0) { const id = -this.follow, a = this.traffic.flow.people.L.find(p => p.c === id), s = a ? undefined : this.traffic.sitters.L.find(q => q.c === id), c = a || s ? undefined : this.g.folk.get(id), b = c && this.g.blds[this.g.folk.now(c).at || c.home]; if (a) this.pT.set(a.X, a.Y + 1, a.Z); else if (s) this.pT.set(s.x, s.y + 1, s.z); else if (b) this.pT.set(b.x, b.y, b.z); else this.follow = 0; } else if (this.follow) { const b = this.traffic.veh.find(v => v.id === this.follow); if (b) this.pT.set(b.X, b.Y, b.Z); else this.follow = 0; }
+    if (this.follow < 0) { const id = -this.follow, a = this.traffic.flow.people.L.find(p => p.c === id), s = a ? undefined : this.traffic.guest?.c === id ? this.traffic.guest : this.traffic.sitters.L.find(q => q.c === id), c = a || s ? undefined : this.g.folk.get(id), b = c && this.g.blds[this.g.folk.now(c).at || c.home]; if (a) this.pT.set(a.X, a.Y + 1, a.Z); else if (s) this.pT.set(s.x, s.y + 1, s.z); else if (b) this.pT.set(b.x, b.y, b.z); else this.follow = 0; } else if (this.follow) { const b = this.traffic.veh.find(v => v.id === this.follow); if (b) this.pT.set(b.X, b.Y, b.Z); else this.follow = 0; }
     const lim = HALF + 250; this.pT.x = Math.min(lim, Math.max(-lim, this.pT.x)); this.pT.z = Math.min(lim, Math.max(-lim, this.pT.z)); this.distT = Math.min(3200, Math.max(this.close, this.distT)); this.tiltT = Math.min(1.5, Math.max(.02, this.tiltT)); if (!this.follow) this.pT.y = this.floor(this.pT.x, this.pT.z); this.p.lerp(this.pT, k); this.dist += (this.distT - this.dist) * k; this.yaw += (this.yawT - this.yaw) * k; this.tilt += (this.tiltT - this.tilt) * k;
     const c = this.cam, r = this.dist * Math.cos(this.tilt); const cx = this.p.x + Math.sin(this.yaw) * r, cz = this.p.z + Math.cos(this.yaw) * r; c.position.set(cx, Math.max(Math.min(2.2, .5 + this.dist * .05) + (this.g.net.land.on ? Math.max(0, this.g.net.land.y(cx, cz)) : 0), this.p.y + this.dist * Math.sin(this.tilt)), cz); c.lookAt(this.p.x, this.p.y + Math.min(9, this.dist * .035), this.p.z); c.near = Math.min(24, Math.max(.12, this.dist * .025)); c.updateProjectionMatrix(); c.updateMatrixWorld();
     // weather and seasons
@@ -127,7 +131,7 @@ export class World {
   /** The person under the pointer, walking or seated. */
   pickPerson(mx: number, my: number): { p?: Ped; s?: Sitter } | null { if (this.dist > 260 || this.metro.on) return null; const r = this.ray(mx, my), v = new THREE.Vector3(), lim = Math.min(1.5, .42 + this.dist * .0055); let best: { p?: Ped; s?: Sitter } | null = null, bd = lim; const T = this.traffic, see = (x: number, y: number, z: number, o: { p?: Ped; s?: Sitter }) => { for (const h of [.5, 1.2]) { const d = r.distanceToPoint(v.set(x, y + h, z)); if (d < bd) { bd = d; best = o; } } }; for (const p of T.flow.people.L) if (p.grow > .5) see(p.X, p.Y, p.Z, { p }); for (const s of T.sitters.L) see(s.x, s.y, s.z, { s }); return best; }
   /** Keeps the camera with a resident. */
-  watch(id: number) { this.follow = -id; this.distT = Math.min(this.distT, 26); this.tiltT = Math.min(this.tiltT, .42); }
+  watch(id: number) { this.inside = false; this.follow = -id; this.distT = Math.min(this.distT, 26); this.tiltT = Math.min(this.tiltT, .42); }
   screen(x: number, y: number, z: number): [number, number, boolean] { const v = new THREE.Vector3(x, y, z).project(this.cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, v.z < 1]; }
 
   // ---- previews ------------------------------------------------------------------

@@ -418,7 +418,7 @@ export class Game {
   private walkW = (e: Edge): number => { const t = this.net.type(e); return t.walk ? e.len * e.slow / 1.3 : Infinity; };
   private fxSpeed = 0;
   /** The way on foot from one building to another. */
-  footway(a: Bld, b: Bld, max = 1100): { path: [number, boolean][]; s0: number; s1: number; len: number } | null {
+  footway(a: { e: number; s: number }, b: { e: number; s: number }, max = 1100): { path: [number, boolean][]; s0: number; s1: number; len: number } | null {
     const E = this.net.edges[a.e], F = this.net.edges[b.e]; if (!E || !F || !this.net.type(E).walk || !this.net.type(F).walk) return null; if (E === F) return { path: [[E.id, b.s >= a.s]], s0: a.s, s1: b.s, len: Math.abs(a.s - b.s) };
     const S = this.net.search([[E.a, a.s], [E.b, E.len - a.s]], this.walkW, max / 1.3), to = S.d[F.a] < S.d[F.b] ? F.a : F.b; if (!Number.isFinite(S.d[to])) return null; const p = this.net.path(S, to), st = p.length ? (p[0][1] ? this.net.edges[p[0][0]]!.a : this.net.edges[p[0][0]]!.b) : to; return { path: [[E.id, st === E.b], ...p, [F.id, to === F.a]], s0: a.s, s1: b.s, len: S.d[to] * 1.3 };
   }

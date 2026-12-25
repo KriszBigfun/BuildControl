@@ -1,7 +1,7 @@
 // Pictures of everything that moves: vehicles, people, traffic lights, stops and cables.
 import * as THREE from 'three';
 import { Crowd, palm } from './crowd';
-import { Sitters } from './sitters';
+import { Sitters, type Sitter } from './sitters';
 import type { Props } from './props';
 import { anyone, look } from './looks';
 import { srgb } from '../geo/geo';
@@ -19,7 +19,7 @@ const paint = (L: string[]) => L.map(c => new THREE.Color(...srgb(c))), BIKES = 
 interface Lamp { J: Junction; arm: number; left: boolean; x: number; y: number; z: number; dx: number; dz: number }
 /** Draws what moves in the streets; who goes where and when is up to the flow. */
 export class Traffic {
-  group = new THREE.Group(); flow = new Flow(); crowd = new Crowd(); sitters = new Sitters(); props?: Props; private inst: Record<string, THREE.InstancedMesh> = {}; private n: Record<string, number> = {}; private sig: THREE.InstancedMesh; private sigs: Lamp[] = []; private M = new THREE.Matrix4();
+  group = new THREE.Group(); flow = new Flow(); crowd = new Crowd(); sitters = new Sitters(); /** Somebody standing off the pavements: the player's character in front of a bench. */ guest: Sitter | null = null; props?: Props; private inst: Record<string, THREE.InstancedMesh> = {}; private n: Record<string, number> = {}; private sig: THREE.InstancedMesh; private sigs: Lamp[] = []; private M = new THREE.Matrix4();
   fine = 1; stops: THREE.InstancedMesh; private g!: Game; lines = new THREE.Group(); private glow: THREE.InstancedMesh;
   constructor() {
     const cap: Record<string, number> = { hatch: 300, sedan: 220, kombi: 200, suv: 240, city: 200, mpv: 140, van: 160, bike: 120, bike2: 120, umbrella: 160, dog: 24, truck: 120, tractor: 90, trailer: 90 };
@@ -29,7 +29,7 @@ export class Traffic {
   }
   get rotor() { return this.inst.rotor; }
   get veh() { return this.flow.veh; }
-  setGame(g: Game) { this.g = g; this.sitters.clear(); this.flow.setGame(g); this.netChanged(); this.transit(); }
+  setGame(g: Game) { this.g = g; this.guest = null; this.sitters.clear(); this.flow.setGame(g); this.netChanged(); this.transit(); }
   /** The town's own errands. */
   spawn(t: Trip) { if (this.flow.rnd01() < .35 + .65 * Math.min(1, this.flow.rush())) this.flow.spawn(t); }
   netChanged() {
@@ -64,7 +64,7 @@ export class Traffic {
     for (const p of F.people.L) { const D = (p.X - cam.x) ** 2 + (p.Z - cam.z) ** 2 + cam.y * cam.y; if (D >= P || p.grow <= 0) continue; const mv = this.crowd.put(p.look, D, p.X, p.Y, p.Z, p.dx, p.dz, p.grow, p);
       if (p.pose === 4 && p.take > .5 && mv) { const k = p.look.k * p.grow, h = palm(mv, p.look, true, p.X, p.Y, p.Z, p.dx, p.dz, p.grow, HAND); draw('umbrella', D, 1600, h.x, h.y, h.z, p.dx, p.dz, 0, k * (p.take - .5) * 2, SHADES[Math.floor(p.way * 97) % SHADES.length]); }
       if (p.dog) { const u = p.dog, k = p.grow * (.72 + u % 4 * .12), hop = p.v > .1 ? Math.abs(Math.sin(p.ph * 1.7)) * .025 : 0; draw('dog', D, 1600, p.X + p.dx * .75 + p.dz * .5, p.Y + hop, p.Z + p.dz * .75 - p.dx * .5, p.dx, p.dz, 0, k, DOGS[u % DOGS.length]); } }
-    for (const s of this.sitters.L) { const D = (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 + cam.y * cam.y; if (D < P) this.crowd.put(s.look, D, s.x, s.y, s.z, s.dx, s.dz, 1, s); }
+    for (const s of this.sitters.L) { const D = (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 + cam.y * cam.y; if (D < P) this.crowd.put(s.look, D, s.x, s.y, s.z, s.dx, s.dz, 1, s); } { const s = this.guest; if (s) this.crowd.put(s.look, (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 + cam.y * cam.y, s.x, s.y, s.z, s.dx, s.dz, 1, s); }
     this.crowd.end();
     for (const k in this.n) { const I = this.inst[k]; I.count = this.n[k]; I.visible = I.count > 0; if (I.count) { I.instanceMatrix.needsUpdate = true; I.instanceColor!.needsUpdate = true; } } G.count = gl; (G.material as THREE.ShaderMaterial).uniforms.k.value = night; if (gl) G.instanceMatrix.needsUpdate = true;
     let k = 0; for (const s of this.sigs) { if (k > 1190) break; if ((s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 > 360000) continue; const st = s.J.light(F.now, s.arm, s.left ? -1 : 0), y = s.y + (st === 2 ? .3 : st === 1 ? 0 : -.3); M.makeTranslation(s.x + s.dx * .32, y, s.z + s.dz * .32); this.sig.setMatrixAt(k, M); this.sig.setColorAt(k++, st === 2 ? RED : st === 1 ? AMBER : GREEN); } this.sig.count = k; if (k) { this.sig.instanceMatrix.needsUpdate = true; this.sig.instanceColor!.needsUpdate = true; }

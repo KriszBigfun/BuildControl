@@ -17,6 +17,7 @@ import { button, clamp, el, esc, icon, meter, num, pct, slider } from './dom';
 import { BuildTool, junctionName, LineTool, MODE, problemsOf, RoadTool } from './tools';
 import { dwellers, folks, person } from './folk';
 import { club, mine } from './life';
+import { friends, furnish } from './self';
 import type { UI } from './ui';
 
 export interface Panel { title: string; html: string; after?: (root: HTMLElement) => void }
@@ -191,7 +192,7 @@ const radio: PanelFn = ui => {
     ${on('helper', 'Tanácsadók beszélnek', 'Szólnak, ha baj van vagy valami elkészült.')}${on('ads', 'Reklámok a rádióban', 'Kitalált helyi hirdetések.')}${on('subs', 'Feliratok', 'A rádió és a tanácsadók szövege is olvasható.')}` };
 };
 
-export const PANELS = { radio, penz: money, stat: stats, jaratok: transit, hivatal: hall, kerulet: districts, hirek: news, terv: plan, epulet: building, lakok: folks, szemely: person, ut: road, csomopont: junction, tervezo: designer, beall: settings, rangok: ranks, napom: mine, partom: club };
+export const PANELS = { radio, penz: money, stat: stats, jaratok: transit, hivatal: hall, kerulet: districts, hirek: news, terv: plan, epulet: building, lakok: folks, szemely: person, ut: road, csomopont: junction, tervezo: designer, beall: settings, rangok: ranks, napom: mine, partom: club, baratok: friends, berendez: furnish };
 export type PanelId = keyof typeof PANELS;
 export const isPlacing = (ui: UI) => ui.tool instanceof BuildTool || ui.tool instanceof RoadTool || ui.tool instanceof LineTool;
 export { clamp, el, ROAD, MODE_ICON };
