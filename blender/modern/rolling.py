@@ -19,6 +19,12 @@ def mud(p, x, y, r=.49, w=.30, key='gloss'):
     n = 5 if p.lod else 10; q = [(y + math.cos(PI * k / n) * (r + .09), r + math.sin(PI * k / n) * (r + .09)) for k in range(n + 1)]
     for s in (-1, 1):
         A, B = [(s * x, a, b) for a, b in q], [(s * (x - w), a, b) for a, b in q]; strip(p, A, B, key, (0, 0, 1)); strip(p, A, [(s * x, y + (a - y) * .92, r + (b - r) * .92) for a, b in q], key, (s, 0, 0))
+def house(p, x, y, r=.49):
+    """Dark wheel house let into the side of a cab, with a raised lip around it."""
+    n = 7 if p.lod else 14; A = [(-.12 + (PI + .24) * k / n) for k in range(n + 1)]
+    for s in (-1, 1):
+        q = [(y + math.cos(a) * (r + .075), r + .02 + math.sin(a) * (r + .075)) for a in A][::-s]; p.loft([[(s * (x - .30), a, b) for a, b in q], [(s * (x + .004), a, b) for a, b in q]], 'gloss', angle=40)
+        if not p.lod: p.tube([(s * (x + .008), y + math.cos(a) * (r + .085), r + .02 + math.sin(a) * (r + .085)) for a in A], .022, 'gloss', 6)
 def mirror(p, x, y, z, s, arm=.16): p.tube([(s * (x - .04), y + .10, z + .42), (s * (x + arm), y + .02, z + .44), (s * (x + arm), y + .02, z + .10)], .015, 'gloss', 5); p.box(s * (x + arm) - .10, y - .02, z - .18, s * (x + arm) + .10, y + .09, z + .24, 'gloss', .04); p.box(s * (x + arm) - .08, y + .088, z - .15, s * (x + arm) + .08, y + .096, z + .21, 'chrome', 0) if not p.lod else None
 
 
@@ -39,7 +45,7 @@ def cab(p, y, h=3.0, sleeper=False, fairing=False, key='paint'):
     p.box(-1.06, y - .02 + rk(top) - .20, top + .02, 1.06, y + rk(top) + .05, top + .10, 'gloss', .02)                                   # visor
     if fairing: p.loft([[(x, yy, z) for x, yy in rrect(1.10 - d, y + .35 + f, y + L - .02, .16, 3)] for z, d, f in ((h - .03, .0, .0), (h + .25, .02, .28), (h + .52, .05, .66), (h + .62, .12, .90))], key, angle=45)
     if fairing: strip(p, [(1.225, y + L - .02, .75), (1.225, y + L - .02, h + .3)], [(1.225, y + L + .42, .75), (1.215, y + L + .30, h + .3)], key, (1, 0, 0)); strip(p, [(-1.225, y + L - .02, .75), (-1.225, y + L - .02, h + .3)], [(-1.225, y + L + .42, .75), (-1.215, y + L + .30, h + .3)], key, (-1, 0, 0))
-    mud(p, 1.22, y + 1.18, .49, .32); wheel(p, 1.215, y + 1.18)
+    house(p, 1.235, y + 1.18); wheel(p, 1.268, y + 1.18)
 def frame(p, y0, y1, z=.92):
     for s in (-1, 1): p.box(s * .43 - .05, y0, z - .24, s * .43 + .05, y1, z, 'steel_dark', .01)
 def tail(p, y, w=1.2, z=.72):

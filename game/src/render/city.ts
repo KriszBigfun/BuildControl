@@ -11,7 +11,7 @@ import { Props } from './props';
 import { edgeMesh, foundation, nodeMesh } from './roadmesh';
 import type { Trees } from './trees';
 
-interface Var { key: string; geo: [number, number]; refs: number; lights: Light[]; trees: Spot[]; props: Prop[]; done?: boolean; smoke: [number, number, number][]; top: number }
+interface Var { key: string; geo: [number, number]; refs: number; lights: Light[]; trees: Spot[]; props: Prop[]; done?: boolean; smoke: [number, number, number][]; top: number; /** Height of the building over each square metre of its plot. */ roof?: { w: number; h: number; x: number; z: number; y: Float32Array } }
 interface View { id: number; key: string; def: string; look: Partial<Params>; seed: number; inst: number; lod: number; x: number; y: number; z: number; rot: number; rise: number; owned: boolean; dim: number; bare?: boolean }
 const SEEDS = 4;
 
@@ -68,6 +68,14 @@ export class City {
   private drop(v: View) { if (v.inst >= 0) this.bat.mesh.deleteInstance(v.inst); v.inst = -1; this.trees.set('b' + v.id, null); this.props.set('b' + v.id, null); for (const [k, id] of this.old) if (id === v.id) this.unref(k); this.old = this.old.filter(q => q[1] !== v.id); this.unref(v.key); }
   private make(v: View, lod: number): Var {
     const r = this.ref(v.key); if (r.geo[lod] < 0) { const g = construct(DEF[v.def], v.look, v.seed, lod), p = g.finish(); r.geo[lod] = this.bat.add(p); if (!r.done) { r.done = true; r.props = g.props; r.trees = g.trees; r.lights = g.lights; r.smoke = g.smoke; } let t = 4; for (let i = 1; i < p.pos.length; i += 3) if (p.pos[i] > t) t = p.pos[i]; r.top = t; } return r;
+  }
+  /** How high the building over a point reaches there, 0 outside: gardens and yards stay open to the camera. */
+  roofAt(x: number, z: number): number {
+    const id = this.g.net.houseAt(x, z), v = id ? this.views.get(id) : undefined; if (!v) return 0; const r = this.vars.get(v.key); if (!r) return 0;
+    if (!r.roof) { const P = construct(DEF[v.def], v.look, v.seed, 1).finish(), l = DEF[v.def].lot, w = l[0] * 8 + 4, h = l[1] * 8 + 4, R = r.roof = { w, h, x: -w / 2, z: -h / 2, y: new Float32Array(w * h) };
+      for (let i = 0; i < P.idx.length; i += 3) { const [a, b, c] = [P.idx[i] * 3, P.idx[i + 1] * 3, P.idx[i + 2] * 3], q = P.pos, n = Math.min(60, Math.ceil(Math.max(Math.hypot(q[b] - q[a], q[b + 2] - q[a + 2]), Math.hypot(q[c] - q[a], q[c + 2] - q[a + 2]), Math.hypot(q[c] - q[b], q[c + 2] - q[b + 2])) / .8) + 1); if (Math.max(q[a + 1], q[b + 1], q[c + 1]) < 1.9) continue;
+        for (let s = 0; s <= n; s++) for (let t = 0; t <= n - s; t++) { const u = s / n, k = t / n, o = 1 - u - k, X = Math.floor(q[a] * o + q[b] * u + q[c] * k - R.x), Z = Math.floor(q[a + 2] * o + q[b + 2] * u + q[c + 2] * k - R.z), y = q[a + 1] * o + q[b + 1] * u + q[c + 1] * k; if (X >= 0 && Z >= 0 && X < w && Z < h && y > R.y[Z * w + X]) R.y[Z * w + X] = y; } } }
+    const R = r.roof, c = Math.cos(v.rot), s = Math.sin(v.rot), dx = x - v.x, dz = z - v.z, X = Math.floor(dx * c - dz * s - R.x), Z = Math.floor(dx * s + dz * c - R.z); return X < 0 || Z < 0 || X >= R.w || Z >= R.h || !R.y[Z * R.w + X] ? 0 : v.y + R.y[Z * R.w + X] * Math.max(.04, v.rise);
   }
   topOf(id: number) { const v = this.views.get(id); return v ? this.vars.get(v.key)?.top ?? 10 : 10; }
   private matrix(v: View) { return new THREE.Matrix4().makeRotationY(v.rot).scale(new THREE.Vector3(1, Math.max(.04, v.rise), 1)).setPosition(v.x, v.y, v.z); }
