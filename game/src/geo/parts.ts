@@ -26,13 +26,16 @@ export function sides(g: Geo, poly: [number, number][], z: number, fn: (i: numbe
   });
 }
 
+/** The same number for the same spot, whichever detail level is being built. */
+const spot = (...n: number[]) => { let h = 17.17; for (const v of n) h = Math.abs(Math.sin(h * 12.9898 + v * 78.233) * 43758.5453) % 1 * 97.3; return h % 1; };
+const BLOOM = ['#d8365a', '#e8b53a', '#f3eef6', '#8f5bc0', '#ee6f3c', '#e77fa6'], POTS = ['#a85a3c', '#d9d4c8', '#4a5560', '#7f8f86'];
 /** Wall cell with a framed, recessed window. */
-export function win(g: Geo, a: number, b: number, z0: number, z1: number, o: [number, number, number, number], s: Style, wall = s.wall, cols = s.cols ?? 2, rows = s.rows ?? 1, office = !!s.office) {
+export function win(g: Geo, a: number, b: number, z0: number, z1: number, o: [number, number, number, number], s: Style, wall = s.wall, cols = s.cols ?? 2, rows = s.rows ?? 1, office: boolean | 2 = !!s.office) {
   const [x0, x1, w0, w1] = o, dp = s.depth ?? .2, fr = s.frame ?? 'white', t = .07;
   if (g.lod) {
     g.quad(a, b, z0, z1, 0, wall);
     g.quad(x0, x1, w0, w1, -.03, fr);
-    g.pane(x0 + t, x1 - t, w0 + t, w1 - t, -.05, office, s.tint);
+    g.pane(x0 + t, x1 - t, w0 + t, w1 - t, -.05, office, s.tint, [cols, rows, /dark|steel|black|brown/.test(fr)]);
     return;
   }
   g.quad(a, x0, z0, z1, 0, wall); g.quad(x1, b, z0, z1, 0, wall); g.quad(x0, x1, z0, w0, 0, wall); g.quad(x0, x1, w1, z1, 0, wall);
@@ -65,9 +68,10 @@ function balcony(g: Geo, a: number, b: number, z: number, kind: string, slab: st
 
 function shop(g: Geo, a: number, b: number, h: number, s: Style, k: number) {
   const wall = s.groundWall ?? s.wall, o: [number, number, number, number] = [a + .3, b - .3, .25, h - 1.05];
-  win(g, a, b, 0, h, o, { ...s, frame: 'frame_dark', depth: .3 }, wall, Math.max(2, Math.round((b - a) / 1.7)), 1, true);
+  win(g, a, b, 0, h, o, { ...s, frame: 'frame_dark', depth: .3 }, wall, Math.max(2, Math.round((b - a) / 1.7)), 1, 2);
   const name = s.signs?.[k % s.signs.length];
   if (name) g.sign(name, (a + b) / 2, 0, h - .92, .62, '#17191c', k % 2 ? '#ffd9a0' : '#e9f2ff', b - a - .5);
+  const q = spot(a, h, k); if (q < .22) g.prop('board', b - .1, -1.1, .08, q * 90 - 10); else if (/ABC|BOLT|ZÖLD|PIAC|GYÜM/.test(name ?? '')) g.prop('fruit', (a + b) / 2, -.62, .08); else if (q > .62) for (const e of [a + .25, b - .25]) g.prop('pot', e, -.4, .08, q * 300, .9 + q * .3, POTS[q * 37 % 1 * 4 | 0]);
   if (s.awning && !g.lod) {
     const n = Math.max(3, Math.round((b - a) / .6));
     for (let i = 0; i < n; i++) {
@@ -80,7 +84,7 @@ function shop(g: Geo, a: number, b: number, h: number, s: Style, k: number) {
 /** A storeyed volume. Returns the z of its top. */
 export function vol(g: Geo, x: number, y: number, w: number, d: number, z: number, floors: number, fh: number, s: Style, poly = rect(w, d, x, y)): number {
   const gh = s.ground && s.ground !== 'same' ? s.groundH ?? 4.2 : 0, top = z + (gh ? gh + (floors - 1) * fh : floors * fh), trim = s.trim ?? s.wall;
-  let shopN = g.r() * 7 | 0;
+  const r0 = g.r() * 7, sd = r0 % 1 * 50; let shopN = r0 | 0;
   sides(g, poly, z, (i, L) => {
     const front = i === 0, H = top - z;
     if (s.curtain) { if (gh) lobby(g, L, gh, s, front); curtain(g, L, gh, H, fh, s); if (s.cornice) g.box(-s.cornice, -s.cornice, H - .5, L + s.cornice, .02, H, trim, 'k'); return; }
@@ -89,7 +93,7 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
       for (let j = 0; j < n; j++) {
         const a = j * bw, b = a + bw, wall = s.groundWall ?? s.wall;
         if (s.ground === 'shop' && (front || (i & 1 && L > 9))) shop(g, a, b, gh, s, shopN++);
-        else if (s.ground === 'garage' && front) { const o: [number, number, number, number] = [a + bw * .12, b - bw * .12, .02, gh * .78]; win(g, a, b, 0, gh, o, { ...s, depth: .35 }, wall, 1); g.quad(o[0], o[1], o[2], o[3], g.lod ? -.07 : .3, s.accent ?? 'steel'); }
+        else if (s.ground === 'garage' && front) { const o: [number, number, number, number] = [a + bw * .12, b - bw * .12, .02, gh * .78]; win(g, a, b, 0, gh, o, { ...s, depth: .35 }, wall, 1); if (g.lod) g.quad(o[0], o[1], o[2], o[3], -.07, s.accent ?? 'steel'); g.prop('garage', (o[0] + o[1]) / 2, .3, o[2], 0, [(o[1] - o[0]) / 2.6, 1, (o[3] - o[2]) / 2.3], tone(s.accent ?? 'steel')); }
         else if (s.ground === 'arcade' && front) { g.at(0, 1.8, 0, 0, () => win(g, a, b, 0, gh, [a + bw * .1, b - bw * .1, .1, gh - .95], { ...s, office: true, balcony: undefined, surround: false, pediment: false }, wall, 3)); g.box(a - .3, -.05, 0, a + .3, .6, gh, wall, 'bt'); if (j === n - 1) g.box(b - .3, -.05, 0, b + .3, .6, gh, wall, 'bt'); g.quad(a, b, gh - .7, gh, -.01, wall); }
         else if (s.ground === 'lobby' || (s.ground !== 'blank' && !front)) win(g, a, b, 0, gh, [a + bw * .12, b - bw * .12, s.ground === 'lobby' && front ? .05 : 1.1, gh - .7], { ...s, office: true }, wall, 3);
         else g.quad(a, b, 0, gh, 0, wall);
@@ -104,7 +108,7 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
         if (f === 0 && front && s.door !== false && j === n >> 1) {      // entrance
           const base = f0 === 0 ? 0 : 0, sw = (bw - 1.5) / 2;
           if (sw > .75) { g.quad(m - .75, m + .75, zz, zz + fh, 0, s.wall); for (const q of [-1, 1]) win(g, q < 0 ? a : m + .75, q < 0 ? m - .75 : b, zz, zz + fh, [q < 0 ? a + sw * .22 : m + .75 + sw * .22, q < 0 ? m - .75 - sw * .22 : b - sw * .22, zz + fh * .3, zz + Math.min(fh - .3, 2.3)], s, s.wall, 1, 1); } else g.quad(a, b, zz, zz + fh, 0, s.wall);
-          g.prop('door', m, base, zz + .02, 0, 1, DOORS[s.shutters ?? ''] ?? DOORS[s.frame ?? ''] ?? ['#3d6b73', '#b5533c', '#4a6b4f', '#2f4a6d', '#d9a441'][g.pos.length % 5]); g.light(m, -1, zz + 2.6, 5);
+          g.prop('door', m, base, zz + .02, 0, 1, DOORS[s.shutters ?? ''] ?? DOORS[s.frame ?? ''] ?? ['#3d6b73', '#b5533c', '#4a6b4f', '#2f4a6d', '#d9a441'][spot(sd, 3) * 5 | 0]); g.light(m, -1, zz + 2.6, 5); if (sw > .3) g.prop('lantern', m + .8, 0, zz + 1.95); if (z < .5 && spot(sd, 8) < .7) for (const q of spot(sd, 9) < .5 ? [-1] : [-1, 1]) g.prop('pot', m + q * .98, -.42, Math.max(.08, zz + .02), 40 * q, .8 + spot(sd, q) * .35, POTS[spot(sd, 4) * 4 | 0]);
           if (!g.lod) { g.box(m - .95, -1.0, zz + 2.62, m + .95, 0, zz + 2.72, trim, 'k'); }
           continue;
         }
@@ -113,6 +117,11 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
         const o: [number, number, number, number] = [m - hw, m + hw, z0, bal ? Math.max(z1, zz + 2.4) : z1];
         win(g, a, b, zz, zz + fh, o, s, acc, bal ? 3 : s.cols, s.rows);
         if (bal) balcony(g, a + bw * .06, b - bw * .06, zz, s.balcony!, s.trim ?? 'concrete');
+        const q1 = spot(sd, i * 41 + j, f), q2 = spot(sd, f, i * 17 + j + .5), wd = o[1] - o[0];
+        if (bal && f < 14) { const y = s.balcony === 'iron' ? -.5 : -.8, hb = bw * .44; if (q1 < .30 && hb > 1.05 && s.balcony !== 'iron') g.prop('balkonset', m, y, zz, q2 * 30 - 15, .86); else if (q1 < .45 && hb > .8 && s.balcony !== 'iron') g.prop('rack', m + (q2 - .5) * .5, y, zz, 0, .9); else if (q1 < .85) for (const e of q2 < .5 ? [-1] : [-1, 1]) g.prop('pot', m + e * (hb - .32), y - .1, zz, q2 * 360, .75 + .5 * (q2 * 7 % 1), POTS[q2 * 13 % 1 * 4 | 0]); }
+        else if (!s.office && front && f < 6 && q1 < .20 && wd > .92 && wd < 2.6) g.prop('flowerbox', m, -.02, o[2] + .2, 0, [wd / 1.2, 1, 1], BLOOM[q2 * 6 | 0]);
+        else if (f < 9 && f >= f0 && (front ? q1 > .965 : q1 > .86) && fh * sill > .8 && z + zz + o[2] > 1.6) g.prop('ac', m + (q2 - .5) * .3, 0, o[2] - .76);
+        else if (!s.office && f > 0 && f < 9 && q1 > .82 && q1 < .85 && o[0] - a > .45) g.prop('satdish', o[0] - .3, 0, o[2] + .4);
         if (g.lod) continue;
         if (!bal && s.trim) g.box(o[0] - .08, -.1, o[2] - .1, o[1] + .08, .02, o[2], trim, 'bk');
         if (s.surround) { g.box(o[0] - .15, -.07, o[2], o[0], 0, o[3], trim, 'kbt'); g.box(o[1], -.07, o[2], o[1] + .15, 0, o[3], trim, 'kbt'); g.box(o[0] - .2, -.1, o[3], o[1] + .2, 0, o[3] + .2, trim, 'k'); }
@@ -122,6 +131,7 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
       if (s.bands && f > f0) g.box(-.06, -.08, zz - .1, L + .06, .02, zz + .08, trim, 'k');
       if (s.quoins && !g.lod) for (let q = 0; q < 5; q++) { const ww2 = q % 2 ? .6 : .42, za = zz + q * fh / 5 + .03, zb = zz + (q + 1) * fh / 5 - .03; g.box(-.05, -.05, za, ww2, 0, zb, trim, 'kl'); g.box(L - ww2, -.05, za, L + .05, 0, zb, trim, 'kr'); }
     }
+    if (!(i & 1) && !s.piers && !s.quoins && H > 2.2 && H < 16 && L > 3.4 && (z < 3 || !front)) g.prop('pipe', L - .2, 0, 0, 0, [1, 1, H - .1]);
     if (s.piers) for (let j = 0; j <= n; j++) g.box(Math.max(-.12, j * bw - .3), -.16, 0, Math.min(L + .12, j * bw + .3), 0, H, s.wall, 'kb');
     if (s.cornice) { const c = s.cornice; g.box(-c * .4, -c * .4, H - .6, L + c * .4, .02, H - .3, trim, 'k'); g.box(-c, -c, H - .3, L + c, .02, H + .02 + i * .004, trim, 'k'); }
   });
@@ -153,6 +163,7 @@ export function flatRoof(g: Geo, x: number, y: number, w: number, d: number, z: 
     g.flat(-X, -Y, X, Y, .01, o.floor ?? 'gravel');
     if (p > 0) { g.box(-X, -Y, -.02, X, -Y + t, p, wall, 'b', cap); g.box(-X, Y - t, -.02, X, Y, p, wall, 'b', cap); g.box(-X, -Y + t, -.02, -X + t, Y - t, p, wall, 'bfk', cap); g.box(X - t, -Y + t, -.02, X, Y - t, p, wall, 'bfk', cap); }
   });
+  if (w > 8 && d > 7 && z > 4) { const q = spot(w, d, z); if (q < .5) g.prop('antenna', x + X - 1, y + Y - .9, z, q * 700); if (q > .25 && q < .8) g.prop('vent', x - X + 1.1, y + Y - 1, z); }
   g.roofs.push({ x, y, w: w - 1, d: d - 1, z });
 }
 
@@ -278,19 +289,22 @@ export function parking(g: Geo, x0: number, y0: number, x1: number, y1: number, 
     if (g.r() < fill) carBox(g, x, y, cols[g.r() * 6 | 0]);
   }
 }
-/** A parked car. */
+/** A plain colour for something painted, out of a material name. */
+const TONES: Record<string, string> = { steel: '#aeb6bc', red: '#b8332a', blue: '#2f6aa8', green: '#3f7a58', orange: '#d87a2c', white: '#eef0ef', black: '#25282c', alu: '#c4cacd', steel_dark: '#454c53', frame_dark: '#3b4148', paint_yellow: '#e3b52e', concrete: '#b9b7b0' };
+export const tone = (k: string) => k.includes('#') ? '#' + k.split('#')[1] : TONES[k] ?? '#aeb6bc';
 const PARK = ['hatch', 'sedan', 'suv', 'city', 'kombi', 'hatch', 'mpv', 'kombi', 'suv', 'city', 'sedan', 'coupe', 'pickup', 'hatch', 'oldie', 'suv', 'van'];
+/** A parked car. */
 export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.sin(x * 12.99 + y * 78.23) * 437.58) % 1) { const w = k * 61 % 1; g.prop(PARK[Math.floor(k * PARK.length)], x + (w - .5) * .22, y + (k * 23 % 1 - .5) * .35, .06, (k * 7 % 1 < .3 ? 180 : 0) + (w - .5) * 3, 1, c); }
 const CARS = ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c', '#a9483f', '#8fb7d3'];
 /** Paved strip from the street with, more often than not, a car on it. `y1` is where it ends. */
-export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length]); }
+export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); const w = (x0 + x1) / 2; if (a * 13 % 1 < .6) g.prop('post', x0 - .22, y0 + .35, .04, 0, 1, POTS[a * 57 % 1 * 4 | 0]); if (b >= chance && y1 - y0 > 2.4) g.prop('bins', w, y1 - .55, .07, 0, .9); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length]); }
 /** What people keep behind the house: terrace, vegetables, shed, swing, trampoline, washing line, sandpit. */
 export function garden(g: Geo, x0: number, y0: number, x1: number, y1: number) {
   const w = x1 - x0, d = y1 - y0, n = Math.min(4, Math.floor(w / 4.2)), R = Array.from({ length: 9 }, () => g.r()); if (n < 1 || d < 2.6) return; const all = ['terasz', 'agyas', 'kamra', 'hinta', 'trambulin', 'kotel', 'homok', 'agyas'], s = w / n, k0 = Math.floor(R[0] * 8);
   for (let i = 0; i < n; i++) {
     const t = i ? all[(k0 + i * 3) % 8] : 'terasz', x = x0 + (i + .5) * s, y = y0 + 1.7 + R[i + 1] * Math.max(0, d - 3.4), e = Math.min(1.5, d / 2 - .1);
-    if (t === 'terasz') { g.box(x - 1.9, y0 - .2, 0, x + 1.9, y0 + 2.6, .1, 'wood_grey'); g.at(0, 0, .1, 0, () => umbrella(g, x, y0 + 1.2, ['canvas_red', 'canvas_cream', 'canvas_green'][Math.floor(R[5] * 3)])); }
-    else if (t === 'agyas') { const L = Math.min(4.6, d - .6); for (let r = 0; r < 3; r++) { const X = x - 1.5 + r * 1.15; g.box(X, y0 + .4, 0, X + .8, y0 + .4 + L, .22, 'wood_grey', 'b', 'soil'); if (!g.lod) for (let q = 0; q < L / .52 - 1; q++) g.cbox(X + .4, y0 + .8 + q * .52, .2, .34, .34, .2 + (q * 7 + r) % 3 * .1, r === 1 && q % 3 === 0 ? '#c8402f' : 'leaf', 'b'); } }
+    if (t === 'terasz') { g.box(x - 1.9, y0 - .2, 0, x + 1.9, y0 + 2.6, .1, 'wood_grey'); g.at(0, 0, .1, 0, () => umbrella(g, x, y0 + 1.2, ['canvas_red', 'canvas_cream', 'canvas_green'][Math.floor(R[5] * 3)])); if (R[4] < .6) g.prop('grill', x - 1.55, y0 + .35, .1, R[4] * 500); if (R[3] < .7) g.prop('pot', x + 1.6, y0 + .1, .1, R[3] * 500, 1, POTS[R[3] * 4 | 0]); }
+    else if (t === 'agyas') { const L = Math.min(4.6, d - .6); for (let r = 0; r < 3; r++) { const X = x - 1.5 + r * 1.15; g.box(X, y0 + .4, 0, X + .8, y0 + .4 + L, .22, 'wood_grey', 'b', 'soil'); g.prop('veg', X + .4, y0 + .4 + L / 2, .2, r % 2 ? 90 : -90, [L / 2.9, 1, .8 + r * .12]); } }
     else if (t === 'kamra') { g.cbox(x, y1 - 1.5, 0, 2.6, 2.1, 2, R[6] < .5 ? 'wood_warm' : 'wood_grey'); g.face([[x - 1.5, y1 - 2.8, 1.95], [x + 1.5, y1 - 2.8, 1.95], [x + 1.5, y1 - 1.5, 2.75], [x - 1.5, y1 - 1.5, 2.75]], 'slate'); g.face([[x + 1.5, y1 - .2, 1.95], [x - 1.5, y1 - .2, 1.95], [x - 1.5, y1 - 1.5, 2.75], [x + 1.5, y1 - 1.5, 2.75]], 'slate'); g.quad(x - .45, x + .45, .05, 1.8, y1 - 2.57, 'frame_dark'); }
     else if (t === 'hinta') g.prop(R[7] < .6 ? 'swing' : 'slide', x, y, 0, R[7] < .6 ? 0 : 180, .92, ['#e8604c', '#3f9fd8', '#f0b429'][Math.floor(R[8] * 3)]);
     else if (t === 'trambulin') { g.cyl(x, y, .62, .72, e, 'blue', e, 16, null); g.cyl(x, y, .7, .72, e - .22, 'black', e - .22, 16); if (!g.lod) for (let q = 0; q < 6; q++) { const a = q * 1.047; g.cyl(x + Math.cos(a) * e, y + Math.sin(a) * e, 0, 2.1, .03, 'steel', .03, 4, null); } }

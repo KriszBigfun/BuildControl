@@ -139,6 +139,8 @@ def flag(p):
     for i, c in enumerate(('#3f7a4d', '#f2f0ea', '#c23b40')): p.loft([[(.05 + t * 2.2, .16 * math.sin(t * 6) * t + d, 7.4 + i * .46 + q - .10 * t) for q, d in ((0, -.01), (0, .01), (.46, .01), (.46, -.01))] for t in (0, .2, .4, .6, .8, 1)], c, angle=60)
 
 
+from . import details
+for _n, _f in details.D.items(): also(_n, _f)
 NOLOD = {'rotor'}
 def build(names=None, lods=(0, 1)):
     out = {}

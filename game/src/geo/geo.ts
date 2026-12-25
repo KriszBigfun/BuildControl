@@ -185,9 +185,11 @@ export class Geo {
   }
 
   /** Window glass with a random room from the interior atlas. */
-  pane(x0: number, x1: number, z0: number, z1: number, y: number, office = false, tint = '#ffffff') {
-    const c = this.r() * 16 | 0, u = (c & 3) / 8 + (office ? .5 : 0), v = (c >> 2) / 8, e = .003;
+  /** Glass with a room behind it (see `inside` in render/material). kind 2 is a shop window; bars: how many panes the frame makes across and up, where it is not modelled. */
+  pane(x0: number, x1: number, z0: number, z1: number, y: number, office: boolean | 2 = false, tint = '#ffffff', bars: [number, number, boolean] = [0, 0, false]) {
+    const q = this.r() * 16, c = q | 0, at = this.aM.length, u = (c & 3) / 8 + (office ? .5 : 0), v = (c >> 2) / 8, e = .003;
     this.face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], tint, [u + e, v + .125 - e, u + .125 - e, v + .125 - e, u + .125 - e, v + e, u + e, v + e], office ? WIN_OFFICE : WIN_HOME);
+    for (let i = at; i < this.aM.length; i += 4) { this.aM[i + 1] = (q * 257 % 1) * 255 | 0; this.aM[i + 2] = (q * 4099 % 1) * 255 | 0; this.aM[i + 3] = Math.min(7, bars[0]) + Math.min(7, bars[1]) * 8 + (bars[2] ? 64 : 0) + (office === 2 ? 128 : 0); }
   }
 
   /** Text board on a facade plane. */

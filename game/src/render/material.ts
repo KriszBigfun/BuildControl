@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import colUrl from '../assets/col.webp';
 import hgtUrl from '../assets/hgt.webp';
 import nrUrl from '../assets/nr.webp';
-import winUrl from '../assets/win.webp';
 import { LAYERS, signs, type Packed } from '../geo/geo';
 import { HALF } from '../sim/map';
 
@@ -15,9 +14,9 @@ function noiseMap(): THREE.DataTexture {
 /** GLSL body of a value-noise function on that table. */
 export const NOISE = 'vec2 i = floor(p), f = p - i; return textureLod(tNoise, (i + f * f * (3. - 2. * f) + .5) / 256., 0.).r;';
 export const U = {
-  tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tWin: { value: null as THREE.Texture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null },
+  tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
-  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 },
+  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
 };
 /** Soft shadows (PCSS): sharp where a thing touches the ground, wider the farther away it stands. `shadowRadius` holds the width per unit of depth. */
 {
@@ -86,7 +85,7 @@ async function bitmap(url: string): Promise<{ d: Uint8ClampedArray; w: number; h
   return { d: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
 }
 /** How many samples a slanted surface may take. */
-export function sharpness(n: number) { for (const t of [U.tCol.value, U.tNr.value, U.tWin.value, U.tSign.value]) if (t && t.anisotropy !== n) { t.anisotropy = n; t.needsUpdate = true; } }
+export function sharpness(n: number) { for (const t of [U.tCol.value, U.tNr.value, U.tSign.value]) if (t && t.anisotropy !== n) { t.anisotropy = n; t.needsUpdate = true; } }
 export async function loadTextures(aniso: number) {
   const arr = async (url: string, srgb: boolean, one = false) => {
     const b = await bitmap(url), n = LAYERS.length, one8 = one ? new Uint8Array(b.w * b.h) : null; if (one8) for (let i = 0; i < one8.length; i++) one8[i] = b.d[i * 4]; const t = new THREE.DataArrayTexture(one8 ?? new Uint8Array(b.d.buffer), b.w, b.h / n, n);
@@ -94,7 +93,6 @@ export async function loadTextures(aniso: number) {
   };
   const [c, n, h] = await Promise.all([arr(colUrl, true), arr(nrUrl, false), arr(hgtUrl, false, true)]); U.tCol.value = c; U.tNr.value = n; U.tHgt.value = h;
   { const d = c.image.data as Uint8Array, w = c.image.width * c.image.height * 4, o = LAYERS.indexOf('grass') * w, s = [0, 0, 0]; let k = 0; for (let i = 0; i < w; i += 28) { for (let j = 0; j < 3; j++) s[j] += (d[o + i + j] / 255) ** 2.2; k++; } U.uGrass.value.setRGB(s[0] / k, s[1] / k, s[2] / k); }   // the mean colour of the lawn, for grass seen from afar
-  const w = await new THREE.TextureLoader().loadAsync(winUrl); w.flipY = false; w.colorSpace = THREE.SRGBColorSpace; w.anisotropy = 4; U.tWin.value = w;
   const L = new THREE.DataTexture(lampMap, LAMPN, LAMPN, THREE.RedFormat); L.minFilter = L.magFilter = THREE.LinearFilter; L.needsUpdate = true; U.tLamp.value = L;
   signAtlas();
 }
@@ -120,8 +118,30 @@ const PARS_F = /* glsl */`
 precision highp sampler2DArray;
 varying vec3 vOP, vOV; flat varying float vSeat;
 varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp;
-uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tWin, tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade, uDeep, uLite; uniform vec3 uGrass;
+uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade, uDeep, uLite; uniform vec3 uGrass, uOpen;
 const float DEPTH[${LAYERS.length}] = float[](${LAYERS.map(n => (RELIEF[n] ?? 0).toFixed(3)).join(',')});
+/** The room behind a window. p: metres from the middle of the sill, d: line of sight (z leads inwards), W: size of the window; a, b: what makes this room differ; kind 0 home, 1 office, 2 shop. Returns the colour, and light of its own in w. */
+float cbH(vec2 p);
+float person(vec2 q) { return min(length(q - vec2(0., 1.63)) - .115, max(length((q - vec2(0., .95)) * vec2(1., .36)) - .235, q.y - 1.48)); }
+vec4 inside(vec2 p, vec3 d, vec2 W, float a, float b, float kind) {
+  float dz = kind > 1.5 ? 4.2 : kind > .5 ? 6. : 3.3, rw = kind > .5 ? W.x * .5 + 1. + 3. * b : W.x * .5 + .35 + b, off = kind > .5 ? 0. : (a - .5) * .6, low = W.y > 2.05 ? -.05 : -.88, hi = max(W.y, 1.5) + .28; p.x += off;
+  float tx = ((d.x > 0. ? rw : -rw) - p.x) / (abs(d.x) < 1e-3 ? 1e-3 : d.x), ty = ((d.y > 0. ? hi : low) - p.y) / (abs(d.y) < 1e-3 ? 1e-3 : d.y), tz = dz / max(d.z, .04), t = min(tx, min(ty, tz)); vec3 H = vec3(p, 0.) + d * t, c; float own = 0., fl = low;
+  vec3 wall = kind > .5 ? vec3(.66, .67, .66) : b < .3 ? vec3(.70, .62, .50) : b < .52 ? vec3(.54, .62, .53) : b < .75 ? vec3(.48, .57, .66) : vec3(.70, .48, .34);
+  if (t == ty) { if (d.y > 0.) { c = vec3(.78); if (kind > .5) { vec2 g = abs(fract(vec2(H.x / 1.7 + a, H.z / 1.5)) - .5); if (g.x < .28 && g.y < .12) { c = vec3(1.); own = 1.; } } } else c = kind > 1.5 ? vec3(.42, .39, .35) : kind > .5 ? vec3(.17, .18, .20) : vec3(.34, .21, .12) * (.8 + .4 * cbH(vec2(floor(H.x * 7.), 1.))); }
+  else if (t == tz) { c = wall; float y = H.y - fl;
+    if (kind > 1.5) { vec2 g = vec2(H.x / .19, y / .42), i = floor(g), f = fract(g); float k = cbH(i + floor(a * 90.)); c = f.y < .1 ? vec3(.5, .42, .33) : f.y < .35 + .55 * k && f.x > .08 && y < 2.3 ? mix(vec3(.75, .22, .16), mix(vec3(.18, .38, .62), mix(vec3(.85, .68, .22), vec3(.30, .52, .30), step(.75, k)), step(.5, k)), step(.25, k)) : vec3(.16, .14, .12); }
+    else if (kind > .5) { float g = abs(fract(H.x / 2.4 + a) - .5); c = g < .12 && y < 2.1 ? vec3(.30, .34, .37) : wall; if (y > 1. && y < 1.9 && g > .3 && b > .5) c = vec3(.80, .82, .80); }
+    else { vec2 q = abs(vec2(H.x - (a - .5) * 1.5, y - 1.62)) - vec2(.20 + .22 * b, .24); float e = max(q.x, q.y); if (e < 0.) c = e > -.035 ? vec3(.10, .08, .06) : mix(vec3(.30, .42, .52), vec3(.66, .46, .24), smoothstep(-.2, .2, H.y - fl - 1.62 + sin(H.x * 9.) * .06)); if (fract(a * 3.7) < .55 && H.x > rw - 1.15 && y < 2.) { vec2 g = vec2(H.x * 17., y / .36); float k = cbH(floor(g)); c = fract(g.y) < .12 || fract(g.y) > .55 + .4 * k ? vec3(.20, .12, .07) : mix(vec3(.55, .20, .14), mix(vec3(.16, .28, .40), vec3(.64, .58, .44), step(.66, k)), step(.33, k)); } } }
+  else c = wall * .82;
+  float z1 = kind > 1.5 ? .5 : kind > .5 ? 1.7 : 1.5, tm = z1 / max(d.z, .04); if (tm < t) { vec2 q = p + d.xy * tm; q.y -= fl; vec3 m = vec3(-1.);
+    if (kind > 1.5) { float g = q.x / .8 + a * 5., i = floor(g), k = cbH(vec2(i, floor(b * 70.))); q.x = (fract(g) - .5) * .8; if (q.y < .32) m = vec3(.55, .50, .44); else if (k > .62) { if (person(q * vec2(1., .98) - vec2(0., .12)) < 0.) m = q.y > 1.55 ? vec3(.68, .62, .55) : mix(vec3(.62, .16, .20), mix(vec3(.12, .20, .34), vec3(.72, .60, .36), step(.88, k)), step(.75, k)); } else if (abs(q.x) < .14 + .2 * k && q.y < .5 + .75 * k) m = mix(vec3(.70, .34, .16), vec3(.20, .42, .46), step(.3, k)) * (.8 + .4 * step(.5, fract(q.y * 5.))); }
+    else if (kind > .5) { float g = q.x / 1.7 + a * 7., i = floor(g), k = cbH(vec2(i, floor(b * 70.))); q.x = (fract(g) - .5) * 1.7; if (k > .55 && (length(q - vec2(.05, 1.27)) < .105 || (length((q - vec2(.05, .82)) * vec2(1., .62)) < .22))) m = q.y > 1.18 ? (q.y > 1.31 ? vec3(.10, .07, .05) : vec3(.58, .38, .27)) : mix(vec3(.62, .66, .72), vec3(.16, .20, .30), step(.78, k)); if (abs(q.x + .05) < .27 && q.y > .86 && q.y < 1.16) { m = vec3(.05, .06, .07); } if (abs(q.x) < .74 && q.y > .70 && q.y < .76) m = vec3(.60, .52, .42); if (abs(abs(q.x) - .70) < .03 && q.y < .7) m = vec3(.25); }
+    else { float x0 = (b - .5) * 1.3; vec2 s = vec2(abs(q.x - x0), q.y); if (max(s.x - .92, s.y - .78) < 0. && !(s.x < .74 && s.y > .44 && s.y < .46)) m = mix(vec3(.30, .34, .40), mix(vec3(.46, .30, .20), vec3(.24, .36, .30), step(.66, a)), step(.33, a)) * (s.x > .74 || s.y < .45 ? .85 : 1.); vec2 l = vec2(q.x - x0 - 1.18, q.y); if (abs(l.x) < .012 && l.y < 1.4) m = vec3(.1); if (l.y > 1.28 && l.y < 1.55 && abs(l.x) < .20 - (l.y - 1.28) * .35) { m = vec3(1., .86, .60); own = 1.; }
+      if (fract(a * 7.1) > .55) { vec2 g = q - vec2(x0 - 1.25, .85); if (length(g * vec2(1., .72)) < .30 + .10 * sin(atan(g.y, g.x) * 9.)) m = vec3(.12, .26, .09); if (abs(g.x) < .13 && q.y < .42) m = vec3(.62, .36, .22); }
+      if (fract(a * 11.3) > .80 && person(q - vec2(x0 + .3, 0.)) < 0.) m = q.y > 1.5 ? (q.y > 1.68 ? vec3(.12, .08, .05) : vec3(.60, .41, .29)) : mix(vec3(.60, .24, .20), vec3(.24, .36, .52), step(.5, b)); }
+    if (m.x >= 0.) { c = m; t = tm; H = vec3(p, 0.) + d * t; if (own > 0. && kind > .5) own = 0.; } }
+  return vec4(c / (1. + .22 * H.z), own);
+}
 float cbH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 /** What is behind the glass of a vehicle: seats, people, floor, and the light of the windows on the other side. Lengths in metres in the space of the model, +z ahead. */
 vec3 cabin(vec3 P, vec3 V, float belt, float top, float kind, float h, out float glow) {
@@ -148,7 +168,29 @@ float L = floor(vM.x + .5); vec3 gGlow = vec3(0.); float seen = length(vWp - cam
     tint *= mix(vColor.rgb, vec3(1.), vC.a);
   #endif
 #endif
-if (isWin) { vec3 room = texture2D(tWin, vU).rgb; vec3 lit = uNight > .01 ? texture2D(tWin, vU + vec2(0., .5)).rgb : room; vec3 wv = normalize(vWp - cameraPosition); diffuseColor.rgb = mix(room * .85, vec3(.20, .33, .42), .42 + .3 * clamp(-wv.y, 0., 1.)) * tint; gGlow = lit * mix(.05, 1.35, uNight); }
+if (isWin) { vec2 F = vU * 8., f = (F - floor(F) - .024) / .952, a = dFdx(F), b = dFdy(F); f.y = 1. - f.y; vec3 e0 = dFdx(vWp), e1 = dFdy(vWp), N = inverseTransformDirection(normalize(vNormal), viewMatrix), wv = (vWp - cameraPosition) / seen;
+  float det = a.x * b.y - b.x * a.y, px = max(length(vec2(a.x, b.x)), length(vec2(a.y, b.y))), h1 = floor(vM.y) / 255., h2 = floor(vM.z) / 255., bars = floor(vM.w + .5), kind = bars > 127.5 ? 2. : L > 100.5 ? 1. : 0.; bool on = fract(h1 * 7.31 + h2 * 3.17) < (kind > 1.5 ? uOpen.z : kind > .5 ? uOpen.y : uOpen.x);
+  if (abs(det) < 1e-14) det = 1e-14; vec3 T = (e0 * b.y - e1 * a.y) / det, B = (e0 * b.x - e1 * a.x) / det; vec2 W = clamp(floor(vec2(length(T), length(B)) * 19.04 + .5) * .05, .2, 9.); if (abs(N.y) < .2) { vec3 t = normalize(vec3(N.z, 0., -N.x)); T = t * sign(dot(t, T)); B = cross(N, T); B *= sign(B.y); } vec4 c = vec4(kind > 1.5 ? vec3(.36, .29, .23) : kind > .5 ? vec3(.34, .35, .36) : mix(vec3(.38, .30, .22), vec3(.27, .31, .33), h2), 0.);
+  if (uLite < .5 && px < .12) { vec3 d = vec3(dot(wv, normalize(T)), dot(wv, normalize(B)), max(.03, -dot(wv, N))); c = mix(inside(vec2((f.x - .5) * W.x, f.y * W.y), d, W, h1, h2, kind), c, smoothstep(.06, .12, px)); }
+  vec3 bulb = kind > 1.5 ? vec3(1., .86, .64) : kind > .5 ? vec3(.86, .93, 1.) : h2 > .94 ? vec3(.42, .58, 1.) * (.75 + .25 * sin(uTime * 7. + h1 * 50.) * sin(uTime * 3.1)) : mix(vec3(1., .62, .30), vec3(1., .80, .56), fract(h2 * 9.)), sky = vec3(.6, .68, .75) * (1. - uNight);
+  #ifdef USE_FOG
+    sky = fogColor;
+  #endif
+  float lamp = float(on), day = 1. - uNight, m = 0., fold = 1.; gGlow = c.rgb * (sky * .34 * day + bulb * lamp * (1.25 * uNight + .16 * day)) + c.a * bulb * lamp * (.8 * uNight + .35 * day);
+  vec3 cc = vec3(.80, .77, .70); float k = fract(h1 * 5.7), shut = kind < .5 && on ? uNight * step(.5, fract(h2 * 11.3)) : 0., ax = .6 * px + .001;
+  if (kind < .5) { float q = fract(h1 * 13.1) * 6.; cc = q < 2. ? vec3(.80, .78, .73) : q < 3. ? vec3(.52, .50, .47) : q < 4. ? vec3(.62, .52, .38) : q < 5. ? vec3(.30, .42, .46) : vec3(.60, .36, .26);
+    if (k < .52) { float w = mix(.10 + .16 * h2, .52, shut); m = 1. - smoothstep(w - ax, w + ax, .5 - abs(f.x - .5)); float z = W.x * 34.; fold = 1. + .26 * sin(f.x * z + h1 * 40.) * (1. - smoothstep(.6, 2., px * z)); }
+    else if (k < .72) { float w = 1. - mix(.10 + .55 * h2 * h2, .94, shut); m = smoothstep(w - ax, w + ax, f.y); cc = mix(cc, vec3(.78, .76, .70), .6); fold = 1. - .25 * smoothstep(w + .05, w, f.y); }
+    else if (k < .88) { m = .46 + .3 * shut; cc = vec3(.84); float z = W.x * 60.; fold = 1. + .2 * sin(f.x * z) * (1. - smoothstep(.6, 2., px * z)); } }
+  else if (kind < 1.5 && h1 < .36) { float w = 1. - (.2 + .7 * h2); m = smoothstep(w - ax, w + ax, f.y); cc = vec3(.66, .68, .68); float z = W.y * 90.; fold = .88 + .3 * sin(f.y * z) * (1. - smoothstep(.6, 2., px * z)); }
+  diffuseColor.rgb = cc * fold * m * .62 + .012; gGlow = gGlow * (1. - m) + cc * fold * m * bulb * lamp * uNight * .62;
+  // what the pane mirrors: sky, clouds, a line of roofs and trees, the street
+  vec3 R = reflect(wv, normalize(N + (vec3(cbH(vec2(h1, 3.)), cbH(vec2(h2, 5.)), cbH(vec2(h1, h2))) - .5) * .02)); float cosv = clamp(-dot(wv, N), 0., 1.), fr = .13 + .87 * pow(1. - cosv, 4.);
+  vec3 img = mix(sky * 1.04, sky * vec3(.42, .62, .98), sqrt(clamp(R.y * 1.3, 0., 1.)));
+  if (uLite < .5 && seen < 420.) { vec2 dir = R.xz / max(length(R.xz), .01); float s = dot(dir, abs(dir.x) > abs(dir.y) ? vec2(0., 1.) : vec2(1., 0.)) * 3.2 + (dir.x + dir.y > 0. ? 7. : 0.) + (vWp.x + vWp.z) * .017, tr = .05 + .20 * bcN(vec2(s * 5., 3.)) * bcN(vec2(s * 1.3, 9.)) + .02 * bcN(vec2(s * 40., 1.)), hs = cbH(vec2(floor(s * 4.), 2.)), bl = hs > .45 ? .06 + .22 * hs * hs : 0.; float dy = .02 + px * .4;
+    if (R.y > 0.) img = mix(img, vec3(1.) * dot(sky, vec3(.36)), smoothstep(.5, .85, bcN(dir * 3. / (R.y + .25) + uTime * .01)) * .5 * day); img = mix(mix(sky * .34, sky * vec3(.42, .39, .35), hs), img, smoothstep(bl - dy, bl + dy, R.y)); img = mix(sky * vec3(.13, .17, .09), img, smoothstep(tr - dy, tr + dy, R.y)); }
+  img = mix(sky * vec3(.24, .25, .22), img, smoothstep(-.12, 0., R.y)); diffuseColor.rgb *= 1. - fr; gGlow = gGlow * (1. - fr) + img * fr;
+  gGlow *= tint; diffuseColor.rgb *= tint; float g1 = mod(bars, 8.), g2 = mod(floor(bars / 8.), 8.); if (g1 + g2 > .5) { vec2 g = vec2(max(g1, 1.), max(g2, 1.)), e = (.5 - abs(fract(f * g) - .5)) * W / g; if ((g1 > 1.5 && e.x < .036 && f.x > .02 && f.x < .98) || (g2 > 1.5 && e.y < .036)) { diffuseColor.rgb = mod(floor(bars / 64.), 2.) > .5 ? vec3(.05) : vec3(.78); gGlow = vec3(0.); } } }
 else if (isCab) { diffuseColor.rgb = tint; float lt = 0.;
 #ifdef PAINT
   float hv = vSeat < .5 ? -1. : fract(vSeat * .618);
@@ -184,7 +226,7 @@ if (L > .5 && L < 99. && uLite < .5 && seen < 900.) { // weathering: broad tone 
 }
 #endif`;
 const ROUGH = /* glsl */`float roughnessFactor = isCab ? .045 : vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
-const METAL = /* glsl */`float metalnessFactor = isCab ? .12 : vM.z / 255.; if (isWin) metalnessFactor = .34;`;
+const METAL = /* glsl */`float metalnessFactor = isCab ? .12 : isWin ? 0. : vM.z / 255.;`;
 const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2.;`;
 
 /** Moves the body of a person. aGait: phase of the step, length of the step 0..1, pose (1 phone, 2 sitting, 3 talking, 4 umbrella, 5 cycling) and how far it is taken up.
