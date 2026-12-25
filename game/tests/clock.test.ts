@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { CALM, date, dial, fromDays, HOUR, hourOf, PACE, seasonOf, SEASON, SPEEDS, span, stamp } from '../src/sim/clock';
+import { CALM, date, time, dial, fromDays, HOUR, hourOf, PACE, seasonOf, SEASON, SPEEDS, span, stamp } from '../src/sim/clock';
 import { Game } from '../src/sim/game';
 import { Story } from '../src/sim/story';
 
@@ -13,3 +13,4 @@ it('walks through the seasons and starts in spring', () => { expect([0, 1, 2, 3,
 it('places cities of the old calendar into the same season', () => { for (const d of [100, 200, 280, 470]) { const c = fromDays(d); expect(Math.abs(dial(c) - (d % 360))).toBeLessThan(9); expect(hourOf(c)).toBe(8); } });
 it('says durations in words', () => { expect(span(5)).toBe('5 óra'); expect(span(36)).toBe('1,5 nap'); expect(span(96)).toBe('4 nap'); });
 it('loads a save from before the calendar', () => { const g = new Game('folyo', 1); for (let i = 0; i < 40; i++) g.step(); const o = JSON.parse(g.save()); delete o.clock; delete o.pace; o.day = 700; o.msgs = [{ day: 640, kind: 'hir', text: 'x' }]; const h = Game.load(JSON.stringify(o)); expect(h.clock).toBe(fromDays(700)); expect(h.pace).toBe(PACE); expect(h.msgs[0].at).toBeLessThan(h.clock); });
+it('never shows sixty minutes', () => { let c = 0; for (let i = 0; i < PACE * 24 * 3; i++) { expect(time(c)).toMatch(/^([01]\d|2[0-3]):[0-5][05]$/); c += 1 / PACE; } expect(time(2 - 1e-9)).toBe('02:00'); expect(stamp(24 - 1e-9)).toBe('2027. tavasz, 2. nap, 00:00'); });

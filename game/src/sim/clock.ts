@@ -16,9 +16,9 @@ export const hourOf = (clock: number) => ((clock % 24) + 24) % 24;
 export const seasonOf = (clock: number) => Math.floor(dayOf(clock) % YEAR / SEASON);
 /** Place in the year on a 360-degree dial that starts in midwinter; the game begins on the first day of spring. */
 export const dial = (clock: number) => (45 + clock / 24 / YEAR * 360) % 360;
-export const time = (clock: number) => { const h = hourOf(clock); return `${two(Math.floor(h))}:${two(Math.floor(h % 1 * 60 / 5 + 1e-6) * 5)}`; };
+export const time = (clock: number) => { const m = Math.floor(hourOf(clock) * 12 + 1e-5) % 288; return `${two(Math.floor(m / 12))}:${two(m % 12 * 5)}`; };
 export const date = (clock: number) => `${YEAR0 + Math.floor(dayOf(clock) / YEAR)}. ${SEASONS[seasonOf(clock)]}, ${dayOf(clock) % SEASON + 1}. nap`;
-export const stamp = (clock: number) => `${date(clock)}, ${time(clock)}`;
+export const stamp = (clock: number) => `${date(clock + 1e-6)}, ${time(clock)}`;
 /** Cities saved before the calendar changed counted 360 days to a year. */
 export const fromDays = (day: number) => Math.max(0, Math.floor((day - 45) / 360 * YEAR)) * 24 + MORNING;
 /** "3 óra" or "2,5 nap". */

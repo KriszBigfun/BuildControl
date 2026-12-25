@@ -167,7 +167,7 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 13px; height:
 .cam { position: absolute; left: var(--gap); bottom: var(--gap); display: none; grid-template: "a1 a2 a3" 26px "b1 b2 b3" 30px "c1 c2 c3" 24px / 28px 32px 28px; padding: 3px; touch-action: none; z-index: 1; } #ui.on .cam { display: grid; }
 .cam button { display: grid; place-items: center; padding: 0; min-height: 0; height: auto; background: none; border-radius: 8px; touch-action: none; } .cam button:hover { background: var(--hover, rgb(255 255 255 / .1)); } .cam svg { width: 15px; height: 15px; pointer-events: none; }
 .cam .ball { width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #5d6873, #1d2328 75%); perspective: 60px; cursor: grab; } .cam .ball i { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid rgb(255 255 255 / .55); position: relative; pointer-events: none; } .cam .ball i::after { content: ''; position: absolute; left: 50%; top: -3px; translate: -50% 0; border: 4px solid transparent; border-bottom: 7px solid #ff6a5a; border-top: 0; }
-@media (max-width: 720px) { .cam { bottom: 72px; transform-origin: 0 100%; } #ui.has-side .cam { display: none; } }
+@media (max-width: 720px) { .cam { transform-origin: 0 100%; } #ui.has-side .cam { display: none; } }
 
 /* the player's own life: needs, what is being done, and what a click offers */
 .self { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 5px; }
@@ -183,4 +183,6 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 13px; height:
 .pal .link { flex: 1; display: block; min-width: 0; color: var(--ink); } .pal .meter { width: 46px; flex: none; } .pal .sq { flex: none; } .fur > .i { width: 17px; height: 17px; color: var(--soft); flex: none; } .fur > .i:last-child { color: var(--good); margin-right: 16px; } .bar .wide { display: contents; }
 @media (max-width: 720px) { .coach { bottom: 164px; } .pop { width: 212px; } .bar .wide { display: none; } #ui.has-side .self .needs { display: grid; } }
 @media (pointer: coarse) { .pop .opts button { min-height: 38px; } }
-@media (max-width: 720px) { .toasts { left: var(--gap); top: 86px; translate: none; width: calc(100vw - 2 * var(--gap)); justify-items: stretch; } .toasts > * { background: var(--solid); } }
+@media (max-width: 720px) { .toasts { left: 112px; right: var(--gap); top: auto; bottom: 74px; translate: none; width: auto; justify-items: stretch; } .toasts > * { background: var(--solid); } #ui.has-side .toasts, #ui:has(.tray) .toasts { left: var(--gap); top: 86px; bottom: auto; } #ui:has(.alerts:not(:empty)).has-side .toasts, #ui:has(.alerts:not(:empty)):has(.tray) .toasts { right: 50px; } #ui:has(.toast) .coach { bottom: 184px; } .toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
+/* a menu taller than the screen keeps its buttons in sight */
+@media (max-height: 560px) { .card0.box { margin: 0; width: min(560px, 100%); } .card0.box > .acts { position: sticky; bottom: -16px; margin: 8px -14px -14px; padding: 8px 14px 14px; background: var(--solid); border-radius: 0 0 16px 16px; } .maps { grid-template-columns: 1fr 1fr; } }

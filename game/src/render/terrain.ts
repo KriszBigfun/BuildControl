@@ -22,7 +22,7 @@ float vn(vec2 p) { ${NOISE} }
 float vx(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }   // exact, for borders that must stay sharp
 float field(vec2 q, out float hh, out float e, out vec2 fr) {
   const vec2 F = vec2(148., 84.); float reg = vx(q / 520. + 3.), rb = reg * 5., an = floor(rb) * .55, rd = min(fract(rb), 1. - fract(rb)) / max(length(vec2(vx((q + vec2(4., 0.)) / 520. + 3.), vx((q + vec2(0., 4.)) / 520. + 3.)) - reg) * 1.25, 1e-5); mat2 R = mat2(cos(an), sin(an), -sin(an), cos(an)); vec2 f = R * q / F; float sl = h2(vec2(floor(f.y), 3.)) * .8; f.x += sl; vec2 id = floor(f), ct = ((id + .5 - vec2(sl, 0.)) * F) * R; fr = fract(f); hh = h2(id + 17.3); e = min(min(min(fr.x, 1. - fr.x) * 148., min(fr.y, 1. - fr.y) * 84.), rd);
-  float in0 = step(max(abs(ct.x), abs(ct.y)), ${HALF.toFixed(1)}); return (1. - step(.3, textureLod(tUrban, ct / ${SIZE.toFixed(1)} + .5, 0.).r * in0)) * step(.48, vx(ct / 640. + 11.)); }`;
+  float in0 = step(max(abs(ct.x), abs(ct.y)), ${HALF.toFixed(1)}); if (floor(vx(ct / 520. + 3.) * 5.) != floor(rb)) return 0.; return (1. - step(.3, textureLod(tUrban, ct / ${SIZE.toFixed(1)} + .5, 0.).r * in0)) * step(.48, vx(ct / 640. + 11.)); }`;
 
 function groundMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });

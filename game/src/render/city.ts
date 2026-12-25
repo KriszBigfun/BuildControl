@@ -1,7 +1,7 @@
 // Buildings and roads on the map: variant cache, level of detail, construction, lights, smoke, warning icons.
 import * as THREE from 'three';
 import { construct, DEF, type Params } from '../data/buildings';
-import { srgb, type Geo, type Light, type Packed, type Prop, type Spot } from '../geo/geo';
+import { LAYERS, srgb, type Geo, type Light, type Packed, type Prop, type Spot } from '../geo/geo';
 import type { Bld, Game, Problem } from '../sim/game';
 import { HALF } from '../sim/map';
 import type { Rect } from '../sim/land';
@@ -11,13 +11,15 @@ import { Props } from './props';
 import { edgeMesh, foundation, nodeMesh } from './roadmesh';
 import type { Trees } from './trees';
 
-interface Var { key: string; geo: [number, number]; refs: number; lights: Light[]; trees: Spot[]; props: Prop[]; done?: boolean; smoke: [number, number, number][]; top: number; /** Height of the building over each square metre of its plot. */ roof?: { w: number; h: number; x: number; z: number; y: Float32Array } }
+interface Var { key: string; geo: [number, number]; refs: number; lights: Light[]; trees: Spot[]; props: Prop[]; done?: boolean; smoke: [number, number, number][]; top: number; roof?: { w: number; h: number; y: Float32Array; in: Uint8Array } }
 interface View { id: number; key: string; def: string; look: Partial<Params>; seed: number; inst: number; lod: number; x: number; y: number; z: number; rot: number; rise: number; owned: boolean; dim: number; bare?: boolean }
 const SEEDS = 4;
 
 const C1 = new THREE.Color(), hash = (a: number, b: number) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
 /** Sun and rain leave no two houses quite the same colour. */
 const weather = (x: number, z: number) => { const x0 = Math.round(x), z0 = Math.round(z), l = .93 + hash(x0, z0) * .13, w = (hash(z0, x0) - .5) * .05; return C1.setRGB(l + w, l, l - w); };
+/** Ground that is no paving. */
+const SOFT = new Set(['grass', 'crops', 'bark', 'sand'].map(n => LAYERS.indexOf(n)));
 export class City {
   group = new THREE.Group(); private bat = new Batch(1200, 900_000, 1_400_000); private road = new Batch(900, 500_000, 700_000); private vars = new Map<string, Var>(); private views = new Map<number, View>(); private queue = new Set<number>(); private roads = new Map<string, { geo: number; inst: number; lights: Light[] }>(); private lampDirty = true; private lampT = 0; private lodT = 0;
   near = 330; g!: Game; selected = 0; private smoke: THREE.Points; private smokeDirty = true; icons: THREE.Points; private iconT = 0; private ident = new THREE.Matrix4(); rotors!: THREE.InstancedMesh; private outer: THREE.Mesh | null = null; loading = 0; private netQ = new Set<string>();
@@ -69,14 +71,19 @@ export class City {
   private make(v: View, lod: number): Var {
     const r = this.ref(v.key); if (r.geo[lod] < 0) { const g = construct(DEF[v.def], v.look, v.seed, lod), p = g.finish(); r.geo[lod] = this.bat.add(p); if (!r.done) { r.done = true; r.props = g.props; r.trees = g.trees; r.lights = g.lights; r.smoke = g.smoke; } let t = 4; for (let i = 1; i < p.pos.length; i += 3) if (p.pos[i] > t) t = p.pos[i]; r.top = t; } return r;
   }
-  /** How high the building over a point reaches there, 0 outside: gardens and yards stay open to the camera. */
-  roofAt(x: number, z: number): number {
-    const id = this.g.net.houseAt(x, z), v = id ? this.views.get(id) : undefined; if (!v) return 0; const r = this.vars.get(v.key); if (!r) return 0;
-    if (!r.roof) { const P = construct(DEF[v.def], v.look, v.seed, 1).finish(), l = DEF[v.def].lot, w = l[0] * 8 + 4, h = l[1] * 8 + 4, R = r.roof = { w, h, x: -w / 2, z: -h / 2, y: new Float32Array(w * h) };
-      for (let i = 0; i < P.idx.length; i += 3) { const [a, b, c] = [P.idx[i] * 3, P.idx[i + 1] * 3, P.idx[i + 2] * 3], q = P.pos, n = Math.min(60, Math.ceil(Math.max(Math.hypot(q[b] - q[a], q[b + 2] - q[a + 2]), Math.hypot(q[c] - q[a], q[c + 2] - q[a + 2]), Math.hypot(q[c] - q[b], q[c + 2] - q[b + 2])) / .8) + 1); if (Math.max(q[a + 1], q[b + 1], q[c + 1]) < 1.9) continue;
-        for (let s = 0; s <= n; s++) for (let t = 0; t <= n - s; t++) { const u = s / n, k = t / n, o = 1 - u - k, X = Math.floor(q[a] * o + q[b] * u + q[c] * k - R.x), Z = Math.floor(q[a + 2] * o + q[b + 2] * u + q[c + 2] * k - R.z), y = q[a + 1] * o + q[b + 1] * u + q[c + 1] * k; if (X >= 0 && Z >= 0 && X < w && Z < h && y > R.y[Z * w + X]) R.y[Z * w + X] = y; } } }
-    const R = r.roof, c = Math.cos(v.rot), s = Math.sin(v.rot), dx = x - v.x, dz = z - v.z, X = Math.floor(dx * c - dz * s - R.x), Z = Math.floor(dx * s + dz * c - R.z); return X < 0 || Z < 0 || X >= R.w || Z >= R.h || !R.y[Z * R.w + X] ? 0 : v.y + R.y[Z * R.w + X] * Math.max(.04, v.rise);
+  /** The building on a plot seen from above in half metre squares: how high it reaches, and where its walls and rooms are. */
+  private chart(x: number, z: number): [NonNullable<Var['roof']>, number, View] | null {
+    const id = this.g.net.houseAt(x, z), v = id ? this.views.get(id) : undefined; if (!v) return null; const r = this.vars.get(v.key); if (!r) return null;
+    if (!r.roof) { const P = construct(DEF[v.def], v.look, v.seed, 1).finish(), l = DEF[v.def].lot, w = l[0] * 16 + 8, h = l[1] * 16 + 8, R = r.roof = { w, h, y: new Float32Array(w * h), in: new Uint8Array(w * h) };
+      for (let i = 0; i < P.idx.length; i += 3) { const [a, b, c] = [P.idx[i] * 3, P.idx[i + 1] * 3, P.idx[i + 2] * 3], q = P.pos, top = Math.max(q[a + 1], q[b + 1], q[c + 1]), slab = top < .4 && top > .004 && P.nor[a + 1] > 100 && !SOFT.has(P.aM[a / 3 * 4]); if (top < .5 && !slab) continue; const n = Math.min(160, Math.ceil(Math.max(Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1], q[b + 2] - q[a + 2]), Math.hypot(q[c] - q[a], q[c + 1] - q[a + 1], q[c + 2] - q[a + 2]), Math.hypot(q[c] - q[b], q[c + 1] - q[b + 1], q[c + 2] - q[b + 2])) / .45) + 1);
+        for (let s = 0; s <= n; s++) for (let t = 0; t <= n - s; t++) { const u = s / n, k = t / n, o = 1 - u - k, X = Math.floor((q[a] * o + q[b] * u + q[c] * k) * 2 + w / 2), Z = Math.floor((q[a + 2] * o + q[b + 2] * u + q[c + 2] * k) * 2 + h / 2), y = q[a + 1] * o + q[b + 1] * u + q[c + 1] * k, m = Z * w + X; if (X < 0 || Z < 0 || X >= w || Z >= h) continue; if (slab) { if (!R.in[m]) R.in[m] = 3; continue; } if (y > 1.9 && y > R.y[m]) R.y[m] = y; if (y > .45 && y < 1.9) R.in[m] = 1; } }
+      const seen = new Uint8Array(w * h), Q: number[] = []; for (let i = 0; i < w; i++) Q.push(i, (h - 1) * w + i); for (let i = 0; i < h; i++) Q.push(i * w, i * w + w - 1); while (Q.length) { const m = Q.pop()!; if (seen[m] || R.in[m] === 1) continue; seen[m] = 1; const X = m % w; if (X) Q.push(m - 1); if (X < w - 1) Q.push(m + 1); if (m >= w) Q.push(m - w); if (m < w * (h - 1)) Q.push(m + w); } for (let m = 0; m < seen.length; m++) if (!seen[m] && R.in[m] !== 1) R.in[m] = 2; }
+    const R = r.roof, c = Math.cos(v.rot), s = Math.sin(v.rot), dx = x - v.x, dz = z - v.z, X = Math.floor((dx * c - dz * s) * 2 + R.w / 2), Z = Math.floor((dx * s + dz * c) * 2 + R.h / 2); return X < 0 || Z < 0 || X >= R.w || Z >= R.h ? null : [R, Z * R.w + X, v];
   }
+  /** How high the building over a point reaches there, 0 outside: gardens and yards stay open to the camera. */
+  roofAt(x: number, z: number): number { const q = this.chart(x, z); return q && q[0].y[q[1]] ? q[2].y + q[0].y[q[1]] * Math.max(.04, q[2].rise) : 0; }
+  /** What is at a point: 0 nothing, 1 a wall or fence, 2 the inside of a house, 3 paving. */
+  solid(x: number, z: number): number { const q = this.chart(x, z); return q ? q[0].in[q[1]] : 0; }
   topOf(id: number) { const v = this.views.get(id); return v ? this.vars.get(v.key)?.top ?? 10 : 10; }
   private matrix(v: View) { return new THREE.Matrix4().makeRotationY(v.rot).scale(new THREE.Vector3(1, Math.max(.04, v.rise), 1)).setPosition(v.x, v.y, v.z); }
   private apply(v: View, lod: number) {
