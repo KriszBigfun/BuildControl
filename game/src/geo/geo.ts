@@ -9,6 +9,8 @@ const TILE: Record<string, number> = {
   brick_red: 2.1, brick_yellow: 2.1, brick_dark: 2.1, brick_white: 2.1, plaster: 4, concrete: 6, stone: 3.2, slate: 3.2, seam: 3, corrugated: 2.4, tile_red: 3.6,
   tile_brown: 3.6, tile_light: 3.6, wood_warm: 1.4, wood_grey: 1.4, asphalt: 6, pavers: 3, grass: 9, gravel: 3, bark: 1.2, solar: 1.7, cobble: 2.6, sand: 6, crops: 9, panel: 5.8, alu: 3.6,
 };
+/** Side of one tile of a pattern, metres. */
+export const tileSize = (n: string) => TILE[n] ?? 1;
 const METAL: Record<string, number> = { seam: 0.55, corrugated: 0.4, alu: 0.35 };
 export const WIN_HOME = 100, WIN_OFFICE = 101, SIGN = 102;
 
@@ -21,7 +23,7 @@ const FLAT: Record<string, Flat> = {
   frame_green: [.05, .11, .085, .45, 0, 0], black: [.03, .035, .042, .35, .1, 0], steel: [.52, .53, .54, .35, .8, 0], steel_dark: [.11, .12, .135, .5, .15, 0],
   copper: [.27, .47, .40, .62, .2, 0], gold: [.72, .50, .20, .3, .9, 0], rubber: [.02, .02, .02, .85, 0, 0], paint_white: [.78, .78, .75, .7, 0, 0],
   paint_yellow: [.75, .52, .06, .7, 0, 0], red: [.65, .085, .055, .4, 0, 0], blue: [.06, .24, .56, .4, 0, 0], green: [.09, .34, .19, .5, 0, 0], orange: [.80, .31, .06, .5, 0, 0],
-  soil: [.21, .135, .085, .95, 0, 0], hedge: [.135, .255, .065, .85, 0, 0], leaf: [.23, .39, .09, .85, 0, 0], water: [.07, .31, .37, .07, 0, 0], glass: [.30, .40, .42, .05, .2, 0],
+  soil: [.21, .135, .085, .95, 0, 0], hedge: [.118, .176, .052, .85, 0, 0], leaf: [.165, .240, .066, .85, 0, 0], level: [.150, .222, .060, .7, 0, 0], water: [.07, .31, .37, .07, 0, 0], glass: [.30, .40, .42, .05, .2, 0],
   pvc: [.60, .61, .60, .5, 0, 0], rust: [.23, .09, .04, .85, .2, 0], canvas_red: [.68, .13, .10, .9, 0, 0], canvas_green: [.14, .42, .28, .9, 0, 0], canvas_cream: [.82, .74, .58, .9, 0, 0],
   court_red: [.62, .20, .11, .9, 0, 0], court_blue: [.10, .30, .55, .9, 0, 0], court_green: [.16, .40, .22, .9, 0, 0], sludge: [.07, .075, .045, .25, 0, 0],
   lamp: [1, .74, .42, .5, 0, 1], glow_warm: [1, .66, .30, .5, 0, .6], glow_cool: [.45, .75, 1, .5, 0, .6], glow_red: [1, .08, .05, .5, 0, 1], strip: [1, .82, .60, .5, 0, .45],
@@ -45,7 +47,7 @@ export function mat(key: string): Mat {
   const [name, tint] = key.split('#');
   if (name === 'cab') { const [b, t, k] = tint.split(',').map(Number); v = { layer: 90, c: [.045, .07, .085], r: (b / 2 + .5) / 255, m: (t / 2 + .5) / 255, g: (k + .5) / 255, s: 1, a: 255 }; } else if (FLAT[name]) {
     const f = FLAT[name];
-    v = { layer: 0, c: tint ? srgb(tint) : [f[0], f[1], f[2]], r: f[3], m: f[4], g: f[5], s: 1, a: name === 'paint' ? 0 : 255 };
+    v = { layer: name === 'hedge' || name === 'leaf' ? 91 : 0, c: tint ? srgb(tint) : [f[0], f[1], f[2]], r: f[3], m: f[4], g: f[5], s: 1, a: name === 'paint' ? 0 : 255 };
   } else {
     const layer = name ? LAYERS.indexOf(name) : 0;
     if (layer < 0) throw new Error(`unknown material ${key}`);

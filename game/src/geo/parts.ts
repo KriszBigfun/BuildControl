@@ -262,8 +262,9 @@ export function fence(g: Geo, pts: [number, number][], h = 1.1, key = 'wood_warm
     g.at(a[0], a[1], 0, Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI, () => {
       if (g.lod) { g.face([[0, 0, 0], [L, 0, 0], [L, 0, h], [0, 0, h]], key); return; }
       const n = Math.max(1, Math.round(L / 2.2));
-      for (let q = 0; q <= n; q++) g.cbox(L * q / n, 0, 0, .1, .1, h + .08, key);
-      const m = Math.round(L / .34); for (let q = 0; q < m; q++) g.box(q * L / m, -.03, .08, q * L / m + .2, 0, h, key, 'bk');
+      for (let q = 0; q <= n; q++) g.cbox(L * q / n, .045, 0, .1, .1, h + .08, key);
+      for (const z of [h * .24, h * .74]) g.box(0, 0, z, L, .035, z + .075, key, 'blr');
+      const long = L > 24, m = Math.max(1, Math.round(L / (long ? .42 : .155))), w = long ? .32 : .098; for (let q = 0; q < m; q++) { const x = (q + .5) * L / m; g.box(x - w / 2, -.024, .06, x + w / 2, 0, h - .05, key, 'bt'); g.face([[x - w / 2, -.024, h - .05], [x + w / 2, -.024, h - .05], [x, -.024, h]], key); g.face([[x + w / 2, 0, h - .05], [x - w / 2, 0, h - .05], [x, 0, h]], key); }
     });
   }
 }

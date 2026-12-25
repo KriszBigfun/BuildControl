@@ -8,14 +8,14 @@ import { HALF, inMap } from '../sim/map';
 import type { Rect } from '../sim/land';
 import { right, type Edge, type Plan } from '../sim/net';
 import { City } from './city';
-import { air, geometry, loadTextures, patch, sharpness, solid, U } from './material';
+import { air, geometry, loadFine, loadTextures, patch, sharpness, solid, U } from './material';
 import { Post } from './post';
 import { Sky } from './sky';
 import { Mirror } from './mirror';
 import { Motes } from './motes';
 import { Terrain } from './terrain';
 import { Traffic } from './traffic';
-import { link, loadFigures } from './figures';
+import { figureReady, link, loadFigures } from './figures';
 import { hasKit, loadKit } from '../geo/kit';
 import { HomeView } from './home';
 import type { Sim } from '../sim/sims';
@@ -60,7 +60,7 @@ export class World {
   get load() { return this.clock.ms * (this.want || 60) / 1000; }
   /** First guess at what this machine can do. */
   suit(phone: boolean, known?: Quality) { const g = guess(this.gpu, phone); this.soft = g.soft; this.quality = known && !g.soft ? known : g.q; }
-  setQuality(q: Quality) { this.quality = q; this.pace.reset(); const c = QUALITY[q], hard = c.shafts > 0 ? THREE.BasicShadowMap : THREE.PCFShadowMap; if (this.gl.shadowMap.type !== hard) this.gl.shadowMap.type = hard; this.sn = 99; U.uLite.value = c.lite; sharpness(Math.min(c.aniso, this.gl.capabilities.getMaxAnisotropy())); this.grass.cap = c.grass; this.post.aoOn = c.ao; this.post.bloomOn = c.bloom; this.post.msaa = c.msaa; this.post.shafts = c.shafts; this.mirror.size = c.mirror; this.city.near = c.near; this.trees.range = c.trees; this.trees.near = c.near * .32; this.trees.style(c.msaa > 0, c.bloom); U.uDeep.value = c.deep; this.props.range = c.near / 340; this.props.shadows = c.bloom; this.traffic.fine = c.near / 340; this.grass.on = this.motes.on = c.bloom; this.grass.style(c.msaa > 0); this.terrain.fine = Math.min(1.3, Math.max(.45, c.near / 340)); this.traffic.flow.max = c.cars; const S = this.sky.sun.shadow; if (S.mapSize.x !== c.shadow) { S.mapSize.set(c.shadow, c.shadow); S.map?.dispose(); S.map = null as never; } this.resize(); this.onQuality?.(q); }
+  setQuality(q: Quality) { this.quality = q; this.pace.reset(); const c = QUALITY[q], hard = c.shafts > 0 ? THREE.BasicShadowMap : THREE.PCFShadowMap; if (this.gl.shadowMap.type !== hard) this.gl.shadowMap.type = hard; this.sn = 99; U.uLite.value = c.lite; loadFine(c.bloom, c.aniso); if (!c.lite && !U.tSeat.value && figureReady()) this.studio.seats(); sharpness(Math.min(c.aniso, this.gl.capabilities.getMaxAnisotropy())); this.grass.cap = c.grass; this.post.aoOn = c.ao; this.post.bloomOn = c.bloom; this.post.msaa = c.msaa; this.post.shafts = c.shafts; this.mirror.size = c.mirror; this.city.near = c.near; this.trees.range = c.trees; this.trees.near = c.near * .32; this.trees.style(c.msaa > 0, c.bloom); U.uDeep.value = c.deep; this.props.range = c.near / 340; this.props.shadows = c.bloom; this.traffic.fine = c.near / 340; this.grass.on = this.motes.on = c.bloom; this.grass.style(c.msaa > 0); this.terrain.fine = Math.min(1.3, Math.max(.45, c.near / 340)); this.traffic.flow.max = c.cars; const S = this.sky.sun.shadow; if (S.mapSize.x !== c.shadow) { S.mapSize.set(c.shadow, c.shadow); S.map?.dispose(); S.map = null as never; } this.resize(); this.onQuality?.(q); }
   resize() { const w = innerWidth, h = innerHeight, Q = QUALITY[this.quality], r = Math.min(devicePixelRatio, Q.px, Math.sqrt(Q.mp * 1e6 / (w * h))) * this.pace.res, R = Math.max(r, Math.min(devicePixelRatio, 2, Math.sqrt((Q.lite ? 2.1e6 : 4.2e6) / (w * h))));   // the town is drawn at r, the finished picture enlarged to R
     (this.drops.material as THREE.ShaderMaterial).uniforms.uR.value = r; this.gl.setPixelRatio(1); this.gl.setSize(w * R, h * R, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.post.resize(Math.round(w * r), Math.round(h * r)); this.mirror.resize(Math.round(w * r), Math.round(h * r)); const px = this.px = h * r / (2 * Math.tan(this.cam.fov * Math.PI / 360)); for (const o of this.city.group.children) { const m = (o as THREE.Points).material as THREE.ShaderMaterial; if ((o as THREE.Points).isPoints) m.uniforms.uPx.value = o === this.city.icons ? r : px; } }
   setGame(g: Game) { this.g = g; const L = g.net.land; this.terrain.setMap(g.map, L); L.changed = []; this.spans(); this.terrain.town(g); this.trees.setMap(g.map, g.net); this.city.setGame(g); this.traffic.setGame(g); this.metro.setGame(g); this.settle(); g.ev.length = 0; this.rain = this.snow = 0; this.follow = 0; this.showRoutes(false); this.hideGhost(); }

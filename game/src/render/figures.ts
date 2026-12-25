@@ -48,6 +48,8 @@ export function shape(L: [Lod, number][], row: THREE.InstancedBufferAttribute): 
   for (const [l, q] of L) { pos.set(l.pos, v * 3); nor.set(l.nor, v * 4); uv.set(l.uv, v * 2); bi.set(l.bi, v * 4); bw.set(l.bw, v * 4); pic.fill(q, v, v + l.n); for (const i of l.idx) idx[k++] = i + v; v += l.n; }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('aUv', new THREE.BufferAttribute(uv, 2, true)); g.setAttribute('aB', new THREE.BufferAttribute(bi, 4)); g.setAttribute('aW', new THREE.BufferAttribute(bw, 4, true)); g.setAttribute('aT', new THREE.BufferAttribute(pic, 1)); g.setAttribute('aWho', row); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.instanceCount = 0; return g;
 }
+/** Pictures of the haircuts: between which numbers they are. */
+const HAIRS = [32, 47];
 const SKIN = /* glsl */`
 attribute vec4 aB, aW; attribute float aT, aWho; uniform highp sampler2D tWho;
 vec4 bT(int x) { return texelFetch(tWho, ivec2(x, int(aWho + .5)), 0); }
@@ -64,6 +66,7 @@ attribute vec2 aUv; varying vec3 vWp; varying vec2 vU; flat varying float vT; fl
 vec3 bcHex(float h) { return pow(vec3(mod(h, 256.), mod(floor(h / 256.), 256.), floor(h / 65536.)) / 255., vec3(2.2)); }`)
     .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 bP = position; bcSkin(bP, objectNormal);')
     .replace('#include <begin_vertex>', `vec3 transformed = bP; vWp = (modelMatrix * vec4(bP, 1.)).xyz; vU = aUv; vT = aT > 254. ? bT(${PLACE + 1}).z : aT;
+      if (aT > ${HAIRS[0]}.5 && aT < ${HAIRS[1]}.5) { vec3 e = cameraPosition - transformed; transformed += e * min(.05, .0055 / max(length(e), .05)); }   // cropped hair stays in front of the skin under it
       { vec4 k = bT(${TINTS}); c0 = bcHex(k.x); c1 = bcHex(k.y); c2 = bcHex(k.z); c3 = bcHex(k.w); c4 = bcHex(bT(${TINTS + 1}).x); }`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 precision highp sampler2DArray; uniform sampler2DArray tFig, tFigN, tFigT; uniform sampler2D tLamp; uniform float uNight, uTime, uSnow, uWet, uLite; varying vec3 vWp; varying vec2 vU; flat varying float vT; flat varying vec3 c0, c1, c2, c3, c4;`)

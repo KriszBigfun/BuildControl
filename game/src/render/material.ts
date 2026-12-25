@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import colUrl from '../assets/col.webp';
 import hgtUrl from '../assets/hgt.webp';
 import nrUrl from '../assets/nr.webp';
-import { LAYERS, signs, type Packed } from '../geo/geo';
+import { LAYERS, signs, tileSize, type Packed } from '../geo/geo';
 import { HALF } from '../sim/map';
 
 /** Smooth random numbers used to be worked out from four sines at every pixel; now they are read from this small tiling table with a single look-up. */
@@ -16,7 +16,7 @@ export const NOISE = 'vec2 i = floor(p), f = p - i; return textureLod(tNoise, (i
 export const U = {
   tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
-  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
+  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
 };
 /** Soft shadows (PCSS): sharp where a thing touches the ground, wider the farther away it stands. `shadowRadius` holds the width per unit of depth. */
 {
@@ -85,12 +85,20 @@ async function bitmap(url: string): Promise<{ d: Uint8ClampedArray; w: number; h
   return { d: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
 }
 /** How many samples a slanted surface may take. */
-export function sharpness(n: number) { for (const t of [U.tCol.value, U.tNr.value, U.tSign.value]) if (t && t.anisotropy !== n) { t.anisotropy = n; t.needsUpdate = true; } }
-export async function loadTextures(aniso: number) {
-  const arr = async (url: string, srgb: boolean, one = false) => {
-    const b = await bitmap(url), n = LAYERS.length, one8 = one ? new Uint8Array(b.w * b.h) : null; if (one8) for (let i = 0; i < one8.length; i++) one8[i] = b.d[i * 4]; const t = new THREE.DataArrayTexture(one8 ?? new Uint8Array(b.d.buffer), b.w, b.h / n, n);
+export function sharpness(n: number) { for (const t of [U.tCol.value, U.tNr.value, U.tSign.value, U.tFineC.value, U.tFineN.value]) if (t && t.anisotropy !== n) { t.anisotropy = n; t.needsUpdate = true; } }
+/** Pictures standing one under another become the layers of a texture. */
+async function strip(url: string, n: number, srgb: boolean, one: boolean, aniso: number): Promise<THREE.DataArrayTexture> {
+  const b = await bitmap(url), one8 = one ? new Uint8Array(b.w * b.h) : null; if (one8) for (let i = 0; i < one8.length; i++) one8[i] = b.d[i * 4]; const t = new THREE.DataArrayTexture(one8 ?? new Uint8Array(b.d.buffer), b.w, b.h / n, n);
     t.format = one ? THREE.RedFormat : THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
-  };
+}
+const MICRO = ['gyep', 'aszfalt', 'asvany', 'lomb', 'talaj'];
+let fine: Promise<void> | null = null;
+/** Fetches the close-up detail when a quality level first asks for it. */
+export function loadFine(on: boolean, aniso: number) {
+  U.uFine.value = on && U.tFineC.value ? 1 : 0; if (!on || fine) return; fine = Promise.all([strip('art/apro-szin.webp', MICRO.length, false, false, aniso), strip('art/apro-forma.webp', MICRO.length, false, false, aniso)]).then(([c, n]) => { U.tFineC.value = c; U.tFineN.value = n; U.uFine.value = 1; for (const t of [c, n]) t.onUpdate = () => { t.image.data = null as unknown as Uint8Array; t.onUpdate = null as unknown as () => void; }; }).catch(() => { fine = null; });
+}
+export async function loadTextures(aniso: number) {
+  const arr = (url: string, srgb: boolean, one = false) => strip(url, LAYERS.length, srgb, one, aniso);
   const [c, n, h] = await Promise.all([arr(colUrl, true), arr(nrUrl, false), arr(hgtUrl, false, true)]); U.tCol.value = c; U.tNr.value = n; U.tHgt.value = h;
   { const d = c.image.data as Uint8Array, w = c.image.width * c.image.height * 4, o = LAYERS.indexOf('grass') * w, s = [0, 0, 0]; let k = 0; for (let i = 0; i < w; i += 28) { for (let j = 0; j < 3; j++) s[j] += (d[o + i + j] / 255) ** 2.2; k++; } U.uGrass.value.setRGB(s[0] / k, s[1] / k, s[2] / k); }   // the mean colour of the lawn, for grass seen from afar
   const L = new THREE.DataTexture(lampMap, LAMPN, LAMPN, THREE.RedFormat); L.minFilter = L.magFilter = THREE.LinearFilter; L.needsUpdate = true; U.tLamp.value = L;
@@ -119,9 +127,15 @@ precision highp sampler2DArray;
 varying vec3 vOP, vOV; flat varying float vSeat;
 varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp;
 uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade, uDeep, uLite; uniform vec3 uGrass, uOpen;
+float cbH(vec2 p); uniform sampler2DArray tFineC, tFineN; uniform float uFine, uSeat; uniform sampler2D tSeat; float bcN(vec2 p);
+/** Which close-up square belongs to a pattern, and how much finer it lies. */
+const vec2 FINE[${LAYERS.length}] = vec2[](${LAYERS.map(n => { const k = n === 'grass' || n === 'crops' ? [0, 1.3] : n === 'asphalt' ? [1, .8] : /^(brick|plaster|concrete|stone|slate|tile|pavers|cobble|panel)/.test(n) ? [2, .62] : /^(gravel|bark|sand)$/.test(n) ? [4, 1.1] : [0, 0]; return `vec2(${k[0].toFixed(1)}, ${(k[1] ? tileSize(n) / k[1] : 0).toFixed(3)})`; }).join(', ')});
+/** What a smooth thing mirrors in a street: sky, clouds, a line of roofs and trees, the road. px: how blurred. */
+vec3 street(vec3 R, float px, vec3 sky, float day) {
+  vec3 img = mix(sky * 1.04, sky * vec3(.42, .62, .98), sqrt(clamp(R.y * 1.3, 0., 1.))); vec2 dir = R.xz / max(length(R.xz), .01); float s = dot(dir, abs(dir.x) > abs(dir.y) ? vec2(0., 1.) : vec2(1., 0.)) * 3.2 + (dir.x + dir.y > 0. ? 7. : 0.) + (vWp.x + vWp.z) * .017, tr = .05 + .20 * bcN(vec2(s * 5., 3.)) * bcN(vec2(s * 1.3, 9.)) + .02 * bcN(vec2(s * 40., 1.)), hs = cbH(vec2(floor(s * 4.), 2.)), bl = hs > .45 ? .06 + .22 * hs * hs : 0., dy = .02 + px * .4;
+  if (R.y > 0.) img = mix(img, vec3(1.) * dot(sky, vec3(.36)), smoothstep(.5, .85, bcN(dir * 3. / (R.y + .25) + uTime * .01)) * .5 * day); img = mix(mix(sky * .34, sky * vec3(.42, .39, .35), hs), img, smoothstep(bl - dy, bl + dy, R.y)); return mix(sky * vec3(.13, .17, .09), img, smoothstep(tr - dy, tr + dy, R.y)); }
 const float DEPTH[${LAYERS.length}] = float[](${LAYERS.map(n => (RELIEF[n] ?? 0).toFixed(3)).join(',')});
 /** The room behind a window. p: metres from the middle of the sill, d: line of sight (z leads inwards), W: size of the window; a, b: what makes this room differ; kind 0 home, 1 office, 2 shop. Returns the colour, and light of its own in w. */
-float cbH(vec2 p);
 float person(vec2 q) { return min(length(q - vec2(0., 1.63)) - .115, max(length((q - vec2(0., .95)) * vec2(1., .36)) - .235, q.y - 1.48)); }
 vec4 inside(vec2 p, vec3 d, vec2 W, float a, float b, float kind) {
   float dz = kind > 1.5 ? 4.2 : kind > .5 ? 6. : 3.3, rw = kind > .5 ? W.x * .5 + 1. + 3. * b : W.x * .5 + .35 + b, off = kind > .5 ? 0. : (a - .5) * .6, low = W.y > 2.05 ? -.05 : -.88, hi = max(W.y, 1.5) + .28; p.x += off;
@@ -155,14 +169,14 @@ vec3 cabin(vec3 P, vec3 V, float belt, float top, float kind, float h, out float
     else { float z = coach ? 1. : kind > 1.5 ? .7 : (i == 0 ? (N.z > 0. ? 1. : 0.) : (N.z > 0. ? 0. : 1.)); tq = coach || kind > 1.5 ? (.75 + f * .9) / max(.05, abs(D.z)) : ((z > .5 ? -.02 : -.94) - P.z) / (abs(D.z) < 1e-3 ? 1e-3 : D.z); vec3 Q = P + D * tq; float s = sign(Q.x), col = coach ? .6 : kind > 1.5 ? .55 : .36; q = vec2((abs(Q.x) - col) * .62, Q.y - seat); id = s * 7. + z * 3. + h * 57.; if (s > 0. && z > .5 && (N.z > 0. || !coach)) id = -1.; if (coach && f > .5) continue; }
     if (tq < .02 || tq > t) continue; float shade = 1. / (1. + tq * .55);
     float back = side ? max(abs(q.x + .13 + q.y * .12) - .055, q.y - .02) : max(abs(q.x) - .135, abs(q.y + .30) - .31), rest = side ? max(abs(q.x + .13) - .04, abs(q.y - .09) - .055) : max(abs(q.x) - .075, abs(q.y - .09) - .055); if (min(back, rest) < 0. || (side && max(abs(q.x - .04) - .20, abs(q.y + .42) - .06) < 0.)) { c = cloth * (1.2 + .6 * smoothstep(-.4, .1, q.y)) * shade; glow = 0.; }
-    if (h >= 0. && (id < 0. || cbH(vec2(id, 3.7)) > (coach ? .42 : .74))) { float g = id < 0. ? h : cbH(vec2(id, 9.1)); vec2 o = q - vec2(side ? .0 : 0., .075); float hd = length(o * vec2(side ? 1. : 1.5, .84)) - .098, bd = length((q - vec2(0., -.30)) * vec2(side ? 1. : .9, .62)) - .165; if (bd < 0.) { c = mix(vec3(.10, .13, .2), mix(vec3(.42, .12, .1), vec3(.5, .48, .42), step(.66, g)), step(.33, g)) * shade * 1.25; glow = 0.; } if (hd < 0.) { c = (o.y > .03 || (side && o.x < -.02) ? mix(vec3(.05, .035, .025), vec3(.3, .2, .1), step(.8, g)) : mix(vec3(.62, .40, .28), vec3(.3, .17, .1), step(.85, fract(g * 7.)))) * shade * 1.2; glow = 0.; } }
+    if (h >= 0. && (id < 0. || cbH(vec2(id, 3.7)) > (coach ? .42 : .74))) { float g = id < 0. ? h : cbH(vec2(id, 9.1)); if (uSeat > .5) { vec2 u = vec2((side ? q.x + .10 : q.x / .62) / 1.1 + .5, (q.y + .275) / 1.1 + .5); if (min(u.x, u.y) > 0. && max(u.x, u.y) < 1.) { vec4 s = textureLod(tSeat, vec2((floor(g * 7.99) + clamp(u.x, .01, .99)) / 8., (side ? 1. : N.z > 0. ? 0. : 2.) / 3. + (1. - clamp(u.y, .01, .99)) / 3.), clamp(log2(length(vWp - cameraPosition) / 9.), 0., 4.)); if (s.a > .5) { c = s.rgb * shade * 1.25; glow = 0.; } } continue; } vec2 o = q - vec2(side ? .0 : 0., .075); float hd = length(o * vec2(side ? 1. : 1.5, .84)) - .098, bd = length((q - vec2(0., -.30)) * vec2(side ? 1. : .9, .62)) - .165; if (bd < 0.) { c = mix(vec3(.10, .13, .2), mix(vec3(.42, .12, .1), vec3(.5, .48, .42), step(.66, g)), step(.33, g)) * shade * 1.25; glow = 0.; } if (hd < 0.) { c = (o.y > .03 || (side && o.x < -.02) ? mix(vec3(.05, .035, .025), vec3(.3, .2, .1), step(.8, g)) : mix(vec3(.62, .40, .28), vec3(.3, .17, .1), step(.85, fract(g * 7.)))) * shade * 1.2; glow = 0.; } }
   }
   return c;
 }
 float lampAt(vec3 p) { return texture2D(tLamp, p.xz / ${(HALF * 2).toFixed(1)} + .5).r * exp(-max(0., p.y) * .16); }`;
 const COLOR = /* glsl */`
 float L = floor(vM.x + .5); vec3 gGlow = vec3(0.); float seen = length(vWp - cameraPosition), fine = uLite > .5 ? 0. : 1. - smoothstep(190., 330., seen);   // small bumps and stains fade out where no pixel could show them
- vec3 tint = vC.rgb; bool isCab = L > 89.5 && L < 90.5; if (isCab) L = 0.; bool isWin = L > 99.5 && L < 101.5, isSign = L > 101.5, isPool = !isCab && L < .5 && vM.y > 16.5 && vM.y < 17.5 && vM.z < .5; vec3 nrm = vec3(.5, .5, 1.);
+ vec3 tint = vC.rgb; vec3 leafN = vec3(0.); bool isCab = L > 89.5 && L < 90.5, isLeafy = L > 90.5 && L < 91.5; if (isCab) L = 0.; bool isWin = L > 99.5 && L < 101.5, isSign = L > 101.5, isPool = !isCab && L < .5 && vM.y > 16.5 && vM.y < 17.5 && vM.z < .5; vec3 nrm = vec3(.5, .5, 1.);
 #ifdef PAINT
   #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
     tint *= mix(vColor.rgb, vec3(1.), vC.a);
@@ -187,8 +201,7 @@ if (isWin) { vec2 F = vU * 8., f = (F - floor(F) - .024) / .952, a = dFdx(F), b 
   // what the pane mirrors: sky, clouds, a line of roofs and trees, the street
   vec3 R = reflect(wv, normalize(N + (vec3(cbH(vec2(h1, 3.)), cbH(vec2(h2, 5.)), cbH(vec2(h1, h2))) - .5) * .02)); float cosv = clamp(-dot(wv, N), 0., 1.), fr = .13 + .87 * pow(1. - cosv, 4.);
   vec3 img = mix(sky * 1.04, sky * vec3(.42, .62, .98), sqrt(clamp(R.y * 1.3, 0., 1.)));
-  if (uLite < .5 && seen < 420.) { vec2 dir = R.xz / max(length(R.xz), .01); float s = dot(dir, abs(dir.x) > abs(dir.y) ? vec2(0., 1.) : vec2(1., 0.)) * 3.2 + (dir.x + dir.y > 0. ? 7. : 0.) + (vWp.x + vWp.z) * .017, tr = .05 + .20 * bcN(vec2(s * 5., 3.)) * bcN(vec2(s * 1.3, 9.)) + .02 * bcN(vec2(s * 40., 1.)), hs = cbH(vec2(floor(s * 4.), 2.)), bl = hs > .45 ? .06 + .22 * hs * hs : 0.; float dy = .02 + px * .4;
-    if (R.y > 0.) img = mix(img, vec3(1.) * dot(sky, vec3(.36)), smoothstep(.5, .85, bcN(dir * 3. / (R.y + .25) + uTime * .01)) * .5 * day); img = mix(mix(sky * .34, sky * vec3(.42, .39, .35), hs), img, smoothstep(bl - dy, bl + dy, R.y)); img = mix(sky * vec3(.13, .17, .09), img, smoothstep(tr - dy, tr + dy, R.y)); }
+  if (uLite < .5 && seen < 420.) img = street(R, px, sky, day);
   img = mix(sky * vec3(.24, .25, .22), img, smoothstep(-.12, 0., R.y)); diffuseColor.rgb *= 1. - fr; gGlow = gGlow * (1. - fr) + img * fr;
   gGlow *= tint; diffuseColor.rgb *= tint; float g1 = mod(bars, 8.), g2 = mod(floor(bars / 8.), 8.); if (g1 + g2 > .5) { vec2 g = vec2(max(g1, 1.), max(g2, 1.)), e = (.5 - abs(fract(f * g) - .5)) * W / g; if ((g1 > 1.5 && e.x < .036 && f.x > .02 && f.x < .98) || (g2 > 1.5 && e.y < .036)) { diffuseColor.rgb = mod(floor(bars / 64.), 2.) > .5 ? vec3(.05) : vec3(.78); gGlow = vec3(0.); } } }
 else if (isCab) { diffuseColor.rgb = tint; float lt = 0.;
@@ -197,6 +210,10 @@ else if (isCab) { diffuseColor.rgb = tint; float lt = 0.;
   if (seen < 95. && uLite < .5) { vec3 c = cabin(vOP, vOV, floor(vM.y) * .02, floor(vM.z) * .02, floor(vM.w), hv, lt); float k = 1. - smoothstep(65., 95., seen); diffuseColor.rgb = mix(diffuseColor.rgb, c * .62, k); lt *= k; gGlow = lt * vec3(.055, .07, .08) * (1. - uNight); if (vM.w > 40.) gGlow += (c * .9 + .06) * uNight * .8; }
 #endif
   if (vM.w > 40. && lt < .01 && seen > 65.) gGlow += vec3(.5, .44, .32) * uNight * .55 * smoothstep(65., 95., seen); }
+else if (isLeafy) { // clipped hedges and beds: the face of the foliage, laid on from the side one looks at
+  vec3 wx = dFdx(vWp), wy = dFdy(vWp), gn = abs(normalize(cross(wx, wy))); L = 0.; diffuseColor.rgb = tint * (.82 + .36 * bcN(vWp.xz * .8 + vWp.y * .7));
+  if (uFine > .5 && seen < 160.) { int ax = gn.y > .6 ? 1 : gn.x > gn.z ? 0 : 2; vec3 lx, ly, lq; if (ax == 1) { lq = vWp.xzy; lx = wx.xzy; ly = wy.xzy; } else if (ax == 0) { lq = vec3(vWp.z, -vWp.y, 0.); lx = vec3(wx.z, -wx.y, 0.); ly = vec3(wy.z, -wy.y, 0.); } else { lq = vec3(vWp.x, -vWp.y, 0.); lx = vec3(wx.x, -wx.y, 0.); ly = vec3(wy.x, -wy.y, 0.); }
+    vec3 f = textureGrad(tFineC, vec3(lq.xy / 1.25, 3.), lx.xy / 1.25, ly.xy / 1.25).rgb; float fd = 1. - smoothstep(90., 160., seen); f = mix(vec3(1.), f * f * 4., fd); diffuseColor.rgb *= f * mix(vec3(1.), mix(vec3(.86, .95, 1.1), vec3(1.12, 1.04, .82), clamp(f.g * .5, 0., 1.)), fd); vec2 n = (textureGrad(tFineN, vec3(lq.xy / 1.25, 3.), lx.xy / 1.25, ly.xy / 1.25).rg * 2. - 1.) * fd * .85; leafN = ax == 1 ? vec3(n.x, 0., -n.y) : ax == 0 ? vec3(0., n.y, n.x) : vec3(n.x, n.y, 0.); } }
 else if (isSign) { vec3 s = texture2D(tSign, vU).rgb; diffuseColor.rgb = s; gGlow = s * uNight * 1.1; }
 else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = dFdx(vU), g1 = dFdy(vU); vec2 uw = vU;
   float deep = DEPTH[int(L)] * (1. - smoothstep(.55 * uDeep, uDeep + .01, seen));
@@ -205,7 +222,16 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
       vec3 T = (e0 * g1.y - e1 * g0.y) / det, B = (e1 * g0.x - e0 * g1.x) / det, V = (vWp - cameraPosition) / seen; float dn = dot(V, N); if (dn > 0.) { N = -N; dn = -dn; } vec2 go = vec2(dot(V, T) / dot(T, T), dot(V, B) / dot(B, B)) * deep / max(.22, -dn); float lod = max(0., .5 * log2(max(dot(g0, g0), dot(g1, g1)) * 262144.)), h0 = 0., q0 = 1., st = 1. / mix(14., 8., -dn), k = 0., t0 = 0.;
       for (int i = 0; i < 15; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
       uw = vU + go * k; cut = 1. - .45 * k * smoothstep(0., .02, deep); } }
-  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .62) * vec3(.97, .77, 1.03); nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight); }
+  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .62) * vec3(.80, .62, .92); nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); if (L > 13.5 && L < 14.5) diffuseColor.rgb *= vec3(1.10, 1., .87);
+  vec2 F = FINE[int(L)]; if (uFine > .5 && F.y > 0. && seen < 36.) { float k = 1. - smoothstep(17., 36., seen); vec3 q = vec3(uw.x * F.y, -uw.y * F.y, F.x), f = textureGrad(tFineC, q, h0x * F.y, h0y * F.y).rgb; diffuseColor.rgb *= mix(vec3(1.), f * f * 4., k * (F.x > 1.5 && F.x < 2.5 ? .8 : 1.)); nrm.xy += (textureGrad(tFineN, q, h0x * F.y, h0y * F.y).rg - .5) * k * .8; } } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight);
+#ifdef PAINT
+  if (L < .5 && uLite < .5 && seen < 190. && vM.y < 84. && vM.w < 1.) { // lacquer: a clear, sharp mirror over the colour
+    #ifdef USE_FOG
+      vec3 wv = (vWp - cameraPosition) / seen, N = inverseTransformDirection(normalize(vNormal), viewMatrix); if (dot(N, wv) > 0.) N = -N; float cs = clamp(-dot(wv, N), 0., 1.), fr = (.045 + .955 * pow(1. - cs, 5.)) * (1. - smoothstep(120., 190., seen)); vec3 R = reflect(wv, N); gGlow += street(R, .05, fogColor * mix(1.25, .5, uNight), 1. - uNight) * fr * (R.y < -.02 ? .55 : 1.); diffuseColor.rgb *= 1. - fr * .8;
+    #endif
+  }
+#endif
+}
 #ifdef USE_BATCHING_COLOR
   diffuseColor.rgb *= vColor.rgb;
 #endif
@@ -216,6 +242,7 @@ if (L > .5 && L < 99. && fine > 0.) {
   if (d > 0.) { float k = inversesqrt(d); vec2 n = (nrm.xy * 2. - 1.) * 1.15 * fine; normal = normalize(T * k * n.x + B * k * n.y + N0); }
 }
 if (isPool && fine > 0.) { vec2 q = vWp.xz * 1.6 + uTime * vec2(.3, .22); float h = bcN(q); normal = normalize(normal + (viewMatrix * vec4(bcN(q + vec2(.35, 0.)) - h, 0., bcN(q + vec2(0., .35)) - h, 0.)).xyz * .22 * fine); }   // ripples on ponds, pools and fountains
+if (isLeafy) normal = normalize(normal + (viewMatrix * vec4(leafN, 0.)).xyz);
 vec3 wN = inverseTransformDirection(normal, viewMatrix);
 float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .77, .85), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);
 #ifndef PAINT
