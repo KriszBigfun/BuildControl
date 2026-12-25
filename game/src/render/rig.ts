@@ -114,9 +114,9 @@ const X = pose();
 export class Mover {
   cur = pose(); private from = pose(); private what = -1; private since = 1; private last = -1; m = new Float32Array(BONES * 12); tick = -9;
   /** stoop: how bent with age. */
-  step(now: number, what: number, ph: number, a: number, s: number, stoop: number, sk: Skeleton, girth: number, head: number) {
+  step(now: number, what: number, ph: number, a: number, s: number, stoop: number, sk: Skeleton, girth: number, head: number, wide = 0) {
     const dt = this.last < 0 ? 9 : min(.5, max(0, now - this.last)); this.last = now; if (what !== this.what) { if (this.what >= 0 && dt < 1) { this.from.set(this.cur); this.since = 0; } else this.since = 1; this.what = what; }
-    act(this.cur, what, now, ph, a, s); if (stoop) { this.cur[3] += stoop * .5; this.cur[6] += stoop; this.cur[9] -= stoop * .8; this.cur[12] -= stoop * .4; }
+    act(this.cur, what, now, ph, a, s); if (wide && !what) { this.cur[17] += wide; this.cur[26] += wide; } /* hanging arms clear a wide skirt */ if (stoop) { this.cur[3] += stoop * .5; this.cur[6] += stoop; this.cur[9] -= stoop * .8; this.cur[12] -= stoop * .4; }
     if (this.since < 1) { this.since = min(1, this.since + dt / (what === DO.alszik ? .9 : .42)); const k = ease(this.since), c = this.cur, f = this.from; for (let i = 0; i < POSE; i++) c[i] = f[i] + (c[i] - f[i]) * k; }
     solve(this.cur, sk, this.m, 0, girth, head);
   }

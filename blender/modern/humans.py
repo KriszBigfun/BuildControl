@@ -58,6 +58,7 @@ def trousers(s, wide=0., top=1.0, end=.055, w1=.055, taper=0., crease=0., cloth=
         Q = flip(P); k = s.leg; z = P[:, 2]; o = .009 + wide; d = smin(ell(Q, (0, .012, .965), (s.hw + .010, s.hd + .010, .135)), ell(Q, (.072, .050, .930), (.080, .068, .098)), .06); L = smin(cone(Q, HP, KN, .090 * k + wide * .6, .066 * k + o * .5), cone(Q, KN, AN, .066 * k + o * .5, w1 + wide), .02); L = smin(smin(L, ell(Q, (.094, -.020, .72), (.070 * k + wide, .068 * k + wide, .17)), .04), ell(Q, (.100, .032, .365), (.056 * k + wide * .7, .058 * k + wide * .7, .13)), .04); d = smin(d, L, .045); d = smin(d, ell(Q, (0, -.004 - s.fat * .035, 1.08), (s.ww + .012, s.wd + .012, .13)), .06)
         kn = np.exp(-((z - .49) / .085) ** 2); an = np.exp(-((z - .13) / .075) ** 2); cr = np.exp(-((z - .86) / .06) ** 2) * (P[:, 1] < .03); d = d - cloth * (folds(P, .006 * kn + .0085 * an + .0045 * cr + .0012, (10, 10, 34)) + folds(P + 3, .0018, (26, 26, 5)))
         if crease: d = d - crease * .004 * np.exp(-((Q[:, 0] - .096) / .006) ** 2) * (P[:, 1] < 0) * step(.95, .8, z)
+        d = smax(d, .006 - np.abs(P[:, 0]) - np.maximum(0, z - .765) * .6, .008)      # daylight between the legs
         return smax(smax(d, z - top, .006), end - z, .008)
     return f
 def tube_top(s, o=.010, hem=.93, sleeve=1.0, sw=.0, neckr=.074, drape=1., loose=0., vneck=0., open=0., on=None):

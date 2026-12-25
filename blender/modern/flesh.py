@@ -133,11 +133,12 @@ def gather(o, small=26):
     cr = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
     for t in range(n):
         if size[R[t]] >= small: offer(t)
+    a3 = np.linalg.norm(np.cross(P[V3[:, 1]] - P[V3[:, 0]], P[V3[:, 2]] - P[V3[:, 0]]), axis=1); a2 = np.abs(cr(UV[:, 1] - UV[:, 0], UV[:, 2] - UV[:, 0])); K = math.sqrt(a2.sum() / a3.sum())      # how large a metre is on the picture
     while H:
         _, q, j, t, i = heapq.heappop(H)
         if size[R[q]] >= small: continue
         ua, ub = UV[t, i], UV[t, (i + 1) % 3]; A, B, C = P[V3[t, i]], P[V3[t, (i + 1) % 3]], P[V3[q, (j + 2) % 3]]; e = B - A; l = np.linalg.norm(e) + 1e-12; d = ub - ua; k = np.linalg.norm(d) / l
-        if k < 1e-9: continue
+        if l < 2e-5 or not K * .45 < k < K * 1.7: continue      # a hair-thin edge must not blow its neighbours up
         x = (C - A) @ e / l; h = math.sqrt(max(1e-14, (C - A) @ (C - A) - x * x)); side = np.array([-d[1], d[0]]) / (k * l); side *= -np.sign((UV[t, (i + 2) % 3] - ua) @ side or 1); c = ua + d * (x / l) + side * h * k; I = np.flatnonzero(R == R[t]); W = UV[I]; near = np.abs(W - c).sum(-1) + 9 * (V3[I] != V3[q, (j + 2) % 3])
         if near.min() < .25 * k * max(l, h): m = np.unravel_index(near.argmin(), near.shape); c = W[m]
         T = np.stack([ua, ub, c]); X = np.stack([T.mean(0), T.mean(0) * .4 + c * .6, c * .9 + ua * .1, c * .9 + ub * .1, c * .5 + ua * .47 + ub * .03, c * .5 + ub * .47 + ua * .03]); w = np.stack([cr(W[None, :, (r + 1) % 3] - W[None, :, r], X[:, None] - W[None, :, r]) for r in range(3)]); hit = ((w > 1e-12).all(0) | (w < -1e-12).all(0)).any()
