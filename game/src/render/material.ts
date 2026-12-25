@@ -113,24 +113,48 @@ function signAtlas() {
 }
 
 const PARS_V = /* glsl */`
-attribute vec4 aC; attribute vec4 aM; varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp; uniform float uTime;`;
+attribute vec4 aC; attribute vec4 aM; varying vec3 vOP, vOV; flat varying float vSeat; varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp; uniform float uTime;`;
 /** How deep a pattern really is, metres. */
 const RELIEF: Record<string, number> = { brick_red: .022, brick_yellow: .022, brick_dark: .022, brick_white: .018, stone: .05, slate: .035, corrugated: .05, tile_red: .075, tile_brown: .075, tile_light: .075, wood_warm: .025, wood_grey: .025, pavers: .014, cobble: .035, gravel: .03, bark: .03, panel: .02, alu: .012, rock: .3 };
 const PARS_F = /* glsl */`
 precision highp sampler2DArray;
+varying vec3 vOP, vOV; flat varying float vSeat;
 varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp;
 uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tWin, tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade, uDeep, uLite; uniform vec3 uGrass;
 const float DEPTH[${LAYERS.length}] = float[](${LAYERS.map(n => (RELIEF[n] ?? 0).toFixed(3)).join(',')});
+float cbH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+/** What is behind the glass of a vehicle: seats, people, floor, and the light of the windows on the other side. Lengths in metres in the space of the model, +z ahead. */
+vec3 cabin(vec3 P, vec3 V, float belt, float top, float kind, float h, out float glow) {
+  vec3 N = normalize(cross(dFdx(P), dFdy(P))), D = normalize(V); bool coach = kind > 40., side = abs(N.x) > .6; float w = max(.5, coach ? 1.1 : kind > 1.5 ? 1.05 : .62), fl = belt - (coach ? .75 : .62), seat = coach ? belt + .28 : belt + .20, tx = (D.x > 0. ? w - P.x : -w - P.x) / (abs(D.x) < 1e-3 ? 1e-3 : D.x), ty = ((D.y > 0. ? top - .03 : fl) - P.y) / (abs(D.y) < 1e-3 ? 1e-3 : D.y), tz = coach ? 9. : ((D.z > 0. ? .75 : kind > 1.5 ? -99. : -1.35) - P.z) / (abs(D.z) < 1e-3 ? 1e-3 : D.z);
+  if (kind > 1.5 && !coach) tz = 1.5 / max(.05, abs(D.z)); if (tz < .02) tz = 9.; float t = min(max(tx, .05), min(ty, tz)); vec3 H = P + D * t; vec3 c; glow = 0.;
+  if (t == ty) c = D.y > 0. ? vec3(.34) : vec3(.05); else { float zz = fract(H.z / 1.5); bool win = H.y > belt + .03 && H.y < top - (coach ? .1 : .14) && !(kind > 1.5 && !coach && t == tz) && (t == tz || (zz > .05 && zz < .95)); c = win ? vec3(.36, .42, .46) : vec3(.075, .08, .085); if (win) glow = 1.; }
+  vec3 cloth = coach ? vec3(.05, .10, .22) : mix(vec3(.05), vec3(.16, .13, .10), step(.7, h));
+  for (int i = 1; i >= 0; i--) { // far column of seats first, the near one over it
+    float f = float(i); vec2 q; float id, tq;
+    if (side) { float col = coach ? .74 : .36, x = (i == 0 ? sign(P.x) : -sign(P.x)) * col; tq = (x - P.x) / (abs(D.x) < 1e-3 ? 1e-3 : D.x); vec3 Q = P + D * tq; float row = coach ? kind / 100. : .92, z0 = coach ? 0. : kind > 1.5 ? P.z : -.02, k = floor((z0 - Q.z) / row + .5); if (!coach && (k < 0. || k > 1.)) continue; if (kind > 1.5 && !coach) continue; q = vec2(Q.z - z0 + k * row, Q.y - seat); id = k * 3.1 + sign(x) * 7. + h * 91.; if (k == 0. && x > 0. && !coach) id = -1.; }
+    else { float z = coach ? 1. : kind > 1.5 ? .7 : (i == 0 ? (N.z > 0. ? 1. : 0.) : (N.z > 0. ? 0. : 1.)); tq = coach || kind > 1.5 ? (.75 + f * .9) / max(.05, abs(D.z)) : ((z > .5 ? -.02 : -.94) - P.z) / (abs(D.z) < 1e-3 ? 1e-3 : D.z); vec3 Q = P + D * tq; float s = sign(Q.x), col = coach ? .6 : kind > 1.5 ? .55 : .36; q = vec2((abs(Q.x) - col) * .62, Q.y - seat); id = s * 7. + z * 3. + h * 57.; if (s > 0. && z > .5 && (N.z > 0. || !coach)) id = -1.; if (coach && f > .5) continue; }
+    if (tq < .02 || tq > t) continue; float shade = 1. / (1. + tq * .55);
+    float back = side ? max(abs(q.x + .13 + q.y * .12) - .055, q.y - .02) : max(abs(q.x) - .135, abs(q.y + .30) - .31), rest = side ? max(abs(q.x + .13) - .04, abs(q.y - .09) - .055) : max(abs(q.x) - .075, abs(q.y - .09) - .055); if (min(back, rest) < 0. || (side && max(abs(q.x - .04) - .20, abs(q.y + .42) - .06) < 0.)) { c = cloth * (1.2 + .6 * smoothstep(-.4, .1, q.y)) * shade; glow = 0.; }
+    if (h >= 0. && (id < 0. || cbH(vec2(id, 3.7)) > (coach ? .42 : .74))) { float g = id < 0. ? h : cbH(vec2(id, 9.1)); vec2 o = q - vec2(side ? .0 : 0., .075); float hd = length(o * vec2(side ? 1. : 1.5, .84)) - .098, bd = length((q - vec2(0., -.30)) * vec2(side ? 1. : .9, .62)) - .165; if (bd < 0.) { c = mix(vec3(.10, .13, .2), mix(vec3(.42, .12, .1), vec3(.5, .48, .42), step(.66, g)), step(.33, g)) * shade * 1.25; glow = 0.; } if (hd < 0.) { c = (o.y > .03 || (side && o.x < -.02) ? mix(vec3(.05, .035, .025), vec3(.3, .2, .1), step(.8, g)) : mix(vec3(.62, .40, .28), vec3(.3, .17, .1), step(.85, fract(g * 7.)))) * shade * 1.2; glow = 0.; } }
+  }
+  return c;
+}
 float lampAt(vec3 p) { return texture2D(tLamp, p.xz / ${(HALF * 2).toFixed(1)} + .5).r * exp(-max(0., p.y) * .16); }`;
 const COLOR = /* glsl */`
 float L = floor(vM.x + .5); vec3 gGlow = vec3(0.); float seen = length(vWp - cameraPosition), fine = uLite > .5 ? 0. : 1. - smoothstep(190., 330., seen);   // small bumps and stains fade out where no pixel could show them
- vec3 tint = vC.rgb; bool isWin = L > 99.5 && L < 101.5, isSign = L > 101.5, isPool = L < .5 && vM.y > 16.5 && vM.y < 17.5 && vM.z < .5; vec3 nrm = vec3(.5, .5, 1.);
+ vec3 tint = vC.rgb; bool isCab = L > 89.5 && L < 90.5; if (isCab) L = 0.; bool isWin = L > 99.5 && L < 101.5, isSign = L > 101.5, isPool = !isCab && L < .5 && vM.y > 16.5 && vM.y < 17.5 && vM.z < .5; vec3 nrm = vec3(.5, .5, 1.);
 #ifdef PAINT
   #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
     tint *= mix(vColor.rgb, vec3(1.), vC.a);
   #endif
 #endif
 if (isWin) { vec3 room = texture2D(tWin, vU).rgb; vec3 lit = uNight > .01 ? texture2D(tWin, vU + vec2(0., .5)).rgb : room; vec3 wv = normalize(vWp - cameraPosition); diffuseColor.rgb = mix(room * .85, vec3(.20, .33, .42), .42 + .3 * clamp(-wv.y, 0., 1.)) * tint; gGlow = lit * mix(.05, 1.35, uNight); }
+else if (isCab) { diffuseColor.rgb = tint; float lt = 0.;
+#ifdef PAINT
+  float hv = vSeat < .5 ? -1. : fract(vSeat * .618);
+  if (seen < 95. && uLite < .5) { vec3 c = cabin(vOP, vOV, floor(vM.y) * .02, floor(vM.z) * .02, floor(vM.w), hv, lt); float k = 1. - smoothstep(65., 95., seen); diffuseColor.rgb = mix(diffuseColor.rgb, c * .62, k); lt *= k; gGlow = lt * vec3(.055, .07, .08) * (1. - uNight); if (vM.w > 40.) gGlow += (c * .9 + .06) * uNight * .8; }
+#endif
+  if (vM.w > 40. && lt < .01 && seen > 65.) gGlow += vec3(.5, .44, .32) * uNight * .55 * smoothstep(65., 95., seen); }
 else if (isSign) { vec3 s = texture2D(tSign, vU).rgb; diffuseColor.rgb = s; gGlow = s * uNight * 1.1; }
 else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = dFdx(vU), g1 = dFdy(vU); vec2 uw = vU;
   float deep = DEPTH[int(L)] * (1. - smoothstep(.55 * uDeep, uDeep + .01, seen));
@@ -159,17 +183,48 @@ if (L > .5 && L < 99. && uLite < .5 && seen < 900.) { // weathering: broad tone 
   if (L > 13.5 && L < 14.5) { float p1 = bcN(vWp.xz * .045), p2 = bcN(vWp.xz * .55); vec2 cell = floor(vWp.xz / vec2(5.5, 3.6)); diffuseColor.rgb *= (.9 + .2 * p1) * (.96 + .08 * p2) * (bcH(cell) > .975 ? .9 : 1.); }
 }
 #endif`;
-const ROUGH = /* glsl */`float roughnessFactor = vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
-const METAL = /* glsl */`float metalnessFactor = vM.z / 255.; if (isWin) metalnessFactor = .34;`;
+const ROUGH = /* glsl */`float roughnessFactor = isCab ? .045 : vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
+const METAL = /* glsl */`float metalnessFactor = isCab ? .12 : vM.z / 255.; if (isWin) metalnessFactor = .34;`;
 const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2.;`;
+
+/** Moves the body of a person. aGait: phase of the step, length of the step 0..1, pose (1 phone, 2 sitting, 3 talking, 4 umbrella, 5 cycling) and how far it is taken up.
+ *  Joints are at the same heights in every model: hip .93, knee .50, shoulder 1.41, elbow 1.13. A point near a joint turns only part of the way, so clothes bend instead of breaking. */
+const BODY = /* glsl */`
+attribute vec4 aLook, aGait;
+vec3 bcHex(float v) { vec3 c = vec3(mod(v, 256.), mod(floor(v / 256.), 256.), floor(v / 65536.)) / 255.; return c * (c * (c * .305306 + .682171) + .012523); }
+void bcTurn(inout vec3 p, inout vec3 n, float py, float pz, float a) { float c = cos(a), s = sin(a), y = p.y - py, z = p.z - pz; p.y = py + y * c + z * s; p.z = pz + z * c - y * s; n = vec3(n.x, n.y * c + n.z * s, n.z * c - n.y * s); }
+vec2 bcLeg(float s) {
+  if (aGait.z > 4.5) { float a = aGait.x + (s > 0. ? 0. : 3.14159); vec2 d = vec2(.14 + .17 * sin(a), -.705 + .17 * cos(a)); float l = min(.925, length(d)); return vec2(atan(d.x, -d.y) + acos(clamp((.1849 + l * l - .25) / (.86 * l), -1., 1.)), 3.14159 - acos(clamp((.4349 - l * l) / .43, -1., 1.))); }
+  float a = aGait.y; vec2 w = vec2(a * .46 * sin(aGait.x) * s, a * (.10 + .95 * pow(max(0., cos(aGait.x) * s), 1.6))); return aGait.z > 1.5 && aGait.z < 2.5 ? mix(w, vec2(1.45, 1.45), aGait.w) : w;
+}
+vec2 bcArm(float s, float t) {
+  float a = aGait.y, q = aGait.z, m = aGait.w; vec2 w = vec2(-s * a * .40 * sin(aGait.x), .10 + a * (.20 + .16 * max(0., -s * sin(aGait.x)))); if (q < .5) return w; if (q > 4.5) return vec2(.29, 1.056);
+  if (q > 3.5) return s > 0. ? mix(w, vec2(.15, 2.2), m) : w; if (q > 2.5) return mix(w, vec2(.22 + .16 * sin(t * 1.7 + aGait.x + s), 1.05 + .40 * sin(t * 2.3 + aGait.x * 2. + s * 1.4)), m); if (q > 1.5) return mix(w, vec2(.42, .95), m); return s > 0. ? mix(w, vec2(.42, 1.85), m) : w;
+}
+void bcBody(inout vec3 p, inout vec3 n, float b, float t) {
+  float y0 = p.y, q = aGait.z, m = aGait.w; bool ride = q > 4.5, sit = q > 1.5 && q < 2.5;
+  if (b > .5 && b < 2.5) { vec2 L = bcLeg(b < 1.5 ? -1. : 1.); bcTurn(p, n, .50, 0., -L.y * (1. - smoothstep(.42, .58, y0))); bcTurn(p, n, .93, 0., L.x * (1. - smoothstep(.80, .98, y0))); }
+  else if (b > 5.5 && b < 6.5) { vec2 A = bcLeg(-1.), B = bcLeg(1.); float a = mix(A.x, B.x, smoothstep(-.13, .13, p.x)); a = mix(a, max(A.x, B.x), step(0., p.z) * .45); bcTurn(p, n, .97, 0., a * (1. - smoothstep(.62, 1., y0)) * .82); }
+  else if (b > 2.5) {
+    if (b < 4.5 || b > 6.5) {
+      float s = b < 3.5 ? -1. : 1.; vec2 A = bcArm(s, t); if (b > 6.5) { vec3 h = vec3(.258, .82, .03), k = vec3(0.); bcTurn(h, k, 1.13, 0., A.y); bcTurn(h, k, 1.41, 0., A.x); vec3 d = h - vec3(.258, .82, .03); p = q > .5 && q < 6. && m > .3 && q != 3. ? h : p + d; }   // a bag swings with the hand but hangs straight; it is put away when the hand is needed
+      else { bcTurn(p, n, 1.13, 0., A.y * (1. - smoothstep(1.06, 1.20, y0))); bcTurn(p, n, 1.41, 0., A.x); }
+    } else if (b < 5.5) { float g = sin(t * .37 + aGait.x * .5) * .28 * (1. - aGait.y * .6); if (q > .5 && q < 1.5) { g = 0.; bcTurn(p, n, 1.52, 0., -.42 * m); } float c = cos(g), s = sin(g); p.xz = vec2(p.x * c + p.z * s, p.z * c - p.x * s); n.xz = vec2(n.x * c + n.z * s, n.z * c - n.x * s); if (ride) bcTurn(p, n, 1.50, 0., .22); }
+  }
+  if (b < .5 || (b > 2.5 && b != 6.)) bcTurn(p, n, .95, 0., -(ride ? .35 : .035 * aGait.y) * smoothstep(.86, 1.06, b < .5 ? y0 : 2.));
+  if (ride) p += vec3(0., .09, -.20); else p.y -= .93 * (1. - cos(.46 * aGait.y * sin(aGait.x))) + (sit ? .41 * m : 0.);
+  if (!ride && !sit) p.x += sin(t * .9 + aGait.x) * .010 * (1. - aGait.y) * y0;
+}`;
+const TURN = `float bW = aM.w, bR = floor(bW / 8.); vec3 bP = position; bcBody(bP, objectNormal, bW - bR * 8., uTime);`;
 
 export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean; walk?: boolean } = {}): THREE.MeshStandardMaterial {
   if (o.paint) m.defines = { ...m.defines, PAINT: 1 };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + PARS_V).replace('#include <begin_vertex>', `#include <begin_vertex>
+    if (o.walk) s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + TURN);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + PARS_V + (o.walk ? BODY : '')).replace('#include <begin_vertex>', `#include <begin_vertex>
       vC = aC; vU = uv; vM = aM;
-      ${o.walk ? `float ph = uTime * 7. + float(gl_InstanceID) * 1.7; transformed.z += sin(ph) * sign(position.x) * max(0., .82 - position.y) * .5 * step(position.y, .82); transformed.y += abs(cos(ph)) * .03;` : ''}
+      ${o.walk ? `transformed = bP; vM.w = 0.; if (bR > .5) vC.rgb *= bcHex(bR < 1.5 ? aLook.x : bR < 2.5 ? aLook.y : bR < 3.5 ? aLook.z : aLook.w);` : ''}
       vec4 wq = vec4(transformed, 1.);
       #ifdef USE_BATCHING
         wq = batchingMatrix * wq;
@@ -177,7 +232,13 @@ export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean; walk?
       #ifdef USE_INSTANCING
         wq = instanceMatrix * wq;
       #endif
-      vWp = (modelMatrix * wq).xyz;`);
+      vWp = (modelMatrix * wq).xyz; vOP = transformed; vOV = vec3(0.); vSeat = 0.;
+      #if defined(USE_INSTANCING) && defined(PAINT)
+        { vec3 rel = vWp - cameraPosition; mat3 im = mat3(instanceMatrix); vOV = rel * im / dot(im[0], im[0]); }
+        #ifdef USE_INSTANCING_COLOR
+          vSeat = floor(instanceColor.r * .5); vColor.r -= vSeat * 2.; // who sits inside is packed on top of the colour; 0 is empty
+        #endif
+      #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>' + PARS_F).replace('#include <map_fragment>', COLOR).replace('#include <color_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float wUp = inverseTransformDirection(normalize(vNormal), viewMatrix).y;' + ROUGH).replace('#include <metalnessmap_fragment>', METAL)
       .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <emissivemap_fragment>', GLOW); air(s);
@@ -188,6 +249,8 @@ export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean; walk?
 export const solid = patch(new THREE.MeshStandardMaterial({ envMapIntensity: 1 }));
 export const painted = patch(new THREE.MeshStandardMaterial(), { paint: true });
 export const walker = patch(new THREE.MeshStandardMaterial(), { paint: true, walk: true });
+/** The same movement for the shadow. */
+export const walkerShade = new THREE.MeshDepthMaterial(); walkerShade.onBeforeCompile = s => { Object.assign(s.uniforms, { uTime: U.uTime }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM; uniform float uTime;' + BODY).replace('#include <begin_vertex>', `#include <begin_vertex>\nvec3 bN = vec3(0.); float bW = aM.w; bcBody(transformed, bN, bW - floor(bW / 8.) * 8., uTime);`); };
 
 export function geometry(p: Packed): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();

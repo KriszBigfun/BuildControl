@@ -20,104 +20,12 @@ def wheel(p, x, y, r=.33, w=.22, rim='alloy'):
 def arch(p, hw, y, r):
     for s in (-1, 1): p.cyl((s * (hw - .2), y, r * .98), (s * (hw + .004), y, r * .98), r + .075, 'gloss', n=20)
 
-def car(p, kind):
-    tall = kind == 'suv'; L = {'hatch': 1.98, 'suv': 2.3}.get(kind, 2.34); w = .93 + .03 * tall; wz = .84 + .14 * tall; top = 1.46 + .24 * tall; key = {'taxi': '#f5b81c', 'police': '#f1f3f5'}.get(kind, 'paint'); lo = .2 + .05 * tall
-    waist = lambda y: wz - .17 * max(0, min(1, (-y - L * .30) / (L * .7))) ** 1.25 - (.05 * max(0, (y - L * .55) / (L * .45)) if kind not in ('hatch', 'suv') else 0)
-    ring = lambda hw, a, b, r, z: [(x, y, z(y) if callable(z) else z) for x, y in rrect(hw, a, b, r, 4, 8)]
-    p.loft([ring(w - .10, -L + .16, L - .14, .30, lo), ring(w - .01, -L + .03, L - .03, .36, lo + .12), ring(w, -L, L, .40, lambda y: lo + .12 + (waist(y) - lo - .12) * .6), ring(w - .035, -L + .05, L - .04, .42, lambda y: waist(y) - .045), ring(w - .10, -L + .14, L - .10, .40, waist), ring(w - .3, -L + .45, L - .35, .3, lambda y: waist(y) + .02)], lambda i, k, c: 'gloss' if i <= 0 else key, angle=60)
-    f0, f1 = -L * .50, -L * .12; b0 = L * (.95 if kind in ('hatch', 'suv') else .70); b1 = L * (.70 if kind == 'hatch' else .78 if tall else .34); rr = lambda hw, a, b, r, z: [(x, y, z) for x, y in rrect(hw, a, b, r, 3, 1)]
-    glass = lambda i, k, c: key if i >= 1 or k % 4 == 3 and False else 'carglass'
-    p.loft([ring(w - .13, f0, b0, .20, lambda y: waist(y) - .02)] and [[(x, y, waist(y) - .02) for x, y in rrect(w - .13, f0, b0, .20, 3)], rr(w - .24, f1 - .05, b1 + .05, .20, top - .07), rr(w - .29, f1 + .05, b1 - .04, .20, top - .012), rr(w - .42, f1 + .22, b1 - .2, .16, top)], glass, cap0=False, angle=55)
-    mid = (f1 + b0) / 2 - .05
-    for s in (-1, 1):                                                 # pillars
-        for y0, y1, t in ((mid, mid - .02, .05),) + (((b0 - .30, b1 - .10, .07),) if kind != 'sedan' else ()): p.tube([(s * (w - .118), y0, waist(y0)), (s * (w - .232), y1, top - .07)], t * .62, key if t > .06 else 'gloss', 6)
-        p.box(s * (w + .06) - .085, f0 + .33, wz - .01, s * (w + .06) + .085, f0 + .47, wz + .11, key, .035)
-        p.box(s * (w * .66) - .23, -L - .004, wz - .30, s * (w * .66) + .23, -L + .16, wz - .245, 'head', .012); p.box(s * (w - .02) - .012, mid + .16, wz - .16, s * (w - .02) + .012, mid + .34, wz - .13, 'chrome', .005)
-    p.box(-w * .80, L - .09, wz - .20, w * .80, L + .006, wz - .15, 'tail', .012); p.box(-w * .62, -L + .0, lo + .10, w * .62, -L + .12, lo + .24, 'gloss', .02); p.box(-.26, -L - .012, lo + .27, .26, -L + .05, lo + .37, 'pvc', .008); p.box(-.26, L - .06, lo + .24, .26, L + .012, lo + .34, 'pvc', .008)
-    for y in (-L + .80, L - .78): arch(p, w - .008, y, .33 + .03 * tall); wheel(p, w + .012, y, .33 + .03 * tall)
-    if kind == 'taxi': p.box(-.26, (f1 + b1) / 2 - .09, top - .01, .26, (f1 + b1) / 2 + .09, top + .15, 'glow_warm', .04)
-    if kind == 'police':
-        for s in (-1, 1): p.box(s * (w + .004) - .006, -L + 1.15, .50, s * (w + .004) + .006, L - 1.15, .70, '#2459c9', 0)
-        p.box(-.52, (f1 + b1) / 2 - .10, top - .01, .52, (f1 + b1) / 2 + .10, top + .11, 'glow_cool', .035)
-for k in ('hatch', 'sedan', 'suv', 'taxi', 'police'): also(k, car, k)
+from . import cars
+for _n, _f in cars.CARS.items(): also(_n, _f)
 
-@model('van')
-def van(p, key='paint', stripe=None, beacon=False):
-    w, L, h = 1.0, 2.65, 2.35; nose = lambda z: -L + max(0, z - .95) * .62 + max(0, z - 1.75) * .25; R = []
-    for z, d in ((.24, .08), (.36, .01), (.9, 0), (1.12, .015), (1.95, .06), (h - .12, .10), (h - .02, .2), (h, .42)): R.append([(x, y, z) for x, y in rrect(w - d, nose(z) + d * .6, L - d * .5, .26, 4, 6)])
-    p.loft(R, lambda i, k, c: 'gloss' if i <= 0 else 'carglass' if i == 3 and c.y < -1.15 else key, angle=50); 
-    for s in (-1, 1):
-        p.box(s * .60 - .22, -L - .004, .86, s * .60 + .22, -L + .14, .93, 'head', .012); p.box(s * .92 - .06, L - .06, .95, s * .92 + .06, L + .012, 1.75, 'tail', .02); p.box(s * 1.12 - .09, -1.75, 1.18, s * 1.12 + .09, -1.62, 1.45, 'gloss', .04); p.box(s * 1.002 - .008, -.45, 1.12, s * 1.002 + .008, 2.3, 1.14, 'gloss', 0)
-        if stripe: p.box(s * 1.004 - .006, -1.6, .70, s * 1.004 + .006, 2.45, .92, stripe, 0)
-    p.box(-.7, -L + .0, .42, .7, -L + .1, .68, 'gloss', .03)
-    if beacon: p.box(-.7, -.85, h - .02, .7, -.6, h + .13, 'glow_cool', .04)
-    for y in (-1.72, 1.62): arch(p, .99, y, .35); wheel(p, 1.01, y, .35)
-
-def cab(p, y, h=3.1, key='paint'):
-    R = [[(x, yy, z) for x, yy in rrect(1.22 - d, y + d + max(0, z - 1.5) * .10, y + 2.1 - d, .28, 4)] for z, d in ((.55, .05), (.7, 0), (1.5, 0), (1.62, .01), (h - .55, .03), (h - .25, .05), (h - .06, .14), (h, .34))]
-    p.loft(R, lambda i, k, c: 'gloss' if i <= 0 else 'carglass' if i == 3 and c.y < y + 1.5 else key, angle=50); p.box(-1.12, y - .03, .34, 1.12, y + .5, .62, 'gloss', .05)
-    for s in (-1, 1): p.box(s * .85 - .2, y - .045, .74, s * .85 + .2, y + .1, .82, 'head', .015); p.box(s * 1.36 - .1, y + .25, 1.6, s * 1.36 + .1, y + .4, 2.2, 'gloss', .04)
-    wheel(p, 1.2, y + 1.15, .5, .3, 'alloy')
-def cargo(p, y0, y1, z0, z1, w=1.25, key='#eef0f1'):
-    p.box(-w, y0, z0, w, y1, z1, key, .06); p.box(-w - .012, y0 + .3, z0 + .5, w + .012, y1 - .3, z0 + .58, 'paint', 0); p.box(-w + .1, y1 - .02, z0 + .1, w - .1, y1 + .02, z1 - .1, '#dfe3e6', .015)
-    for s in (-1, 1): p.box(s * w * .82 - .14, y1 - .02, z0 - .22, s * w * .82 + .14, y1 + .04, z0 - .08, 'tail', .02)
-@model('truck')
-def truck(p): cab(p, -4.4); p.box(-.45, -2.4, .62, .45, 4.3, .95, 'steel_dark', .03); cargo(p, -2.05, 4.4, 1.0, 3.45); [wheel(p, 1.2, y, .5, .3) for y in (1.9, 3.1)]
-@model('tractor')
-def tractor(p): cab(p, -3, 3.5); p.box(-.45, -1, .62, .45, 2.6, .92, 'steel_dark', .03); p.cyl((0, 1.5, .92), (0, 1.5, 1.05), .55, 'gloss', n=16); [wheel(p, 1.2, y, .5, .3) for y in (.9, 2.1)]
-@model('trailer')
-def trailer(p): cargo(p, -6.2, 6.4, 1.15, 3.95, 1.27); p.box(-.55, -5, .8, .55, 6.2, 1.15, 'steel_dark', .03); [wheel(p, 1.2, y, .5, .3) for y in (3, 4.3, 5.6)]
-
-
-# ---- buses, trams, trains ----------------------------------------------------------------------------------------------------------
-def coach(p, y0, y1, front, back, doors, axles, h=3.05, w=1.27, key='paint', band=None, rail=False, nose=.0, wh=.48):
-    """One carriage: rounded shell, continuous glass band, slim roof units. Open ends get a bellows ring."""
-    lo = .2 if rail else .28; wa = 1.05 if not rail else 1.12; hd = h - .42; band = band or key
-    def R(z, d, cr):
-        a = y0 + (d + nose * max(0, z - .9) / (h - .9) * 1.2 + .05 * max(0, z - wa) if front else d * .2); b = y1 - (d + (nose * max(0, z - .9) / (h - .9) * 1.2 if nose else 0) if back else d * .2)
-        return [(x, y, z) for x, y in rrect(w - d, a, b, cr if front or back else .12, 4, 6)]
-    L = [R(lo, .07, .3), R(lo + .1, .0, .36), R(wa - .02, 0, .36), R(wa, .015, .36), R(hd, .045, .36), R(hd + .02, .03, .36), R(h - .13, .055, .36), R(h - .02, .17, .34), R(h, .4, .28)]
-    p.loft(L, lambda i, k, c: 'gloss' if i <= 0 else 'carglass' if i in (3,) else band if i in (4, 5) else ('roofwhite' if i >= 7 else key), angle=48)
-    n = max(2, round((y1 - y0) / 1.7))
-    for s in (-1, 1):
-        if not p.lod:
-            for i in range(1, n): y = y0 + (y1 - y0) * i / n; p.box(s * (w - .03) - .022, y - .022, wa, s * (w - .03) + .012, y + .022, hd, 'gloss', 0)
-        p.box(s * (w - .002) - .01, y0 + .5, wa - .22, s * (w - .002) + .01, y1 - .5, wa - .17, 'roofwhite', 0)
-    for d in doors:
-        p.box(w - .05, d - .62, lo + .08, w + .014, d + .62, hd + .02, 'gloss', .02)
-        for q in (-.3, .3): p.box(w - .02, d + q - .25, lo + .22, w + .022, d + q + .25, hd - .06, 'carglass', .02)
-    for a, b in ((y0 + 1.0, y0 + min(3.2, (y1 - y0) * .42)), (y1 - min(3.4, (y1 - y0) * .42), y1 - .9)): p.box(-w * .62, a, h - .03, w * .62, b, h + .22, 'roofwhite', .08)
-    for y in axles:
-        if not rail: arch(p, w - .006, y, wh)
-        else: p.box(-w + .1, y - 1.05, .18, w - .1, y + 1.05, .5, 'gloss', .06)
-        wheel(p, w + .006 if not rail else w - .22, y, wh, .28, 'alloy' if not rail else 'steel_dark')
-    lamp = lambda y, s, m: [p.box(q * w * .66 - .24, y - .02, .62, q * w * .66 + .24, y + .10 * s if s > 0 else y + .02, .70, m, .012) for q in (-1, 1)]
-    if front: p.box(-w * .62, y0 + .05 + nose * 1.02, hd + .06, w * .62, y0 + .2 + nose * 1.02, h - .13, 'glow_warm', .02); lamp(y0 + .01, 1, 'head')
-    if back: lamp(y1 - .01, -1, 'tail')
-    for flag, y, s in ((front, y0, -1), (back, y1, 1)):
-        if not flag and s > 0:
-            for i in range(6 if not p.lod else 2): t = .12 + i * (.75 / (6 if not p.lod else 2)); p.box(-w + .14, y + t - .1, lo + .12, w - .14, y + t + .02, h - .14, 'bellows', .05)
-def poles(p, y): [p.tube([(s, y, 3.2), (s, y + 5.2, 5.65)], .025, 'steel_dark', 5) for s in (-.3, .3)]
-def panto(p, y, h): p.box(-.55, y - .5, h - .02, .55, y + .5, h + .12, 'steel_dark', .03); p.tube([(0, y, h + .1), (0, y + 1.15, (h + 5.68) / 2), (0, y, 5.62)], .03, 'steel_dark', 5); p.box(-.8, y - .12, 5.6, .8, y + .12, 5.66, 'steel_dark', .02)
-also('mini', coach, -4, 4, True, True, [-3, .6], [-2.6, 2.4], wh=.42, h=2.85); also('bus', coach, -6, 6, True, True, [-5, 0, 4.2], [-3.5, 3]); also('busA', coach, -5.6, 3.9, True, False, [-4.6, .2], [-3.2, 2.2]); also('busB', coach, -3.8, 4.2, False, True, [-1.6, 2.8], [1])
-@model('trolley')
-def trolley(p): coach(p, -6, 6, True, True, [-5, 0, 4.2], [-3.5, 3]); poles(p, 1)
-@model('trolB')
-def trolb(p): coach(p, -3.8, 4.2, False, True, [-1.6, 2.8], [1]); poles(p, -2)
-@model('oldtram')
-def oldtram(p): coach(p, -6.6, 6.6, True, True, [-5.6, 5.4], [-2, 2], 3.3, 1.12, band='#f3efe4', rail=True, wh=.34); panto(p, 0, 3.4); p.cyl((0, -6.62, 2.98), (0, -6.4, 2.98), .16, 'head', n=12)
-T = dict(h=3.4, w=1.22, rail=True, wh=.32)
-also('tramA', coach, -4.8, 4, True, False, [-2.6, 1.6], [-1.8], nose=.55, **T)
-@model('tramB')
-def tramb(p): coach(p, -3.6, 3.6, False, False, [0], [0], **T); panto(p, 0, 3.55)
-@model('tramC')
-def tramc(p): p.at(rz=180, fn=lambda: coach(p, -4.8, 4, True, False, [-2.6, 1.6], [-1.8], nose=.55, **T))
-R_ = dict(h=4.1, w=1.45, rail=True, wh=.42)
-also('trainA', coach, -11, 11, True, False, [-6, 5], [-7, 7], nose=1.1, **R_)
-@model('trainB')
-def trainb(p): coach(p, -11, 11, False, False, [-6, 5], [-7, 7], **R_); panto(p, 0, 4.25)
-@model('trainC')
-def trainc(p): p.at(rz=180, fn=lambda: coach(p, -11, 11, True, False, [-6, 5], [-7, 7], nose=1.1, **R_))
+also('ambulance', cars.van, '#f4f5f3', '#d5562b', True)
+from . import rolling
+for _n, _f in rolling.ROLL.items(): also(_n, _f)
 @model('ship')
 def ship(p):
     H = [(2.5, 9), (2.8, 4), (2.9, 0), (2.8, -4), (2.0, -8), (.9, -10.4), (0, -11.2), (-.9, -10.4), (-2.0, -8), (-2.8, -4), (-2.9, 0), (-2.8, 4), (-2.5, 9)][::-1]; k = lambda z, s: [(x * s, y * (s * .5 + .5), z) for x, y in H]
@@ -138,20 +46,9 @@ def rotor(p):
 
 
 # ---- people, bikes -----------------------------------------------------------------------------------------------------------------
-def person(p, coat=False, hair='#3a2a1c', skin='#d6a585', hat=None, bag=False, legs='#2f3b4d'):
-    e = lambda cx, cy, rx, ry, z, n=8: [(cx + rx * math.cos(2 * PI * k / n), cy + ry * math.sin(2 * PI * k / n), z) for k in range(n)]
-    for s in (-1, 1): p.loft([e(s * .095, .0, .065, .075, .03, 7), e(s * .095, .0, .06, .07, .42, 7), e(s * .10, 0, .088, .10, .86, 7)], legs, angle=70); p.box(s * .095 - .055, -.15, 0, s * .095 + .055, .08, .075, '#23262b', .025)
-    p.loft([e(0, 0, .20 if coat else .175, .13, .60 if coat else .84), e(0, 0, .17, .115, 1.05), e(0, 0, .215, .125, 1.36), e(0, 0, .15, .10, 1.47), e(0, 0, .06, .06, 1.51)], 'paint', angle=70)
-    for s in (-1, 1): p.tube([(s * .225, 0, 1.39), (s * .27, .02, 1.12), (s * .255, -.07, .88)], [.055, .048, .038], 'paint', 7); p.ball(s * .253, -.085, .84, .045, skin, n=1)
-    p.cyl((0, 0, 1.48), (0, 0, 1.56), .05, skin, n=8); p.ball(0, -.005, 1.665, .118, skin, sz=1.16, n=2); p.ball(0, .022, 1.70, .127, hair, sz=1.05, sy=.98, n=2)
-    if hat: p.cyl((0, 0, 1.73), (0, 0, 1.745), .21, hat, n=14); p.cyl((0, 0, 1.74), (0, 0, 1.86), .125, hat, r1=.105, n=12, bevel=.02)
-    if bag: p.box(-.15, .10, 1.02, .15, .25, 1.38, '#e07a3f', .05)
-also('person', person); also('person2', person, True, '#8c5a2b', '#f0c9a8'); also('person3', person, False, '#15120f', '#9c6b48', None, True, '#6d7480'); also('person4', person, True, '#cfcac2', '#e3b596', '#5b4a3a', False, '#4a4038')
-@model('bike')
-def bike(p):
-    for y in (-.52, .52): p.tube([(0, y + math.cos(2 * PI * k / 16) * .33, .34 + math.sin(2 * PI * k / 16) * .33) for k in range(16)], .022, 'rubber', 5, close=True)
-    p.tube([(0, -.52, .34), (0, -.42, 1.0)], .02, 'paint', 6); p.tube([(0, -.44, .86), (0, .08, .36), (0, .52, .34)], .02, 'paint', 6); p.tube([(0, .08, .36), (0, .18, .92)], .02, 'paint', 6); p.tube([(-.26, -.36, 1.03), (0, -.43, 1.0), (.26, -.36, 1.03)], .015, 'gloss', 5); p.box(-.07, .06, .9, .07, .3, .95, 'gloss', .02)
-    p.at(0, .16, .16, fn=lambda: p.at(rx=0, fn=lambda: (p.loft([[(.17 * math.cos(a) , .12 * math.sin(a) + dy, z) for a in [2 * PI * k / 8 for k in range(8)]] for z, dy in ((.78, 0), (1.0, -.10), (1.28, -.26), (1.38, -.30))], 'paint', angle=70), [p.tube([(s * .10, 0, .80), (s * .11, -.30, .62), (s * .10, -.10, .25)], [.075, .065, .045], '#2f3b4d', 7) for s in (-1, 1)], [p.tube([(s * .20, -.28, 1.31), (s * .24, -.45, 1.08), (s * .22, -.56, .92)], [.05, .045, .035], 'paint', 6) for s in (-1, 1)], p.ball(0, -.33, 1.55, .115, '#d6a585', sz=1.1), p.ball(0, -.32, 1.61, .13, '#f1f3f5', sz=.8))))
+from . import people
+for _n, _f in people.PEOPLE.items(): also(_n, _f)
+also('bike', people.bike); also('bike2', people.bike, True); also('umbrella', people.umbrella)
 
 
 # ---- street objects ----------------------------------------------------------------------------------------------------------------

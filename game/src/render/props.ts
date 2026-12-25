@@ -17,7 +17,7 @@ export class Props {
   static move(L: Prop[], x: number, y: number, z: number, rot: number): Prop[] { const c = Math.cos(rot), s = Math.sin(rot); return L.map(p => ({ ...p, y: p.y + y, x: x + p.x * c + p.z * s, z: z - p.x * s + p.z * c, r: p.r + rot })); }
   private kind(n: string): Kind {
     let k = this.kinds.get(n); if (k) return k; const mk = (name: string, cap: number) => { const m = new THREE.InstancedMesh(geometry(kit(name)), painted, cap); m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.setColorAt(0, new THREE.Color(...srgb('#ffffff'))); this.group.add(m); return m; }, z = kitSize(n);
-    const near = mk(n, 256); near.userData.low = geometry(kit(n + '~')); this.kinds.set(n, k = { near, far: mk(n + '~', 1024), r0: 26 + z * 13, r1: 90 + z * 78, a: 0, b: 0 }); return k;
+    const near = mk(n, 256); near.userData.low = geometry(kit(n + '~')); this.kinds.set(n, k = { near, far: mk(n + '~', 1024), r0: z > 3 ? 30 + z * 5 : 26 + z * 13, r1: 90 + z * 78, a: 0, b: 0 }); return k;
   }
   private grow(m: THREE.InstancedMesh): THREE.InstancedMesh { const cap = m.instanceMatrix.count * 2, n = new THREE.InstancedMesh(m.geometry, m.material, cap); n.frustumCulled = false; n.castShadow = m.castShadow; n.receiveShadow = m.receiveShadow; n.userData = { ...m.userData }; (n.instanceMatrix.array as Float32Array).set(m.instanceMatrix.array); n.setColorAt(0, new THREE.Color()); (n.instanceColor!.array as Float32Array).set(m.instanceColor!.array); this.group.remove(m); this.group.add(n); m.dispose(); return n; }
   update(cam: THREE.PerspectiveCamera, now: number) {

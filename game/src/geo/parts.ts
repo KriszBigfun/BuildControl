@@ -279,7 +279,8 @@ export function parking(g: Geo, x0: number, y0: number, x1: number, y1: number, 
   }
 }
 /** A parked car. */
-export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.round(x * 7.3 + y * 3.1)) % 3) { g.prop(['sedan', 'hatch', 'suv'][k], x, y, .06, 0, 1, c); }
+const PARK = ['hatch', 'sedan', 'suv', 'city', 'kombi', 'hatch', 'mpv', 'kombi', 'suv', 'city', 'sedan', 'coupe', 'pickup', 'hatch', 'oldie', 'suv', 'van'];
+export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.sin(x * 12.99 + y * 78.23) * 437.58) % 1) { const w = k * 61 % 1; g.prop(PARK[Math.floor(k * PARK.length)], x + (w - .5) * .22, y + (k * 23 % 1 - .5) * .35, .06, (k * 7 % 1 < .3 ? 180 : 0) + (w - .5) * 3, 1, c); }
 const CARS = ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c', '#a9483f', '#8fb7d3'];
 /** Paved strip from the street with, more often than not, a car on it. `y1` is where it ends. */
 export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length]); }

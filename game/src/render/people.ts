@@ -3,12 +3,13 @@ import type { RoadType } from '../data/roads';
 import { curve, onCurve, type Junction } from '../sim/junction';
 import { right, type Edge } from '../sim/net';
 import type { Flow, Veh } from './flow';
+import { anyone, look, type Look } from './looks';
 import { MODELS, type Model } from './vehicles';
 
 type Pose = [number, number, number, number, number];
 /** A piece of the way: a pavement, a corner, a crossing or the path to a door. `lim` is how far one may stray from its middle. */
 interface Seg { len: number; lim: number; lift: number; e?: number; f?: boolean; u?: number; x?: number; c?: { P: Float32Array; n: number; len: number }; z?: { key: number; node: number; arm: number; atB: boolean; zc: number; x0: number; x1: number; rail: boolean } }
-export interface Ped { id: number; m: Model; col: number; path: [number, boolean][]; k: number; side: -1 | 1; S: Seg[]; s: number; lat: number; q: number; pace: number; v: number; goal: number; age: number; wait: number; calm: number; grow: number; dead?: boolean; X: number; Y: number; Z: number; dx: number; dz: number; px: number; on?: number }
+export interface Ped { id: number; m: Model; look: Look; /** a fixed draw for habits */ way: number; ph: number; amp: number; pose: number; take: number; path: [number, boolean][]; k: number; side: -1 | 1; S: Seg[]; s: number; lat: number; q: number; pace: number; v: number; goal: number; age: number; wait: number; calm: number; grow: number; dead?: boolean; X: number; Y: number; Z: number; dx: number; dz: number; px: number; on?: number }
 interface Zeb { on: Ped[]; want: number; last: number }
 /** Middle and half width of the part of a road for people on one side; x is measured from the road axis to the right. */
 export function pavement(T: RoadType, sd: -1 | 1): [number, number] { const W = T.strips.filter(s => s.k === 's' || s.k === 'w'), s = sd > 0 ? W[W.length - 1] : W[0]; if (!s) return [sd * (T.width / 2 - .3), .12]; if (W.length === 1 && s.w >= 6) return [s.x + sd * (s.w / 4 + .4), s.w / 4 - .7]; return [s.x, Math.max(.15, s.w / 2 - .32)]; }
@@ -60,7 +61,7 @@ export class People {
 
   add(path: [number, boolean][], s0: number, s1: number, inside: boolean) {
     const N = this.net; if (this.L.length >= this.max || !path.length || path.some(([id]) => !N.edges[id] || !N.type(N.edges[id]!).walk)) return; const [id, f] = path[0], e = N.edges[id]!, side = this.rnd() < .5 ? 1 : -1 as -1 | 1, [a, b] = f ? [e.cutA, e.len - e.cutB] : [e.cutB, e.len - e.cutA], u0 = Math.min(b - 6, Math.max(a + 5, f ? s0 : e.len - s0)); if (b - a < 12) return;
-    const p: Ped = { id: this.uid++, m: MODELS[['person', 'person2', 'person3', 'person4'][Math.floor(this.rnd() * 4)]], col: Math.floor(this.rnd() * 1000), path: path.map(q => [...q] as [number, boolean]), k: 0, side, S: [], s: 0, lat: 0, q: .2 + this.rnd() * .75, pace: 1.12 + this.rnd() * .45, v: 0, goal: s1, age: 0, wait: 0, calm: 0, grow: inside ? 0 : 1, X: 0, Y: 0, Z: 0, dx: 0, dz: 1, px: 0 };
+    const p: Ped = { id: this.uid++, m: MODELS.person, look: look(anyone(Math.floor(this.rnd() * 2 ** 31), this.F.hour, this.F.g.day % 7 > 4), this.F.cold), way: this.rnd(), ph: 0, amp: 0, pose: 0, take: 0, path: path.map(q => [...q] as [number, boolean]), k: 0, side, S: [], s: 0, lat: 0, q: .2 + this.rnd() * .75, pace: 1.12 + this.rnd() * .45, v: 0, goal: s1, age: 0, wait: 0, calm: 0, grow: inside ? 0 : 1, X: 0, Y: 0, Z: 0, dx: 0, dz: 1, px: 0 };
     const [x, lim] = pavement(N.type(e), side), u = this.calmSpot(e, f, x, u0, a + 5, b - 6); if (inside && N.type(e).cat !== 'gyalogos') { const w = this.at({ len: 1, lim, lift: 0, e: id, f, u, x }, 0); p.S.push(this.door(w, e, x, side, true)); } this.lay(p, u); if (p.dead || !p.S.length) return; const w = this.at(p.S[0], 0); [p.X, p.Y, p.Z, p.dx, p.dz] = w; if (this.L.some(q => (q.X - p.X) ** 2 + (q.Z - p.Z) ** 2 < 1.4)) { this.more.delete(p); return; } this.L.push(p);
   }
   netChanged(bad: (e: number) => boolean) { this.L = this.L.filter(p => !p.path.some(([id]) => bad(id)) && !p.S.some(s => s.z && bad(s.z.key >> 1))); this.zeb.clear(); this.more.clear(); for (const p of this.L) if (p.S[0]?.z) this.zone(p.S[0].z.key).on.push(p); for (const p of this.L) if (p.on !== undefined) p.on = p.S[0]?.z?.key; }
@@ -83,12 +84,17 @@ export class People {
         // the vehicle itself is a wall; its way ahead is kept clear by all who are not on it already
         const body = (o: number) => { const x = p.X + p.dx * o - v.X, z = p.Z + p.dz * o - v.Z, a = x * v.dx + z * v.dz; return a < v.m.front + .4 && a > -v.m.rear - .4 && Math.abs(x * v.dz - z * v.dx) < h + .4; };
         if ((d0 > h + .36 && ((d1 < d0 && d1 < h + .55) || (d0 > h + .55 && far(.7) < h + .55))) || (!body(0) && (body(.35) || body(.7)))) { want = 0; ds = Math.min(0, ds); } }
-      p.v += Math.max(-4 * dt, Math.min(2.5 * dt, want - p.v)); if (p.v < 0) p.v = 0; p.calm = p.v < .1 ? p.calm + dt : 0; if (p.calm > 90) { p.grow -= dt * 2; if (p.grow <= 0) p.dead = true; } p.s = Math.max(0, p.s + p.v * dt + Math.max(-.08, Math.min(.08, ds))); if (hold) p.s = Math.min(p.s, S.len - .2);
+      p.v += Math.max(-4 * dt, Math.min(2.5 * dt, want - p.v)); if (p.v < 0) p.v = 0; p.calm = p.v < .1 ? p.calm + dt : 0; if (p.calm > 90) { p.grow -= dt * 2; if (p.grow <= 0) p.dead = true; } p.s = Math.max(0, p.s + p.v * dt + Math.max(-.08, Math.min(.08, ds))); this.step1(p, dt); if (hold) p.s = Math.min(p.s, S.len - .2);
       const lim = S.lim, goal = Math.min(lim, p.q * Math.min(lim, 1.4)); p.lat = Math.max(-lim, Math.min(lim, p.lat + (goal - p.lat) * Math.min(1, dt * .8) + Math.max(-.1, Math.min(.1, dl))));
       if (p.s >= S.len) { if (S.z) { const z = this.zone(S.z.key), i = z.on.indexOf(p); if (i >= 0) z.on.splice(i, 1); if (!z.on.length) z.last = this.F.now; p.on = undefined; } p.s -= S.len; p.S.shift(); if (p.S.length < 2 && this.more.has(p)) { this.more.delete(p); this.lay(p, (p as Ped & { from: number }).from); } if (!p.S.length) { p.dead = true; continue; } const Q = p.S[0]; if (Q.z) { this.zone(Q.z.key).on.push(p); p.on = Q.z.key; } }
       const Q = p.S[0], w = this.at(Q, p.s), h = Math.min(1, dt * 6); p.X = w[0] - w[4] * p.lat; p.Z = w[2] + w[3] * p.lat; const y = w[1] + Q.lift; p.Y = p.age < .3 ? y : p.Y + (y - p.Y) * Math.min(1, dt * 9); p.dx += (w[3] - p.dx) * h; p.dz += (w[4] - p.dz) * h; const l = Math.hypot(p.dx, p.dz) || 1; p.dx /= l; p.dz /= l; if (Q.z) p.px = Q.z.x0 + (Q.z.x1 - Q.z.x0) * Math.min(1, p.s / Q.len);
     }
     if (this.L.some(p => p.dead)) { for (const p of this.L) if (p.dead && p.on !== undefined) { const z = this.zeb.get(p.on), i = z ? z.on.indexOf(p) : -1; if (i >= 0) z!.on.splice(i, 1); } this.L = this.L.filter(p => !p.dead); }
+  }
+  /** Feet keep pace with the ground; those who wait may look at their phone, and umbrellas open in the rain. */
+  private step1(p: Ped, dt: number) {
+    const a = p.v < .08 ? 0 : Math.min(1.08, .42 + p.v * .42), pose = this.F.wet > .35 && p.way < .8 ? 4 : p.calm > 1.6 && p.way < .4 ? 1 : p.way > .94 ? 1 : 0; if (a) p.ph = (p.ph + p.v * dt * 6.2832 / (3.72 * Math.sin(.46 * a) * p.look.k)) % 62.832; p.amp += (a - p.amp) * Math.min(1, dt * 6);
+    if (p.pose === pose) p.take = Math.min(1, p.take + dt * 2.5); else { p.take -= dt * 3; if (p.take <= 0 || !p.pose) { p.take = 0; p.pose = pose; } }
   }
   /** Whether somebody close to a kerb may walk straight on. Once let go they are not called back. */
   private open(p: Ped, S: Seg, z: NonNullable<Seg['z']>): boolean { if (S.len - p.s > 1.4) return true; void z; if (S.len - p.s > .35 && p.v > .3) return this.go(p.S[1]); return this.go(p.S[1]); }

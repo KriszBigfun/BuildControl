@@ -113,7 +113,7 @@ export function edgeMesh(net: Net, e: Edge): Geo {
     if (s.k === 's' && s.w >= 2.4 && T.speed <= 50 && !air.some(Boolean)) each(44, 17 + (k % 2) * 13, (c, i) => { const sd = s.x > 0 ? 1 : -1, x = s.x + sd * (s.w / 2 - .45), p = pt(c, x, top('s')); if (hash(i * 2.3 + e.id + k) < .6) { g.prop('bench', p[0], p[1], p[2], rotOf(c) + (sd > 0 ? 180 : 0)); const q = pt(section(net, e, Math.min(s1, c.s + 1.6)), x, top('s')); g.prop('bin', q[0], q[1], q[2]); } });
     if (s.k === 'p') each(5.6, 3, (c, i) => {
       const a = pt(c, s.x - s.w / 2, MARK), b = pt(c, s.x + s.w / 2, MARK), d = .05; g.face([[a[0] - c.dx * d, a[1] + c.dz * d, a[2]], [b[0] - c.dx * d, b[1] + c.dz * d, b[2]], [b[0] + c.dx * d, b[1] - c.dz * d, b[2]], [a[0] + c.dx * d, a[1] - c.dz * d, a[2]]], 'paint_white');
-      if (hash(i * 5.3 + e.id * 1.9 + k) < PARKED) { const m = section(net, e, Math.min(s1, c.s + 2.8)), p = pt(m, s.x, -.05); g.at(p[0], p[1], p[2], rotOf(m) + 90 + (s.x > 0 ? 0 : 180), () => carBox(g, 0, 0, ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c'][(hash(i + e.id * 3.7) * 8) | 0], (hash(i * 3.1 + e.id) * 3) | 0)); }
+      if (hash(i * 5.3 + e.id * 1.9 + k) < PARKED) { const m = section(net, e, Math.min(s1, c.s + 2.8)), p = pt(m, s.x, -.05); g.at(p[0], p[1], p[2], rotOf(m) + 90 + (s.x > 0 ? 0 : 180), () => carBox(g, 0, 0, ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c'][(hash(i + e.id * 3.7) * 8) | 0], hash(i * 3.1 + e.id) * .94)); }
     }, s0 + 6, s1 - 9);
   }
   if (T.lamps) {

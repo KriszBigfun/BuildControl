@@ -1,5 +1,6 @@
 // Everything that drives: each vehicle holds the stretches of lane and of junction its body covers, and moves on only where nobody else is.
 import type { Game, Trip } from '../sim/game';
+import type { Look } from './looks';
 import { curve, laneKey, lanesOf, mayTurn, onCurve, type Arm, type Conn, type Junction, type Kind } from '../sim/junction';
 import { WATER_Y } from '../sim/map';
 import { right, type Edge } from '../sim/net';
@@ -8,7 +9,7 @@ import { along } from '../sim/water';
 import type { RoadType } from '../data/roads';
 import { deep } from './metro';
 import { People } from './people';
-import { MODELS, type Model } from './vehicles';
+import { carOf, lorryOf, MODELS, type Model } from './vehicles';
 
 export interface Lane { strip: number; sub: number; x: number; w: number; rank: number }
 interface Curve { P: Float32Array; n: number; len: number }
@@ -22,14 +23,14 @@ interface Plan { J: Junction; conn: Conn | null; l: Lane; a: number; b: number }
 export interface Bay { /** Kerbside space that has to be empty for driving out. */ next?: string; held?: string; kind: 'udvar' | 'hely'; c: Curve; u: number; u0: number; u1: number; X: number; Z: number; slot?: string; zone: [number, number][] }
 const zone = (c: Curve, back: number, on: number): [number, number][] => { const o: [number, number][] = []; for (let s = -back; s <= c.len + on; s += .9) { const p = onCurve(c, s), d = s < 0 ? s : s > c.len ? s - c.len : 0; o.push([p[0] + p[3] * d, p[2] + p[4] * d]); } return o; };
 export interface Veh {
-  /** Why it waits at a junction. */ why?: 'lámpa' | 'stop' | 'tele' | 'más' | 'elsőbbség' | 'gyalogos'; id: number; m: Model; col: number; kind: string; path: [number, boolean][]; o: number; v: number; T: Track[]; G: Track[]; next?: Plan; goal: number; age: number; wait: number; hold: number; halt: boolean; full: boolean; lat: number; grow: number; dead?: boolean; out?: boolean; fade?: boolean;
+  /** The rider of a bicycle and the turn of the pedals. */ look?: Look; ph?: number;  /** Why it waits at a junction. */ why?: 'lámpa' | 'stop' | 'tele' | 'más' | 'elsőbbség' | 'gyalogos'; id: number; m: Model; col: number; kind: string; path: [number, boolean][]; o: number; v: number; T: Track[]; G: Track[]; next?: Plan; goal: number; age: number; wait: number; hold: number; halt: boolean; full: boolean; lat: number; grow: number; dead?: boolean; out?: boolean; fade?: boolean;
   lc?: { x0: number; o0: number; o1: number }; bay?: Bay; pull?: 'ki' | 'be' | 'all'; since: number; calm: number; line?: number; leg: number; bus?: boolean; /** What it is waiting for: another vehicle, or 0 for people and rules. */ by: number; flip?: boolean; u: number; end: number;
   X: number; Y: number; Z: number; dx: number; dz: number; pitch: number;
 }
 type Pose = [number, number, number, number, number];
 
 export class Flow {
-  veh: Veh[] = []; people: People; now = 0; hour = 12; lanes = new Map<number, Track[]>(); box = new Map<number, Track[]>(); yards: Veh[] = []; max = 420; g!: Game; private uid = 1; private seq = 1; private L = new Map<string, Lane[]>(); private sig = new Map<number, string>(); private taken = new Set<string>(); private block = new Map<number, number>(); private rnd: () => number;
+  veh: Veh[] = []; people: People; now = 0; /** How cold (0..1) and how wet it is: people dress for it. */ cold = 0; wet = 0; hour = 12; lanes = new Map<number, Track[]>(); box = new Map<number, Track[]>(); yards: Veh[] = []; max = 420; g!: Game; private uid = 1; private seq = 1; private L = new Map<string, Lane[]>(); private sig = new Map<number, string>(); private taken = new Set<string>(); private block = new Map<number, number>(); private rnd: () => number;
   /** Counters for tests and tuning. */
   stats = { lost: 0, done: 0 };
   constructor(rnd: () => number = Math.random) { this.rnd = rnd; this.people = new People(this, rnd); }
@@ -53,7 +54,8 @@ export class Flow {
   private put(t: Track) { const L = this.lanes.get(t.key); t.in = true; if (!L) { this.lanes.set(t.key, [t]); return; } const r = this.rear(t); let i = L.length; while (i > 0 && this.rear(L[i - 1]) < r) i--; L.splice(i, 0, t); }
   private drop(t: Track) { if (t.conn) { const B = this.box.get(t.node), i = B ? B.indexOf(t) : -1; if (i >= 0) B!.splice(i, 1); if (B && !B.length) this.box.delete(t.node); } else if (t.in) { const L = this.lanes.get(t.key), i = L ? L.indexOf(t) : -1; if (i >= 0) L!.splice(i, 1); if (L && !L.length) this.lanes.delete(t.key); t.in = false; } }
   /** Gives the space at the kerb back, and the one in front that was kept clear. */
-  private unbay(v: Veh) { const b = v.bay; if (b?.slot) this.taken.delete(b.slot); if (b?.held) this.taken.delete(b.held); }
+  /** Gives the parking space back, once: by the second time somebody else may have it. */
+  private unbay(v: Veh) { const b = v.bay; if (!b) return; if (b.slot) this.taken.delete(b.slot); if (b.held) this.taken.delete(b.held); b.slot = b.held = undefined; }
   private strip(v: Veh) { for (const t of v.T) this.drop(t); for (const t of v.G) this.drop(t); v.T = []; v.G = []; if (v.pull !== 'all') this.unbay(v); }
   private leader(t: Track): Track | null { const L = this.lanes.get(t.key); if (!L) return null; if (!t.in) return L[L.length - 1]; const i = L.indexOf(t); return i > 0 ? L[i - 1] : null; }
   /** Nobody in a lane between lo and hi, or about to get there. */
@@ -177,7 +179,7 @@ export class Flow {
   }
   private parked(v: Veh) { this.stats.done++; this.yards = this.yards.filter(q => q !== v); for (const q of [...v.T, ...v.G]) this.drop(q); v.G = []; this.pose(v); v.v = 0; if (v.bay!.kind === 'udvar') { v.pull = undefined; v.fade = true; } else { v.pull = 'all'; v.wait = 25 + this.rnd() * 60; } }
   /** A parked car sets off again or goes for good. While the space ahead of it is taken it stays where it is. */
-  private leave(v: Veh) { const t = v.T[v.T.length - 1]; if (this.rnd() < .5 || !this.g.net.edges[t.e] || this.veh.length > this.max) { v.pull = undefined; if (v.bay?.slot) this.taken.delete(v.bay.slot); v.fade = true; return; } const e = this.g.net.edges[t.e]!, p: [number, boolean][] = [[t.e, t.f]]; this.wander(p, 8); const slot = v.bay?.slot, was = v.path, n = this.g.net.nearest(e, v.X, v.Z).s; if (slot) this.taken.delete(slot); v.path = p; if (!this.setOff(v, t.f ? n : e.len - n, slot)) { if (slot) this.taken.add(slot); v.path = was; v.wait = 4 + this.rnd() * 5; return; } v.T = []; v.o = 0; v.goal = this.g.net.edges[p[p.length - 1][0]]!.len / 2; }
+  private leave(v: Veh) { const t = v.T[v.T.length - 1]; if (this.rnd() < .5 || !this.g.net.edges[t.e] || this.veh.length > this.max) { v.pull = undefined; this.unbay(v); v.fade = true; return; } const e = this.g.net.edges[t.e]!, p: [number, boolean][] = [[t.e, t.f]]; this.wander(p, 8); const slot = v.bay?.slot, was = v.path, n = this.g.net.nearest(e, v.X, v.Z).s; if (slot) this.taken.delete(slot); v.path = p; if (!this.setOff(v, t.f ? n : e.len - n, slot)) { if (slot) this.taken.add(slot); v.path = was; v.wait = 4 + this.rnd() * 5; return; } v.T = []; v.o = 0; v.goal = this.g.net.edges[p[p.length - 1][0]]!.len / 2; }
   /** Puts a vehicle into a parking space or gateway, ready to pull out. */
   private kerb(v: Veh): Lane | undefined { const [id, f] = v.path[0], L = this.lanesFor(v.kind, this.type(id), f); return L[L.length - 1]; }
   private setOff(v: Veh, u: number, slot?: string): boolean { const [id, f] = v.path[0], l = this.kerb(v); if (!l || !this.bays(this.g.net.edges[id]!)) return false; const b = this.bay(v, id, f, l, u, true); if (!b || (slot && b.slot !== slot) || this.people.inside(b.zone, v.m.half)) return false; v.bay = b; if (b.slot) this.taken.add(b.slot); v.pull = 'ki'; v.age = 0; const p = onCurve(b.c, 0); [v.X, v.Y, v.Z, v.dx, v.dz] = p; this.yards.push(v); return true; }
@@ -192,7 +194,7 @@ export class Flow {
   private valid(path: [number, boolean][], kind: string): boolean { return path.length > 0 && path.every(([id, f]) => this.g.net.edges[id] && this.lanesFor(kind, this.type(id), f).length > 0); }
   private fromOutside([id, f]: [number, boolean], s: number) { const e = this.g.net.edges[id]!; return !!this.g.net.nodes[f ? e.a : e.b]!.ext && (f ? s : e.len - s) < 2; }
   spawn(t: Trip) {
-    if (t.mode === 'gyalog') { this.people.add(t.path, t.s0, t.s1, true); return; } if (this.veh.length > this.max || !this.valid(t.path, t.mode)) return; const r = this.rnd(), id = t.mode === 'bringa' ? 'bike' : t.mode === 'teher' ? r < .45 ? 'van' : r < .8 || !this.fromOutside(t.path[0], t.s0) ? 'truck' : 'semi' : r < .4 ? 'hatch' : r < .7 ? 'sedan' : r < .93 ? 'suv' : r < .97 ? 'taxi' : r < .985 ? 'police' : 'van';
+    if (t.mode === 'gyalog') { this.people.add(t.path, t.s0, t.s1, true); return; } if (this.veh.length > this.max || !this.valid(t.path, t.mode)) return; const r = this.rnd(), id = t.mode === 'bringa' ? 'bike' : t.mode === 'teher' ? r < .45 ? 'van' : r < .8 || !this.fromOutside(t.path[0], t.s0) ? 'truck' : lorryOf((r - .8) * 5) : r < .97 ? carOf(r / .97) : 'van';
     const v = this.fresh(t.mode, MODELS[id], Math.floor(this.rnd() * 1000), [...t.path], t.s1), [e0, f0] = t.path[0], e = this.g.net.edges[e0]!, u = f0 ? t.s0 : e.len - t.s0, n0 = this.g.net.nodes[f0 ? e.a : e.b]!; v.grow = 0;
     if (t.mode !== 'bringa' && !(n0.ext && u < 2) && this.setOff(v, u)) { this.veh.push(v); return; } if (this.enter(v, 0, u)) this.veh.push(v);
   }
@@ -272,11 +274,11 @@ export class Flow {
   cruise(fx: number, fz: number, cam: number) {
     if (cam > 900) return; const N = this.g.net; if (this.now > this.cruiseT) { this.cruiseT = this.now + 2.5; this.round = [...N.all()].filter(e => !N.type(e).rail && e.len > 30 && Math.hypot(e.cx - fx, e.cz - fz) < 420 && (N.type(e).fwd || N.type(e).back)); }
     if (!this.round.length) return; const len = this.round.reduce((s, e) => s + e.len, 0), want = Math.min(this.max * .45, len / 62 * Math.min(1, this.g.pop / 1500) * this.rush()); let n = 0; for (const v of this.veh) if (v.line === undefined && v.pull !== 'all') n++; if (n >= want) return;
-    for (let q = 0; q < 3; q++) { const e = this.round[Math.floor(this.rnd() * this.round.length)]; if (!N.edges[e.id] || (this.now > 9 && Math.hypot(e.cx - fx, e.cz - fz) < 170)) continue; const T = N.type(e), f = T.fwd && T.back ? this.rnd() < .5 : !!T.fwd, path: [number, boolean][] = [[e.id, f]]; this.wander(path, 9); const [i, g] = path[path.length - 1], E = N.edges[i]!, r = this.rnd(), id = r < .06 ? 'van' : r < .09 ? 'truck' : r < .45 ? 'hatch' : r < .75 ? 'sedan' : 'suv', v = this.fresh(r < .09 ? 'teher' : 'auto', MODELS[id], Math.floor(this.rnd() * 1000), path, E.len * (g ? .7 : .3)); if (this.enter(v, 0, e.len * (.2 + this.rnd() * .5))) { v.v = Math.min(8, T.speed / 5); v.grow = this.now < 9 ? 1 : 0; this.veh.push(v); } }
+    for (let q = 0; q < 3; q++) { const e = this.round[Math.floor(this.rnd() * this.round.length)]; if (!N.edges[e.id] || (this.now > 9 && Math.hypot(e.cx - fx, e.cz - fz) < 170)) continue; const T = N.type(e), f = T.fwd && T.back ? this.rnd() < .5 : !!T.fwd, path: [number, boolean][] = [[e.id, f]]; this.wander(path, 9); const [i, g] = path[path.length - 1], E = N.edges[i]!, r = this.rnd(), id = r < .06 ? 'van' : r < .09 ? 'truck' : carOf((r - .09) / .91), v = this.fresh(r < .09 ? 'teher' : 'auto', MODELS[id], Math.floor(this.rnd() * 1000), path, E.len * (g ? .7 : .3)); if (this.enter(v, 0, e.len * (.2 + this.rnd() * .5))) { v.v = Math.min(8, T.speed / 5); v.grow = this.now < 9 ? 1 : 0; this.veh.push(v); } }
   }
 
   step(dt: number) {
-    this.now += dt; this.fill(); this.people.step(dt); for (const v of this.veh) if (v.line !== undefined && !v.path.length) this.glide(v, dt); else this.drive(v, dt); if (this.veh.some(v => v.dead)) { for (const v of this.veh) if (v.dead) { this.strip(v); if (v.bay?.slot) this.taken.delete(v.bay.slot); } this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); }
+    this.now += dt; this.fill(); this.people.step(dt); for (const v of this.veh) if (v.line !== undefined && !v.path.length) this.glide(v, dt); else this.drive(v, dt); if (this.veh.some(v => v.dead)) { for (const v of this.veh) if (v.dead) { this.strip(v); this.unbay(v); } this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); }
   }
 }
 const hash = (n: number) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };

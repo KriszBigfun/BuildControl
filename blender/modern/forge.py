@@ -30,13 +30,15 @@ class Piece:
         """mats: one material or a function(face) -> material."""
         if bevel and not (s.lod and bevel < .09):
             bm.normal_update(); E = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(sharp)]
-            bmesh.ops.bevel(bm, geom=E, offset=bevel, offset_type='OFFSET', segments=1 if s.lod else seg, profile=.5, affect='EDGES', clamp_overlap=True)
+            bmesh.ops.bevel(bm, geom=E, offset=bevel, offset_type='OFFSET', segments=1 if s.lod or bevel < .032 else seg, profile=.5, affect='EDGES', clamp_overlap=True)
         bm.normal_update(); names = [mats(f) if callable(mats) else mats for f in bm.faces]; bm.faces.ensure_lookup_table()
         for f, m in zip(bm.faces, names): f.material_index = s.key(m)
         if s.M[-1].determinant() < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         bm.transform(s.M[-1]); bm.normal_update(); s.parts.append((bm, math.radians(angle)))
-    keys = []
+    keys = []; bone = 0
     def key(s, m):
+        """Pieces that move carry the number of their bone behind the material: 'skin|3'."""
+        if s.bone: m = f'{m}|{s.bone}'
         if m not in Piece.keys: Piece.keys.append(m)
         return Piece.keys.index(m)
 
@@ -61,7 +63,7 @@ class Piece:
             A, B = R[i], R[(i + 1) % len(R)]
             for k in range(n): bm.faces.new((A[k], A[(k + 1) % n], B[(k + 1) % n], B[k]))
         if not close: bm.faces.new(R[0][::-1]); bm.faces.new(R[-1])
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); s.put(bm, m, 0, 0, 60)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); s.put(bm, m, 0, 0, 60 if n > 5 else 100)
     def loft(s, rings, m, cap0=True, cap1=True, angle=40, bevel=0.):
         """rings: equally long point lists (counter-clockwise from above, bottom to top); m: material or f(ring, segment, centre)."""
         bm = bmesh.new(); R = [[bm.verts.new(p) for p in r] for r in rings]; n = len(R[0]); F = {}
@@ -98,7 +100,7 @@ class Piece:
                     n = Vector()
                     for g in l.vert.link_faces:
                         if g.normal.dot(f.normal) > c: n += g.normal * g.calc_area()
-                    n = n.normalized() if n.length > 1e-12 else f.normal.copy(); k = (l.vert.index, f.material_index, round(n.x, 2), round(n.y, 2), round(n.z, 2)); i = seen.get(k)
+                    n = n.normalized() if n.length > 1e-12 else f.normal.copy(); k = (l.vert.index, f.material_index, round(n.x * 9), round(n.y * 9), round(n.z * 9)); i = seen.get(k)
                     if i is None: i = seen[k] = len(V); V.append(l.vert.co[:]); N.append(n[:]); K.append(f.material_index)
                     tri.append(i)
                 T.append(tri)
@@ -114,12 +116,17 @@ class Piece:
 
 
 def pack(meshes, path):
-    """Binary for the game. Header json: keys, pieces {name: [first byte, vertices, indices, scale]}; per vertex: 3 int16, 3 int8, shade, key."""
+    """Binary for the game. Header json: keys, pieces {name: [first byte, vertices, indices, scale]}. Every column (x, y, z, normal x, y, z, shade, key, indices) is stored on its own
+    as differences from the value before, low bytes first and high bytes after them: that packs to half the size."""
     import gzip, json, struct
     out, head = bytearray(), {'keys': Piece.keys, 'pieces': {}}
     for name, (V, N, A, K, T) in meshes.items():
         while len(out) % 4: out += b'\0'
-        k = float(np.abs(V).max()) / 32000; head['pieces'][name] = [len(out), len(V), T.size, k]; out += np.round(V / k).astype('<i2').tobytes(); out += np.round(N * 127).astype('i1').tobytes(); out += np.round(A * 255).astype('u1').tobytes(); out += K.astype('u1').tobytes()
-        while len(out) % 4: out += b'\0'
-        out += T.astype('<u2').tobytes()
+        k = max(float(np.abs(V).max()) / 16000, .0007 if name[-1] != '~' else .0015); head['pieces'][name] = [len(out), len(V), T.size, round(k, 7)]
+        _, first = np.unique(T.ravel(), return_index=True); order = np.argsort(first); at = np.empty(len(V), int); at[:] = -1; used = T.ravel()[np.sort(first)]; at[used] = np.arange(len(used)); rest = np.where(at < 0)[0]; at[rest] = np.arange(len(used), len(V)); inv = np.argsort(at); V, N, A, K, T = V[inv], N[inv], A[inv], K[inv], at[T]      # vertices in the order in which they are used
+        def wide(a): d = np.diff(a.astype(np.int64), prepend=0); d = ((d << 1) ^ (d >> 63)) & 0xffff if False else np.where(d < 0, -2 * d - 1, 2 * d); return (d & 255).astype('u1').tobytes() + (d >> 8 & 255).astype('u1').tobytes()
+        def slim(a): return (np.diff(a.astype(np.int64), prepend=0) & 255).astype('u1').tobytes()
+        for c in range(3): out += wide(np.clip(np.round(V[:, c] / k), -16000, 16000))
+        for c in range(3): out += slim(np.round(N[:, c] * 31) * 4)
+        out += slim(np.round(np.round(A * 25) * 10.2)); out += slim(K); out += wide(T.ravel())
     h = json.dumps(head, separators=(',', ':')).encode(); h += b' ' * (-len(h) % 4); z = gzip.compress(struct.pack('<I', len(h)) + h + out, 9, mtime=0); open(path, 'wb').write(z); return len(z)

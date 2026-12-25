@@ -9,9 +9,11 @@ export const kitNames = () => [...raw.keys()];
 export function parseKit(b: ArrayBuffer) {
   const n = new DataView(b).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as { keys: string[]; pieces: Record<string, [number, number, number, number]> }, o = 4 + n; keys = h.keys; raw.clear(); done.clear();
   for (const [name, [at, v, t, k]] of Object.entries(h.pieces)) {
-    const p = new Int16Array(b, o + at, v * 3), pos = new Float32Array(v * 3); for (let i = 0; i < v; i++) { pos[i * 3] = p[i * 3] * k; pos[i * 3 + 1] = p[i * 3 + 2] * k; pos[i * 3 + 2] = -p[i * 3 + 1] * k; }
-    let q = o + at + v * 6; const m = new Int8Array(b, q, v * 3), nor = new Int8Array(v * 4); for (let i = 0; i < v; i++) { nor[i * 4] = m[i * 3]; nor[i * 4 + 1] = m[i * 3 + 2]; nor[i * 4 + 2] = -m[i * 3 + 1]; } q += v * 3;
-    const sh = new Uint8Array(b, q, v), key = new Uint8Array(b, q + v, v); q += v * 2; q += -(q - o) & 3; raw.set(name, { pos, nor, sh, key, idx: Uint32Array.from(new Uint16Array(b, q, t)) });
+    // every column holds differences from the value before; wide ones have their low bytes first and carry the sign in the lowest bit
+    let q = o + at; const B = new Uint8Array(b), wide = (n: number, put: (i: number, v: number) => void) => { let s = 0; for (let i = 0; i < n; i++) { const d = B[q + i] | B[q + n + i] << 8; s += d & 1 ? -(d + 1) / 2 : d / 2; put(i, s); } q += n * 2; }, slim = (n: number, put: (i: number, v: number) => void) => { let s = 0; for (let i = 0; i < n; i++) { s = s + B[q + i] & 255; put(i, s); } q += n; }, sg = (v: number) => v > 127 ? v - 256 : v;
+    const pos = new Float32Array(v * 3), nor = new Int8Array(v * 4), sh = new Uint8Array(v), key = new Uint8Array(v), idx = new Uint32Array(t);
+    wide(v, (i, s) => { pos[i * 3] = s * k; }); wide(v, (i, s) => { pos[i * 3 + 2] = -s * k; }); wide(v, (i, s) => { pos[i * 3 + 1] = s * k; }); slim(v, (i, s) => { nor[i * 4] = sg(s); }); slim(v, (i, s) => { nor[i * 4 + 2] = -sg(s); }); slim(v, (i, s) => { nor[i * 4 + 1] = sg(s); });
+    slim(v, (i, s) => { sh[i] = s; }); slim(v, (i, s) => { key[i] = s; }); wide(t, (i, s) => { idx[i] = s; }); raw.set(name, { pos, nor, sh, key, idx });
   }
 }
 /** Fetches a gzipped asset; the single-file build carries it as a data url, which pages under a strict policy cannot fetch. */
@@ -26,10 +28,15 @@ const get = (n: string) => { const r = raw.get(n); if (!r) throw new Error(`no k
 export function kit(name: string): Packed {
   let p = done.get(name); if (p) return p; const r = get(name), n = r.sh.length, uv = new Float32Array(n * 2), col = new Uint8Array(n * 4), aM = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
-    const m = mat(keys[r.key[i]]), s = r.sh[i], a = Math.abs(r.nor[i * 4]), b = Math.abs(r.nor[i * 4 + 1]), c = Math.abs(r.nor[i * 4 + 2]), x = r.pos[i * 3], y = r.pos[i * 3 + 1], z = r.pos[i * 3 + 2];
+    const m = mat(keys[r.key[i]].split('|')[0]), s = r.sh[i], a = Math.abs(r.nor[i * 4]), b = Math.abs(r.nor[i * 4 + 1]), c = Math.abs(r.nor[i * 4 + 2]), x = r.pos[i * 3], y = r.pos[i * 3 + 1], z = r.pos[i * 3 + 2];
     uv[i * 2] = (a > b && a > c ? z : x) * m.s; uv[i * 2 + 1] = (b >= a && b >= c ? -z : y) * m.s; col[i * 4] = m.c[0] * s; col[i * 4 + 1] = m.c[1] * s; col[i * 4 + 2] = m.c[2] * s; col[i * 4 + 3] = m.a; aM[i * 4] = m.layer; aM[i * 4 + 1] = m.r * 255; aM[i * 4 + 2] = m.m * 255; aM[i * 4 + 3] = m.g * 255;
   }
   done.set(name, p = { pos: r.pos, nor: r.nor, uv, col, aM, idx: r.idx }); return p;
+}
+const GARB = ['', 'skin', 'hair', 'bottom', 'accent'], CLOTH = new Set(['paint', 'bottom', 'accent']);
+/** A person: the last byte of the material says which bone moves a point (0..7) and which of the wearer's own colours it takes (times 8), instead of a glow. */
+export function kitWalk(name: string): Packed {
+  const p = kit(name), r = get(name), col = p.col.slice(), aM = p.aM.slice(); for (let i = 0; i < r.sh.length; i++) { const [k, b] = keys[r.key[i]].split('|'), n = k.split('#')[0], g = k.includes('#') ? 0 : Math.max(0, GARB.indexOf(k)); if (g) col[i * 4] = col[i * 4 + 1] = col[i * 4 + 2] = r.sh[i]; if (CLOTH.has(n)) aM[i * 4 + 1] = 218; aM[i * 4 + 3] = +(b ?? 0) + g * 8; } return { ...p, col, aM };
 }
 /** Half of the largest extent, used to decide how far away a piece is worth drawing. */
 export function kitSize(name: string): number { let m = 0; for (const v of get(name).pos) if (v > m) m = v; else if (-v > m) m = -v; return m; }
