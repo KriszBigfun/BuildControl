@@ -1,26 +1,41 @@
 // Shared PBR material: texture arrays, window interiors, signs, street-light map, snow, rain and night glow.
 import * as THREE from 'three';
 import colUrl from '../assets/col.webp';
+import hgtUrl from '../assets/hgt.webp';
 import nrUrl from '../assets/nr.webp';
 import winUrl from '../assets/win.webp';
 import { LAYERS, signs, type Packed } from '../geo/geo';
 import { HALF } from '../sim/map';
 
 export const U = {
-  tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tWin: { value: null as THREE.Texture | null }, tSign: { value: null as THREE.Texture | null }, tLamp: { value: null as THREE.DataTexture | null },
+  tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tWin: { value: null as THREE.Texture | null }, tSign: { value: null as THREE.Texture | null }, tLamp: { value: null as THREE.DataTexture | null },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
-  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 },
+  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, uShaft: { value: 0 },
 };
+/** Soft shadows (PCSS): sharp where a thing touches the ground, wider the farther away it stands. `shadowRadius` holds the width per unit of depth. */
+{
+  const C = THREE.ShaderChunk as Record<string, string>, k = 'shadowmap_pars_fragment', old = /float depth = textureLod\( shadowMap, shadowCoord\.xy, 0\.0 \)\.r;\s*#ifdef USE_REVERSED_DEPTH_BUFFER\s*shadow = step\( depth, shadowCoord\.z \);\s*#else\s*shadow = step\( shadowCoord\.z, depth \);\s*#endif/, at = C[k].lastIndexOf('float getShadow( sampler2D shadowMap');
+  if (!old.test(C[k]) || at < 0) throw new Error('shadow chunk changed');
+  C[k] = C[k].slice(0, at) + /* glsl */`
+float pcss(sampler2D m, vec2 size, float width, vec3 c) {
+  int n = size.x < 1500. ? 6 : size.x < 3000. ? 12 : 20; float phi = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), px = 1. / size.x, reach = clamp(width * .035, px * 1.5, px * 40.), z = 0., hits = 0., lean = .022 / max(width, 1e-5);
+  for (int i = 0; i < 8; i++) { float a = float(i) * 2.3999632 + phi, r = sqrt((float(i) + .5) / 8.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
+  if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * 1.1, px * 40.), lit = 0.; if (hits > 7.5 && w <= reach) return 0.;   // only the edges of a shadow need the long way
+  for (int i = 0; i < n; i++) { float a = float(i) * 2.3999632 + phi, r = sqrt((float(i) + .5) / float(n)) * w; vec2 q = (c.xy + vec2(cos(a), sin(a)) * r) * size - .5, f = fract(q); q = (floor(q) + .5) * px; float s = c.z - r * lean; vec4 d = vec4(textureLod(m, q, 0.).r, textureLod(m, q + vec2(px, 0.), 0.).r, textureLod(m, q + vec2(0., px), 0.).r, textureLod(m, q + px, 0.).r); d = step(vec4(s), d); lit += mix(mix(d.x, d.y, f.x), mix(d.z, d.w, f.x), f.y); }
+  return lit / float(n);
+}
+` + C[k].slice(at).replace(old, 'shadow = pcss( shadowMap, shadowMapSize, shadowRadius, shadowCoord.xyz );');
+}
 /** Shared by everything outdoors: value noise, drifting cloud shadows and haze that glows towards the sun. */
 const AIR = /* glsl */`
-uniform vec3 uSunD, uGlowC; uniform float uHaze, uCloudS;
+uniform vec3 uSunD, uGlowC; uniform float uHaze, uCloudS, uShaft;
 float bcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float bcN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(bcH(i), bcH(i + vec2(1, 0)), f.x), mix(bcH(i + vec2(0, 1)), bcH(i + 1.), f.x), f.y); }
 float bcCloud(vec2 p) { return 1. - uCloudS * smoothstep(.46, .72, bcN(p / 520. + uTime * .009) * .64 + bcN(p / 190. - uTime * .007) * .36); }`;
 const HAZE = /* glsl */`
 #ifdef USE_FOG
   { vec3 vd = vWp - cameraPosition; float dl = length(vd), f = 1. - exp(-pow(dl * uHaze, 1.55)); vd /= dl; f *= 1. - .4 * clamp(vWp.y / 420., 0., 1.); float s = max(dot(vd, uSunD), 0.);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + uGlowC * (pow(s, 5.) * .3 + pow(s, 26.) * .3), clamp(f, 0., 1.)); }
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + uGlowC * (pow(s, 5.) * .3 + pow(s, 26.) * .3) * (1. - .7 * uShaft), clamp(f, 0., 1.)); }
 #endif`;
 /** Adds cloud shadows and haze to a lit material that has `varying vec3 vWp` and `uTime`. */
 export function air(s: { fragmentShader: string }) {
@@ -36,11 +51,11 @@ async function bitmap(url: string): Promise<{ d: Uint8ClampedArray; w: number; h
   return { d: x.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
 }
 export async function loadTextures(aniso: number) {
-  const arr = async (url: string, srgb: boolean) => {
-    const b = await bitmap(url), n = LAYERS.length, t = new THREE.DataArrayTexture(new Uint8Array(b.d.buffer), b.w, b.h / n, n);
-    t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+  const arr = async (url: string, srgb: boolean, one = false) => {
+    const b = await bitmap(url), n = LAYERS.length, one8 = one ? new Uint8Array(b.w * b.h) : null; if (one8) for (let i = 0; i < one8.length; i++) one8[i] = b.d[i * 4]; const t = new THREE.DataArrayTexture(one8 ?? new Uint8Array(b.d.buffer), b.w, b.h / n, n);
+    t.format = one ? THREE.RedFormat : THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
   };
-  const [c, n] = await Promise.all([arr(colUrl, true), arr(nrUrl, false)]); U.tCol.value = c; U.tNr.value = n;
+  const [c, n, h] = await Promise.all([arr(colUrl, true), arr(nrUrl, false), arr(hgtUrl, false, true)]); U.tCol.value = c; U.tNr.value = n; U.tHgt.value = h;
   const w = await new THREE.TextureLoader().loadAsync(winUrl); w.flipY = false; w.colorSpace = THREE.SRGBColorSpace; w.anisotropy = 4; U.tWin.value = w;
   const L = new THREE.DataTexture(lampMap, LAMPN, LAMPN, THREE.RedFormat); L.minFilter = L.magFilter = THREE.LinearFilter; L.needsUpdate = true; U.tLamp.value = L;
   signAtlas();
@@ -61,10 +76,13 @@ function signAtlas() {
 
 const PARS_V = /* glsl */`
 attribute vec4 aC; attribute vec4 aM; varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp; uniform float uTime;`;
+/** How deep a pattern really is, metres. */
+const RELIEF: Record<string, number> = { brick_red: .022, brick_yellow: .022, brick_dark: .022, brick_white: .018, stone: .05, slate: .035, corrugated: .05, tile_red: .075, tile_brown: .075, tile_light: .075, wood_warm: .025, wood_grey: .025, pavers: .014, cobble: .035, gravel: .03, bark: .03, panel: .02, alu: .012, rock: .3 };
 const PARS_F = /* glsl */`
 precision highp sampler2DArray;
 varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp;
-uniform sampler2DArray tCol, tNr; uniform sampler2D tWin, tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade;
+uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tWin, tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade, uDeep;
+const float DEPTH[${LAYERS.length}] = float[](${LAYERS.map(n => (RELIEF[n] ?? 0).toFixed(3)).join(',')});
 float lampAt(vec3 p) { return texture2D(tLamp, p.xz / ${(HALF * 2).toFixed(1)} + .5).r * exp(-max(0., p.y) * .16); }`;
 const COLOR = /* glsl */`
 float L = floor(vM.x + .5); vec3 gGlow = vec3(0.); vec3 tint = vC.rgb; bool isWin = L > 99.5 && L < 101.5, isSign = L > 101.5; vec3 nrm = vec3(.5, .5, 1.);
@@ -75,7 +93,14 @@ float L = floor(vM.x + .5); vec3 gGlow = vec3(0.); vec3 tint = vC.rgb; bool isWi
 #endif
 if (isWin) { vec3 room = texture2D(tWin, vU).rgb; vec3 lit = texture2D(tWin, vU + vec2(0., .5)).rgb; vec3 wv = normalize(vWp - cameraPosition); diffuseColor.rgb = mix(room * .85, vec3(.20, .33, .42), .42 + .3 * clamp(-wv.y, 0., 1.)) * tint; gGlow = lit * mix(.05, 1.35, uNight); }
 else if (isSign) { vec3 s = texture2D(tSign, vU).rgb; diffuseColor.rgb = s; gGlow = s * uNight * 1.1; }
-else { vec3 uvL = vec3(vU.x, -vU.y, L); if (L > .5) { diffuseColor.rgb = texture(tCol, uvL).rgb * tint; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, textureLod(tCol, uvL, 9.).rgb * tint, .62) * vec3(.97, .77, 1.03); nrm = texture(tNr, uvL).rgb; } else diffuseColor.rgb = tint; gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight); }
+else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = dFdx(vU), g1 = dFdy(vU); vec2 uw = vU;
+  float seen = length(vWp - cameraPosition), deep = DEPTH[int(L)] * (1. - smoothstep(.55 * uDeep, uDeep + .01, seen));
+  if (deep > .002) { // parallax: walk the line of sight down into the pattern
+    vec3 e0 = dFdx(vWp), e1 = dFdy(vWp), N = normalize(cross(e0, e1)); float det = g0.x * g1.y - g1.x * g0.y; if (abs(det) > 1e-12) {
+      vec3 T = (e0 * g1.y - e1 * g0.y) / det, B = (e1 * g0.x - e0 * g1.x) / det, V = (vWp - cameraPosition) / seen; float dn = dot(V, N); if (dn > 0.) { N = -N; dn = -dn; } vec2 go = vec2(dot(V, T) / dot(T, T), dot(V, B) / dot(B, B)) * deep / max(.22, -dn); float lod = max(0., .5 * log2(max(dot(g0, g0), dot(g1, g1)) * 262144.)), h0 = 0., q0 = 1., st = 1. / mix(14., 8., -dn), k = 0., t0 = 0.;
+      for (int i = 0; i < 15; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
+      uw = vU + go * k; cut = 1. - .45 * k * smoothstep(0., .02, deep); } }
+  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, textureLod(tCol, uvL, 9.).rgb * tint, .62) * vec3(.97, .77, 1.03); nrm = textureGrad(tNr, uvL, h0x, h0y).rgb; } else diffuseColor.rgb = tint; gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight); }
 #ifdef USE_BATCHING_COLOR
   diffuseColor.rgb *= vColor.rgb;
 #endif
@@ -90,6 +115,7 @@ float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L 
 #ifndef PAINT
 if (L > .5 && L < 99.) { // weathering: broad tone changes, streaks down the walls, dirt near the ground, patched asphalt
   float up = abs(wN.y), wl = 1. - smoothstep(.3, .7, up), n1 = bcN(vWp.xz * .13 + vWp.y * .11), n2 = bcN(vec2((vWp.x + vWp.z) * 1.7, vWp.y * .16)); diffuseColor.rgb *= .95 + .1 * n1; diffuseColor.rgb *= 1. - wl * (.035 * n2 + .10 * exp(-max(0., vWp.y) * 1.3));
+  if (up > .3 && L > 5.5 && L < 13.5 || L > 24.5) { float ms = smoothstep(.62, .85, bcN(vWp.xz * .31 + 5.) * .6 + bcN(vWp.xz * 1.7) * .4) * smoothstep(-.1, .7, -wN.x * .3 - wN.z + .35); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .145, .05), ms * .28); } // moss on the shaded side of roofs
   if (L > 13.5 && L < 14.5) { float p1 = bcN(vWp.xz * .045), p2 = bcN(vWp.xz * .55); vec2 cell = floor(vWp.xz / vec2(5.5, 3.6)); diffuseColor.rgb *= (.9 + .2 * p1) * (.96 + .08 * p2) * (bcH(cell) > .975 ? .9 : 1.); }
 }
 #endif`;

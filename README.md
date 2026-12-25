@@ -21,13 +21,15 @@ WebGL 2-t támogató böngésző és hardveres gyorsítás kell hozzá.
 ## Mi van benne
 
 - 121 épület: színezhető, bővíthető szintekkel és modulokkal, öt szintig fejleszthető
-- 57 úttípus és úttervező saját keresztmetszethez; egyenes, íves, folyamatos és rácsos építés, hidak
-- 7 közlekedési ág (busz, troli, villamos, metró, vasút, vízibusz, felvonó) saját járatokkal
+- 57 úttípus és úttervező saját keresztmetszethez; egyenes, íves, folyamatos és rácsos építés, hidak, völgyhidak, alagutak
+- domborzat: lejtőt követő utak, teraszos telkek támfallal, tereprendezés (emelés, süllyesztés, simítás, szintezés)
+- 7 közlekedési ág (busz, troli, villamos, metró, vasút, vízibusz, felvonó) saját járatokkal, garázsokkal, éjszakai és városon kívüli járatokkal
 - öt adófajta, költségvetés, hitelek, nyersanyagláncok és kereskedelem, 18 rendelet, kerületek
-- nyolcfejezetes kampány öt döntéssel, valamint szabad játék négy térképen
+- nyolcfejezetes kampány öt döntéssel, valamint szabad játék öt térképen
 - napszakok, eső, hó, térképnézetek, mentés a böngészőbe vagy fájlba
 - négy rádióadó műsorvezetőkkel, hírekkel és kitalált reklámokkal, magyarul beszélő szereplők, narrált kampány
 - „Mi a következő lépés?” tanácsadó, kereshető épületlista, egyszerű és haladó kezelőfelület (Menü)
+- látvány: elágazó fák levélmintás lombbal, valódi mélységű falak és tetők, lágy árnyék, tükröződő és folyó víz, fénysugarak, hajnali pára, évszakok; négy minőségi szint
 - élő telkek: kertek, sövények, kocsibeállók, sétálók és forgalom a kamera körül
 
 ## A kód felépítése
@@ -51,7 +53,8 @@ A `blender` mappából, a `bpy` Python-modullal:
 
 ```sh
 python -m modern.tiles           # felületek (egy is megadható: python -m modern.tiles grass)
-python -m modern.forest          # fák és levelek
+python -m modern.forest          # fák, levelek, sziklák
+python -m modern.growth          # fűfélék, páfrány, nád, vadvirág, búza
 python -m modern.kit             # járművek, utcabútorok
 (cd ../game && ART_OUT=/tmp/art npx vitest run --config tools/art/vitest.config.ts)
 python -m modern.thumbs /tmp/art /tmp/lap/th b   # épületképek; utak: /tmp/lap/tr r

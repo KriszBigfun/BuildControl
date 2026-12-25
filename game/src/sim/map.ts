@@ -15,7 +15,7 @@ export function noise(x: number, y: number): number {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 export const fbm = (x: number, y: number, o = 4) => { let s = 0, a = .5; for (let i = 0; i < o; i++) { s += a * noise(x, y); x = x * 2.03 + 17.7; y = y * 2.03 - 9.1; a *= .5; } return s; };
-const smooth = (a: number, b: number, t: number) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const smooth = (a: number, b: number, t: number) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 const river = (x: number, z: number, base: number, amp: number, len: number, w: number, ph = 0) => Math.abs(x - base - amp * Math.sin(z / len + ph) - amp * .3 * Math.sin(z / len * 2.3 + 1 + ph)) - w * (1 + .16 * Math.sin(z / 310 + ph));
 /** Signed distance to the shore in metres; negative is water. */
@@ -32,7 +32,8 @@ const toLine = (x: number, z: number, L: number[]) => { let d = 1e9; for (let i 
 /** Rolling hills of the hilly map. The valley with the motorway, the railway and the first streets stays level. */
 function hills(x: number, z: number, s: number): number {
   const d = Math.min(toLine(x, z, [-2400, 160, -1536, 160, -1230, 100, -850, 40, -640, 40]), toLine(x, z, [-2400, -560, -1080, -560]) + 20), free = smooth(70, 520, d) * smooth(30, 330, s); if (free <= 0) return 0;
-  return free * (72 * smooth(.26, .74, fbm(x / 840 + 11.3, z / 840 + 4.1, 3)) + 7 * noise(x / 190 + 3, z / 190));
+  const y = free * (72 * smooth(.26, .74, fbm(x / 840 + 11.3, z / 840 + 4.1, 3)) + 7 * noise(x / 190 + 3, z / 190)), rim = smooth(.52, .66, noise(x / 330 - 7, z / 330 + 9));   // here and there the upper hill breaks off in a cliff
+  return y + rim * 13 * smooth(43.2, 45.4, y + 2.6 * noise(x / 26, z / 26));
 }
 export function height(map: MapId, x: number, z: number): number {
   const s = shore(map, x, z), r = Math.max(Math.abs(x), Math.abs(z));
