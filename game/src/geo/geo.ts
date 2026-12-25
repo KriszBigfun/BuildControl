@@ -4,10 +4,10 @@
 import { stamp } from './kit';
 
 export const LAYERS = ['plain', 'brick_red', 'brick_yellow', 'brick_dark', 'plaster', 'concrete', 'stone', 'slate', 'seam', 'corrugated', 'tile_red',
-  'tile_brown', 'wood_warm', 'wood_grey', 'asphalt', 'pavers', 'grass', 'gravel', 'bark', 'solar', 'cobble', 'sand', 'crops', 'panel', 'alu', 'tile_light', 'brick_white', 'rock'];
+  'tile_brown', 'wood_warm', 'wood_grey', 'asphalt', 'pavers', 'grass', 'gravel', 'bark', 'solar', 'cobble', 'sand', 'crops', 'panel', 'alu', 'tile_light', 'brick_white', 'rock', 'veneer', 'quartz', 'linen'];
 const TILE: Record<string, number> = {
   brick_red: 2.1, brick_yellow: 2.1, brick_dark: 2.1, brick_white: 2.1, plaster: 4, concrete: 6, stone: 3.2, slate: 3.2, seam: 3, corrugated: 2.4, tile_red: 3.6,
-  tile_brown: 3.6, tile_light: 3.6, wood_warm: 1.4, wood_grey: 1.4, asphalt: 6, pavers: 3, grass: 9, gravel: 3, bark: 1.2, solar: 1.7, cobble: 2.6, sand: 6, crops: 9, panel: 5.8, alu: 3.6,
+  tile_brown: 3.6, tile_light: 3.6, wood_warm: 1.4, wood_grey: 1.4, asphalt: 6, pavers: 3, grass: 9, gravel: 3, bark: 1.2, solar: 1.7, cobble: 2.6, sand: 6, crops: 9, panel: 5.8, alu: 3.6, veneer: 1.05, quartz: 1.8, linen: .26,
 };
 /** Side of one tile of a pattern, metres. */
 export const tileSize = (n: string) => TILE[n] ?? 1;

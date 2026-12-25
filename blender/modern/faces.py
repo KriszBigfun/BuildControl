@@ -48,7 +48,7 @@ class Face:
         red = .45 * bl(.044, -.076, low(-.028), .020) * (1 + .5 * s.kid + .3 * s.f) + .50 * bl(0, s.tip, low(-.036), .013) + .4 * bl(.080, .014, 1.633, .024) + .25 * bl(0, -.098, low(-.100), .014) + .3 * bl(.031, -.085, s.ez - .008, .012); c *= 1 + red[:, None] * V(.02, -.085, -.075)
         u, v, e, li = s.lips(Q); m = np.maximum((u > 0) * step(1.10, .92, u), (v >= 0) * step(1.06, .84, v)) * step(0, .10, e) * (P[:, 1] < -.07); tone = V(.97, .67, .67) if s.f > .5 and not s.kid else V(.92, .78, .76); c = c * (1 + (tone - 1) * m[:, None] * (1 - .35 * s.age) * (.90 + .25 * noise(P * V(900, 200, 160)))[:, None])
         c = line(c, np.where((P[:, 1] < -.07) & (x < s.mw - .001), z - s.mouth(x), 1), .0010, .42); dx = (x - s.ex) / .0150; tl = .0013 + .0006 * s.f + s.tilt * .001; mid = s.ez + .0002 + tl * dx; g = np.clip(1 - np.abs(dx) ** 2.1, 0, 1) ** .78; hu, hl = s.lids * 1.12 * g * (1 + .10 * step(.5, -.5, dx)), s.lids * .92 * g * (1 + .08 * step(-.5, .5, dx)); at = (P[:, 1] < -.055) & (np.abs(dx) < 1.10); c = line(c, np.where(at, z - (mid + hu + .0004), 1), .0011 + .0006 * s.f, .14); c = line(c, np.where(at, z - (mid - hl - .0003), 1), .0008, .55)
-        ring = np.exp(-((np.hypot((x - s.ex) / 1.5, z - s.ez) - .0088) / .0060) ** 2) * (P[:, 1] < -.05); c *= 1 - ring[:, None] * V(.055, .075, .06) * (1 + s.age * 1.1); c = line(c, np.where(fr > 0, np.hypot((x - .0067 * s.nw) / 1.0, (P[:, 1] - s.tip - .0160) / 1.8) + np.maximum(0, z - low(-.0455)) - .0018, 1), .0016, .30)
+        ring = np.exp(-((np.hypot((x - s.ex) / 1.5, z - s.ez) - .0088) / .0060) ** 2) * (P[:, 1] < -.05); c *= 1 - ring[:, None] * V(.055, .075, .06) * (1 + s.age * 1.1); c = line(c, np.where(fr > 0, np.hypot((x - .0067 * s.nw) / 1.0, (P[:, 1] - s.tip - .0160) / 1.8) + np.maximum(0, z - low(-.0455)) + np.maximum(0, low(-.0455) - .0050 - z) - .0018, 1), .0016, .30)
         if s.age: c *= 1 - s.age * .12 * step(.74, .95, noise(P * 95))[:, None] * V(.5, 1, 1)
         if s.f < .5 and not s.kid: st = np.clip(step(low(-.036), low(-.060), z + .25 * np.minimum(0, P[:, 1] + .085)) * step(.0, -.03, P[:, 1]) * step(1.520, 1.538, z), 0, 1) * (1 - m); c *= 1 - st[:, None] * V(.15, .115, .085) * (.72 + .55 * noise(P * 700))[:, None]
         return c
@@ -90,9 +90,21 @@ def lock(pts, r, flat=.62, amp=.004, n=26, wave=0., seed=0.):
             a, b = P0[i], P0[i + 1]; d = b - a; q = P - a; t = np.clip(q @ d / (d @ d), 0, 1); v = q - t[:, None] * d; rr = r[i] + (r[i + 1] - r[i]) * t; dist = np.sqrt((v[:, 0] * 1.0) ** 2 + (v[:, 1] / flat) ** 2 + v[:, 2] ** 2) - rr; best = dist if best is None else smin(best, dist, .015)
         u = np.stack([P[:, 0] * n * 1.6 + wave * 1.6 * np.sin(P[:, 2] * 48), P[:, 1] * n * 1.6 + wave * np.cos(P[:, 2] * 48), P[:, 2] * 1.6 + seed], 1); return best * flat ** .5 - DET[0] * amp * (ridge(u) * .16 + ridge(u * 2.7) * .42 + ridge(u * 6.1) * .42 - .35)
     return f
-def curls(P, k=1., seed=0.):
-    """Winding ridges, 0 to 1."""
-    q = P * 150 * k + seed; w = np.stack([noise(P * 34 + seed), noise(P * 34 + 7 + seed), noise(P * 34 + 13 + seed)], 1) * 5.5; q = q @ (rot('x', 33) @ rot('z', 27)).T.astype(F) + w; x, y, z = q.T; return 1 - np.clip(np.abs(np.sin(x) * np.cos(y) + np.sin(y) * np.cos(z) + np.sin(z) * np.cos(x)) / 1.15, 0, 1)
+TUFTS = {}
+def curls(P, size=.0105, seed=0):
+    """Hair in tight curls: how far a point stands out of the crevices between them, and the strands winding round in each (both 0 to 1)."""
+    if (size, seed) not in TUFTS:
+        from scipy.spatial import cKDTree
+        g = np.random.default_rng(31 + seed); n = [int(w / size) + 1 for w in (.26, .30, .30)]; C = np.stack(np.meshgrid(*[np.arange(i) for i in n], indexing='ij'), -1).reshape(-1, 3).astype(float); C[:, 0] += .5 * (C[:, 1] % 2); C = (C + g.uniform(-.40, .40, C.shape)) * size + V(-.13, -.13, 1.52); TUFTS[size, seed] = cKDTree(C), C.astype(F), g.uniform(0, 1, (len(C), 3)).astype(F)
+    tree, C, R = TUFTS[size, seed]; w = np.stack([noise(P * 60 + seed), noise(P * 60 + 9 + seed), noise(P * 60 + 17 + seed)], 1) - .5; D, I = tree.query(P + w * size * .9, k=2, workers=1); D = D.astype(F) / size; I = I[:, 0]
+    out = np.clip((D[:, 1] - D[:, 0]) * 1.5, 0, 1) ** .7; v = (P - C[I]) / size; up = C[I] - V(0, .02, 1.62); up /= np.linalg.norm(up, axis=1)[:, None] + 1e-6; t = np.cross(up, V(.3, .2, .93)); t /= np.linalg.norm(t, axis=1)[:, None] + 1e-6; b = np.cross(up, t); x = (v * t).sum(1) + (R[I, 0] - .5) * .5; y = (v * b).sum(1) + (R[I, 1] - .5) * .5; r = np.hypot(x, y); a = np.arctan2(y, x) * np.where(R[I, 2] > .5, 1, -1)
+    return out, .5 + .32 * np.sin(a * 2 + r * 13 + R[I, 2] * 40) + .18 * np.sin(a * 3 + r * 31 + R[I, 0] * 40)
+def curly(b, size, deep, fuzz, seed=0):
+    def f(P): o, w = curls(P, size, seed); return b(P) - DET[0] ** .8 * (deep * (o - .5) + .0011 * (w - .5)) - fuzz * noise(P * 26)
+    return f
+def curl_paint(size, seed=0):
+    def f(P, N): o, w = curls(P, size, seed); return .5 * (.60 + .26 * o + .30 * (w - .5) + .24 * noise(P * 420) + .14 * noise(P * 40))[:, None] * V(1, 1, 1)
+    return f
 def curtain(rx, ry, t, z1, zs, front, amp=.0045, n=40, wave=0., seed=0., push=0.):
     """Long hair round the back of the head. z1: where it ends at the back, zs: over the shoulders; front: half the opening, in degrees, at the brow and at the bottom."""
     zz = np.array([1.30, 1.40, 1.48, 1.56, 1.64, 1.70, 1.76]); from scipy.interpolate import PchipInterpolator as Pc; CX, CY = Pc(zz, rx), Pc(zz, ry)      # no kinks: they would catch the light
@@ -125,7 +137,7 @@ def _(): return [Layer('haj', cap(MF, .0036, .0020, 1.722, 1.634, 1.576, .0008, 
 @hairdo('kopasz', 1000)
 def _(): return HL(cap(MF, .0065, .0, 1.722, 1.632, 1.574, .0026, 40, taper=.55, crop=1.708), n=70)
 @hairdo('gondor')
-def _(): b = cap(MF, .0125, .015, 1.718, 1.632, 1.580, .0, 30, taper=.42); return [Layer('haj', lambda P: b(P) - .0060 * DET[0] ** .8 * curls(P) - DET[0] * .0016 * curls(P, 2.6, 3.) - .005 * noise(P * 26), HA, lambda P, N: .5 * (.55 + .62 * curls(P) + .18 * curls(P, 2.6, 3.))[:, None] * V(1, 1, 1), .6)]
+def _(): b = cap(MF, .0125, .015, 1.718, 1.632, 1.580, .0, 30, taper=.42); return [Layer('haj', curly(b, .0082, .0062, .005), HA, curl_paint(.0082), .6)]
 @hairdo('felhosszu', 1700)
 def _(): return HL(joined(cap(MF, .0095, .009, 1.724, 1.602, 1.560, .0042, 40, 5, part=0., wave=.12, rec=.6, soft=.045), curtain([.07, .07, .068, .074, .083, .078, .05], [.07, .07, .074, .086, .098, .094, .06], .0085, 1.505, 1.515, (74, 78), wave=.12), k=.014), wave=.12)
 @hairdo('hosszu', 2000)
@@ -142,7 +154,7 @@ def _(): return HL(joined(cap(WF, .0070, .005, 1.722, 1.638, 1.582, .0028, 40, 4
 @hairdo('fiusrovid', 1500)
 def _(): return HL(cap(WF, .0105, .013, 1.708, 1.622, 1.566, .0046, 26, 8, fringe=.012, c=(.020, .024, 1.770), taper=.42, rec=.2, swell=.004), n=46, c=(.018, .030, 1.765))
 @hairdo('dauer', 1800)
-def _(): b = cap(WF, .019, .013, 1.716, 1.606, 1.562, .0, 30, taper=.85); return [Layer('haj', no_face(lambda P: b(P) - .0070 * DET[0] ** .8 * curls(P, .72, 5.) - DET[0] * .0018 * curls(P, 2.2, 3.) - .005 * noise(P * 22)), HA, lambda P, N: .5 * (.58 + .55 * curls(P, .72, 5.) + .18 * curls(P, 2.2, 3.))[:, None] * V(1, 1, 1), .6)]
+def _(): b = cap(WF, .019, .013, 1.716, 1.606, 1.562, .0, 30, taper=.85); return [Layer('haj', no_face(curly(b, .0135, .0085, .005, 5)), HA, curl_paint(.0135, 5), .6)]
 @hairdo('kisfiu', 1300)
 def _(): return HL(cap(KF, .0095, .009, 1.706, 1.622, 1.568, .0042, 28, 9, fringe=.010, taper=.55, rec=.1), n=46)
 @hairdo('copfok', 1900)

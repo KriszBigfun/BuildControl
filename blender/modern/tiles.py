@@ -7,7 +7,7 @@ import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, '..', '..', 'game', 'src', 'assets'); S = 512
-LAYERS = ["plain", "brick_red", "brick_yellow", "brick_dark", "plaster", "concrete", "stone", "slate", "seam", "corrugated", "tile_red", "tile_brown", "wood_warm", "wood_grey", "asphalt", "pavers", "grass", "gravel", "bark", "solar", "cobble", "sand", "crops", "panel", "alu", "tile_light", "brick_white", "rock"]
+LAYERS = ["plain", "brick_red", "brick_yellow", "brick_dark", "plaster", "concrete", "stone", "slate", "seam", "corrugated", "tile_red", "tile_brown", "wood_warm", "wood_grey", "asphalt", "pavers", "grass", "gravel", "bark", "solar", "cobble", "sand", "crops", "panel", "alu", "tile_light", "brick_white", "rock", "veneer", "quartz", "linen"]
 lin = lambda h: tuple((lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)(int(h.lstrip('#')[i:i + 2], 16) / 255) for i in (0, 2, 4))
 
 
@@ -102,6 +102,10 @@ def grid(cx, cy, c, frame):
         for i in range(cx): b.box((i + .06) / cx, (j + .05) / cy, (i + .94) / cx, (j + .95) / cy, .003, vary(C, r, .05), .0015)
     [b.box(*q, .012, lin(frame), .002) for q in ((-.012, -.1, .012, 1.1), (-.1, -.012, 1.1, .012))]; return b
 def field(c, seed, amp, power=1.4, lo=1, hi=90): b = Bed(); b.sheet((fbm(seed, power, lo, hi) - .5) * amp, lin(c), 160); return b
+def weft():
+    """Woven cloth: every other thread passes over."""
+    n = 64; y, x = np.mgrid[0:S, 0:S] / S * n; a = np.sin(np.pi * (x % 1)) ** .7; c = np.sin(np.pi * (y % 1)) ** .7; over = (np.floor(x) + np.floor(y)) % 2; thick = 1 + .5 * (np.random.default_rng(5).random(n)[np.floor(x).astype(int)] - .5) * (over > 0) + .5 * (np.random.default_rng(6).random(n)[np.floor(y).astype(int)] - .5) * (over < 1)
+    b = Bed(); b.sheet(np.where(over > 0, a * (.55 + .45 * c), c * (.55 + .45 * a)) * thick * .0042, lin('#efece6'), 256); return b
 def wave(c, n, a): b = Bed(); x = np.arange(S) / S; b.sheet(np.tile(np.sin(x * 2 * np.pi * n) * a, (S, 1)), lin(c), 192); return b
 
 def cells(n, seed, jit=.9, N=S, m=None):
@@ -131,6 +135,7 @@ DEF = {
     'asphalt': (lambda: field('#777d84', 23, .010, .55, 20, 250), .9, .09, .4, .05), 'pavers': (lambda: slabs('#dbd6cc', 6, 9, .5, .005, .055, '#b8b2a6', .003), .8, .035, .8, .03), 'grass': (lambda: blades(('#7fae4f', '#8fbc5c', '#6f9f47', '#9cc566'), 11000, .034, '#6f9c49'), .95, .03, .25, .04), 'gravel': (lambda: pebbles('#c9c2b5', 2600, .012), .9, .04, .8, .04), 'bark': (lambda: planks('#7a5f48', 14, .25), .9, .12, 1, .1),
     'solar': (lambda: grid(6, 10, '#23467a', '#dfe4e8'), .2, .01, .4, .02), 'cobble': (lambda: cobbles('#b9b2a7'), .78, .05, .9, .04), 'sand': (lambda: field('#ecd6a6', 25, .012, 1.1, 3, 120), .95, .05, .5, .05), 'crops': (lambda: blades(('#a9b356', '#c4bb63', '#8fa64c'), 9000, .034, '#9a7b52', 12), .95, .03, .6, .05), 'panel': (lambda: slabs('#dedad1', 2, 2, amp=.035, gap=.012, bev=.004), .84, .04, .8, .06), 'alu': (lambda: slabs('#e3e6e8', 3, 2, amp=.025, gap=.008, bev=.003, joint='#6f767c'), .34, .012, .8, .02),
     'rock': (lambda: crag('#a9a196'), .88, .05, .95, .07),
+    'veneer': (lambda: field('#dfb287', 1, 0), .46, .012, 0, .03), 'quartz': (lambda: field('#f1efea', 1, 0), .26, .004, 0, .02), 'linen': (weft, .92, .03, .55, .03),
 }
 
 
@@ -150,6 +155,10 @@ def age(name, c, ao, seed):
     if name.startswith('tile') or name == 'slate': m = fbm(seed + 5, 1.1, 3, 60); c = mixc(c, '#5f6a38', joint * st(.46, .68, fbm(seed + 6, 1.4, 1, 10)) * .62); return mixc(c, '#9a9a74', st(.70, .82, m) * .16)
     if name == 'asphalt': e, _ = cells(3, seed); a = fbm(seed + 2, .4, 90, 256); w = (fbm(seed + 9, 1.7, 1, 24) - .5) * 60; e = np.roll(e, 0); e = e[(np.arange(S)[:, None] + w.astype(int)) % S, (np.arange(S)[None] + w.T.astype(int)) % S]; c = c * (.88 + .24 * a)[..., None]; c = mixc(c, '#c9c6be', st(.74, .84, a) * .35); return c * (1 - .42 * np.clip(1 - e / .018, 0, 1) * st(.5, .62, fbm(seed + 4, 1.5, 1, 8)))[..., None]
     if name in ('concrete', 'panel', 'plaster'): m = fbm(seed + 5, .7, 40, 220); k = .5 if name == 'plaster' else 1; c = c * (1 - .20 * k * st(.70, .80, m))[..., None]; return c * (1 - .10 * k * st(.5, .8, fbm(seed + 7, 1.6, 1, 20, (1, .25))))[..., None]
+    if name == 'veneer':   # one broad board after the other: long flames, fine pores
+        Y, X = np.mgrid[0:S, 0:S] / S; f = fbm(seed + 3, 1.9, 1, 14, (.16, 1)); g = fbm(seed + 4, 1.2, 4, 90, (.05, 1)); b = np.floor(X * 3).astype(int); u = np.abs(X * 3 % 1 - .5) * 2; ring = .5 + .5 * np.sin(2 * np.pi * (u ** 1.6 * 4.5 + f * 7 + b * .37)); c = c * (.90 + .13 * ring ** 1.6 + .10 * (g - .5))[..., None]; pore = fbm(seed + 9, .2, 60, 256, (.05, 1)); c = c * (1 - .16 * st(.62, .82, pore))[..., None]; return c * (1 - .20 * np.exp(-((X * 3 + .5) % 1 - .5) ** 2 / .00003))[..., None] * np.array((1., .985, .97))[b][..., None]
+    if name == 'quartz':
+        v = np.abs(fbm(seed + 3, 1.75, 1, 40) - .5); m = np.exp(-(v / .010) ** 2) * st(.42, .62, fbm(seed + 5, 1.6, 1, 9)); c = mixc(c, '#a7a39b', m * .42); d = fbm(seed + 6, .15, 80, 256); return mixc(mixc(c, '#c9c4ba', st(.66, .80, d) * .5), '#ffffff', st(.70, .84, fbm(seed + 8, .15, 80, 256)) * .5)
     if name == 'rock': m = st(.50, .64, fbm(seed + 5, 1.5, 1, 16)) * (.5 + .5 * joint); return mixc(mixc(c, '#68703a', m * .62), '#c4c2a6', st(.74, .82, fbm(seed + 6, 1., 6, 70)) * .22)
     return c
 def job(name):

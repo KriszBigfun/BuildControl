@@ -85,6 +85,11 @@ def over(f, region, h): return lambda P: smax(f(P) - h, region(P), .002)
 def knit(P, N, base=.5, f=520., amp=.05, tone=(1, 1, 1)):
     w = np.sin(P[:, 0] * f + np.sin(P[:, 2] * f * .5) * .6) * np.sin(P[:, 2] * f); n = noise(P * 9) - .5; return base * (1 + amp * w[:, None] + .07 * n[:, None]) * V(*tone)
 def weave(P, N, base=.5, var=.09, tone=(1, 1, 1)): return base * (1 + var * (noise(P * 14) - .5)[:, None] + .05 * (noise(P * 210) - .5)[:, None]) * V(*tone)
+def around(P, s, legs, n, nl, na):
+    """Which stripe a point of the cloth lies in: stripes run down the trunk (n of them), down each leg (nl) or along each sleeve (na), like the thread of the cloth does."""
+    Q = flip(P); a = np.arctan2(P[:, 0], .010 - P[:, 1]) / (2 * np.pi) * n
+    if legs: b = np.arctan2(Q[:, 0] - .096, .008 - Q[:, 1]) / (2 * np.pi) * nl; return np.where(P[:, 2] < .86, b, a)
+    e = np.where((along(Q, s.S, s.E) < 1)[:, None], np.asarray(s.S), np.asarray(s.E)); d = np.asarray(s.E) - np.asarray(s.S); d = d / np.linalg.norm(d); q = Q - e; u = np.cross(d, (0, 1., 0)); u /= np.linalg.norm(u); v = np.cross(u, d); b = np.arctan2(q @ u, -(q @ v)) / (2 * np.pi) * na; return np.where((arm(Q, s) < torso(Q, s)) & (along(Q, s.S, s.E) > .12), b, a)
 def line(c, d, w=.0016, k=.75): return c * (1 - (1 - k) * np.exp(-(d / w) ** 2))[:, None]
 def boxline(a, b, x0, x1, y0, y1): q = np.maximum(np.abs(a - (x0 + x1) / 2) - (x1 - x0) / 2, np.abs(b - (y0 + y1) / 2) - (y1 - y0) / 2); return q
 def denim(P, N):
@@ -139,7 +144,7 @@ def collar(s, r=.064, h0=.040, z=1.480, spread=.034, t=.0058):
 
 
 OUTFIT = {}
-def outfit(name, sex, tris=4200): 
+def outfit(name, sex, tris=6000): 
     def g(fn): OUTFIT[name] = (fn, sex, tris); return fn
     return g
 def cut_skin(s, feet=False, legs=False, sleeve=0., below=9.):
@@ -182,7 +187,9 @@ def back_collar(s, t, h=.045, r=.074): return lambda P: smax(np.abs(np.hypot(P[:
 def flaps(t, x=.108, z=.965, w=.062, hh=.022, h=.0032): return over(t, lambda P: np.maximum(np.maximum(np.abs(np.abs(P[:, 0]) - x) - w, np.abs(P[:, 2] - z) - hh), P[:, 1] + .01), h)
 def ribbed(s, t, hem, at=.86, n=130): return Layer('bord', lambda P: smax(np.minimum(np.abs(P[:, 2] - hem - .018) - .020, wrist(s, at, .020)(P)), t(P) - .001, .004), TO, lambda P, N: weave(P, N, .46) * (1 + .12 * np.sin(np.arctan2(P[:, 0], P[:, 1]) * n))[:, None])
 def solid(rgb, var=.08): return lambda P, N: weave(P, N, 1, var) * V(*rgb)
-def cable(P, N): a = np.arctan2(P[:, 0], P[:, 1]); return weave(P, N, .5) * (1 + .13 * np.sin(P[:, 0] * 260) * np.abs(np.sin(P[:, 2] * 260 + 3 * np.sin(P[:, 0] * 130))) - .06 * (np.abs(np.sin(P[:, 0] * 65)) < .15))[:, None]
+def cable(s):
+    def f(P, N): t = around(P, s, False, 40, 18, 14) * 2 * np.pi; return weave(P, N, .5) * (1 + .13 * np.sin(t) * np.abs(np.sin(P[:, 2] * 260 + 3 * np.sin(t * .5))) - .06 * (np.abs(np.sin(t * .25)) < .15))[:, None]
+    return f
 def tweed(P, N): return weave(P, N, .5, .06) * (.90 + .22 * noise(P * 420) + .05 * np.sin((P[:, 0] + P[:, 2]) * 900))[:, None]
 def quilt(P): return .008 * np.abs(np.sin((P[:, 2] + .012 * np.abs(P[:, 0])) * math.pi / .062)) ** .55
 
@@ -251,7 +258,7 @@ def _(s):
 @outfit('w_knit', W)
 def _(s):
     tr = trousers(s, .012, w1=.074, taper=0); t = tube_top(s, .024, .92, 1.94, .020, .070, loose=.020, drape=1.5, on=tr); rn = lambda P: smax(cone(P, (0, .018, 1.44), (0, .008, 1.553), s.neck + .022, s.neck + .014) - folds(P, .002, (10, 10, 50)), P[:, 2] - 1.553, .006)
-    return [cut_skin(s, sleeve=1.92), Layer('nad', tr, BO, denim), Layer('pulover', t, TO, cable), Layer('garbo', rn, TO, lambda P, N: weave(P, N, .47) * (1 + .12 * np.sin(np.arctan2(P[:, 0], P[:, 1]) * 80))[:, None]), ribbed(s, t, .92, .90, 90), *shoe_layers('bakancs', (.34, .21, .14), (.16, .11, .08))]
+    return [cut_skin(s, sleeve=1.92), Layer('nad', tr, BO, denim), Layer('pulover', t, TO, cable(s)), Layer('garbo', rn, TO, lambda P, N: weave(P, N, .47) * (1 + .12 * np.sin(np.arctan2(P[:, 0], P[:, 1]) * 80))[:, None]), ribbed(s, t, .92, .90, 90), *shoe_layers('bakancs', (.34, .21, .14), (.16, .11, .08))]
 KB, KG = Sex(.55), Sex(.75); KB.sh = KG.sh = .158
 for _k in (KB, KG): _k.__dict__.update(kid=True, cw=.126, cd=.094, ww=.112, wd=.088, hw=.124, hd=.094, neck=.044, arm=.80, leg=.88, S=np.array((.158, .010, 1.432))); _k.E = _k.S + np.array((SN, 0, -CS)) * .285; _k.W = _k.E + _k.d * .25
 @outfit('k_boy', KB)
@@ -262,18 +269,20 @@ def star(P, N):
 def _(s):
     lg = lambda P: smax(smax(smin(torso(flip(P), s), leg(flip(P), s) + .012 * step(.60, .68, P[:, 2]), .035) - .005 - folds(P, .002 * np.exp(-((P[:, 2] - .47) / .10) ** 2) + .0008, (12, 12, 40)), P[:, 2] - 1.0, .004), .095 - P[:, 2], .004); k = skirt(s, .62, .215, 1.03, .09, 9, .012); t = tube_top(s, .009, .985, 1.90, .006, .064, drape=1., on=k)
     return [cut_skin(s, sleeve=1.92), Layer('harisnya', lg, OWN, lambda P, N: weave(P, N, 1, .06) * np.where((np.abs(P[:, 2] * 1000 % 60 - 30) < 11)[:, None], V(.70, .72, .78), V(.86, .87, .90))), Layer('szoknya', k, BO, cloth_seams()), Layer('felso', t, TO, star), Layer('nyak', band(t, RIM, .006, .002), TO, lambda P, N: knit(P, N, .45)), *shoe_layers('tenisz', (.86, .42, .52))]
-def pyjama(P, N): return cloth_seams(buttons=(5, .96, 1.40, .006, (.92, .92, .90)), placket=.016, pocket=(-.115, -.040, 1.27, 1.36))(P, N) * np.where(np.abs(P[:, 0] * 1000 % 26 - 13) < 2.2, 1.30, 1)[:, None]
+def pyjama(s, legs=False):
+    def f(P, N): t = around(P, s, legs, 36, 18, 14); return cloth_seams(buttons=None if legs else (5, .96, 1.40, .006, (.92, .92, .90)), placket=0 if legs else .016, pocket=None if legs else (-.115, -.040, 1.27, 1.36))(P, N) * np.where(np.abs(t % 1 - .5) < .085, 1.30, 1)[:, None]
+    return f
 def slippers(): return [Layer('talp', lambda P: smax(plan(flip(P), .003), np.maximum(P[:, 2] - .016, .001 - P[:, 2]), .004), OWN, solid((.35, .30, .28))), Layer('papucs', lambda P: smax(smax(smin(ell(flip(P), (.106, -.098, .034), (.047, .076, .040)), ell(flip(P), (.102, -.03, .045), (.042, .05, .040)), .03), .008 - P[:, 2], .003), P[:, 1] + .015, .006), AC, tweed)]
 for _n, _s in (('m_pizsi', M), ('w_pizsi', W)):
     @outfit(_n, _s)
-    def _(s): tr = trousers(s, .012, w1=.074, cloth=1.3); t = tube_top(s, .016, .89, 1.90, .012, .064, loose=.008, drape=1.3, on=tr); return [cut_skin(s, sleeve=1.92, feet=True), Layer('nad', tr, TO, pyjama), Layer('felso', t, TO, pyjama), Layer('gall', collar(s, s.neck + .010, .036, spread=.040), TO, weave), *slippers()]
+    def _(s): tr = trousers(s, .012, w1=.074, cloth=1.3); t = tube_top(s, .016, .89, 1.90, .012, .064, loose=.008, drape=1.3, on=tr); return [cut_skin(s, sleeve=1.92, feet=True), Layer('nad', tr, TO, pyjama(s, True)), Layer('felso', t, TO, pyjama(s)), Layer('gall', collar(s, s.neck + .010, .036, spread=.040), TO, weave), *slippers()]
 
 
 # ---- making and looking
 OKAY = {'gall', 'nyakk', 'csomo', 'zsin', 'zseb', 'hajt', 'hatgall', 'ov', 'comb', 'gumi', 'bojt', 'gomb', 'szemoldok', 'szem', 'szemuveg', 'talp', 'szandal'}      # small on purpose
 from flesh_out import *
-def key_detail(P): q = np.abs(P[:, 0]); return np.clip(.25 + .75 * ((q > .42) | (P[:, 2] < .11) | ((P[:, 2] > 1.42) & (q < .12))), 0, 1)
-def make_body(n, h=.0045, size=512, ss=int(os.environ.get('SS', 1))): fn, s, tris = OUTFIT[n]; return build(n, fn(s), (-.62, -.24, -.005), (.62, .24, 1.56), h, tris, size, focus=key_detail, mids=(.32, .07))
+def key_detail(P): q = np.abs(P[:, 0]); return np.clip(.34 + .66 * ((q > .42) | (P[:, 2] < .11) | ((P[:, 2] > 1.42) & (q < .12))), 0, 1)
+def make_body(n, h=.0045, size=512, ss=int(os.environ.get('SS', 1))): fn, s, tris = OUTFIT[n]; return build(n, fn(s), (-.62, -.24, -.005), (.62, .24, 1.56), h, tris, size, focus=key_detail, mids=(.23, .05))
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True); cmd, names = sys.argv[1], sys.argv[2:]; reset()
     if cmd == 'body':

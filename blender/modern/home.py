@@ -14,8 +14,8 @@ def thing(*names):
         for i, n in enumerate(names): H[n] = (f, i + 1 if len(names) > 1 else 0)
         return f
     return d
-OAK, WAL, WHT, CLOTH, DARK = 'wood_warm', 'wood_warm#8a6a4c', '#ecebe6', 'canvas_cream', 'graphite'
-fab = lambda h: 'canvas_cream' + h
+OAK, WAL, WHT, CLOTH, DARK = 'veneer', 'veneer#8f6b4e', '#ecebe6', 'canvas_cream', 'graphite'
+fab = lambda h: 'linen' + h
 rnd = lambda i, k=1.: (math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1
 
 
@@ -129,7 +129,7 @@ def cabinet(p, x0, x1, front, top, tw=.035, sink=None, stove=0, plinth=DARK, gri
     if sink is not None: p.box(sink - .24, -.19, .868 + tw, sink + .24, .17, .874 + tw, 'steel', .004); p.box(sink - .21, -.16, .8745 + tw, sink + .21, .14, .876 + tw, 'steel_dark', .002); p.tube([(sink, .20, .87 + tw), (sink, .20, 1.14 + tw), (sink, .15, 1.21 + tw), (sink, .06, 1.20 + tw), (sink, .03, 1.13 + tw)], .013, 'chrome', 10); p.box(sink + .05, .185, .88 + tw, sink + .12, .205, .895 + tw, 'chrome', .004)
 @thing('tuzhely1', 'tuzhely2', 'tuzhely3')
 def kitchen(p, k):
-    fr, top, grip = {1: ('#d8d3c5', OAK, 'steel'), 2: ('#5f7a72', 'stone#e6e2da', 'gold'), 3: ('#2f3a45', 'stone#f2efe9', 'gold')}[k]; L, R, S = -1.2, 1.2, -.60; t = .905
+    fr, top, grip = {1: ('#d8d3c5', OAK, 'steel'), 2: ('#5f7a72', 'quartz#e6e2da', 'gold'), 3: ('#2f3a45', 'quartz#f2efe9', 'gold')}[k]; L, R, S = -1.2, 1.2, -.60; t = .905
     cabinet(p, L, R, fr, top, sink=.55, stove=S, grip=grip, parts=4, drawers=(2,) if k > 1 else ())
     # the oven below the hob
     p.box(S - .29, -.330, .11, S + .29, -.288, .86, 'steel' if k < 3 else 'gloss', .010); p.box(S - .23, -.336, .24, S + .23, -.328, .62, 'gloss', .010); handle(p, S - .22, -.330, .685, .44, False, 'chrome'); [p.cyl((S - .20 + i * .10, -.330, .79), (S - .20 + i * .10, -.352, .79), .017, 'chrome' if k > 1 else DARK, n=14, bevel=.004) for i in range(5)]
@@ -170,7 +170,7 @@ def table(p, k):
 # ---- bathroom
 @thing('zuhany1', 'zuhany2', 'zuhany3')
 def shower(p, k):
-    w, d = {1: (.80, .80), 2: (.92, .92), 3: (1.35, .95)}[k]; x0, x1, y0, y1 = -w / 2, w / 2, -d / 2, d / 2; p.box(x0, y0, 0, x1, y1, .07 if k < 3 else .025, '#f1f0ec', .018); p.box(x0 + .05, y0 + .05, .0695 if k < 3 else .0245, x1 - .05, y1 - .05, .071 if k < 3 else .026, '#dfe0de' if k < 3 else 'stone#6f767a', .002); p.cyl((0, 0, .07 if k < 3 else .025), (0, 0, .075 if k < 3 else .03), .045, 'chrome', n=20)
+    w, d = {1: (.80, .80), 2: (.92, .92), 3: (1.35, .95)}[k]; x0, x1, y0, y1 = -w / 2, w / 2, -d / 2, d / 2; p.box(x0, y0, 0, x1, y1, .07 if k < 3 else .025, '#f1f0ec', .018); p.box(x0 + .05, y0 + .05, .0695 if k < 3 else .0245, x1 - .05, y1 - .05, .071 if k < 3 else .026, '#dfe0de' if k < 3 else 'quartz#6f767a', .002); p.cyl((0, 0, .07 if k < 3 else .025), (0, 0, .075 if k < 3 else .03), .045, 'chrome', n=20)
     hx, hz = (0, 1.98) if k < 3 else (.22, 2.12)
     if k == 1:
         p.tube([(x0, y1, 2.0), (x0, y0, 2.0), (x1, y0, 2.0), (x1, y1, 2.0)], .012, 'chrome', 8); N = 40; pt = lambda i, z, o: (lambda t: (x0 + .0 + o * 0, y1 - .10 - t * (d - .12), z) if t <= 1 else (x0 + (t - 1) * w * .55, y0, z))(i / N * 1.9); R = []
@@ -189,7 +189,7 @@ def basin(p, k):
     W = {1: .52, 2: .82, 3: 1.36}[k]; Z = .84
     if k == 1: p.cyl((0, .12, 0), (0, .12, .70), .11, '#f3f2ee', r1=.075, n=20, bevel=.012); p.loft([[(x, y, z) for x, y in rrect(a, .22 - b, .22, .09, 6)] for z, a, b in ((.68, .16, .24), (.74, .24, .40), (.82, .26, .44), (.835, .255, .435))], '#f3f2ee', angle=50); p.cyl((0, 0, .8351), (0, 0, .8365), .15, '#dcdcd8', n=26)
     else:
-        p.box(-W / 2, -.24, .30 if k == 3 else .12, W / 2, .24, .80, WAL if k == 3 else '#7f948c', .010); n = 2 if k == 2 else 4; [(p.box(-W / 2 + i * W / n + .004, -.258, .32 if k == 3 else .14, -W / 2 + (i + 1) * W / n - .004, -.238, .785, WAL if k == 3 else '#7f948c', .006), handle(p, -W / 2 + (i + .5) * W / n - .06, -.258, .72, .12, False, 'gold')) for i in range(n)]; k == 2 and legs(p, W - .1, .36, .13, OAK, .02, 0); p.box(-W / 2 - .01, -.265, .80, W / 2 + .01, .245, .835, 'stone#f2efe9', .008)
+        p.box(-W / 2, -.24, .30 if k == 3 else .12, W / 2, .24, .80, WAL if k == 3 else '#7f948c', .010); n = 2 if k == 2 else 4; [(p.box(-W / 2 + i * W / n + .004, -.258, .32 if k == 3 else .14, -W / 2 + (i + 1) * W / n - .004, -.238, .785, WAL if k == 3 else '#7f948c', .006), handle(p, -W / 2 + (i + .5) * W / n - .06, -.258, .72, .12, False, 'gold')) for i in range(n)]; k == 2 and legs(p, W - .1, .36, .13, OAK, .02, 0); p.box(-W / 2 - .01, -.265, .80, W / 2 + .01, .245, .835, 'quartz#f2efe9', .008)
         for x in ((0,) if k == 2 else (-.34, .34)): p.loft([[(x + r * math.cos(2 * PI * i / 28), -.02 + r * .74 * math.sin(2 * PI * i / 28), z) for i in range(28)] for r, z in ((.15, .835), (.21, .90), (.215, .93), (.20, .93), (.14, .87), (.02, .855))], '#f6f5f1', angle=60)
     for x in ((0,) if k < 3 else (-.34, .34)): p.tube([(x, .16, .83), (x, .16, 1.03 if k > 1 else .93), (x, .12, 1.07 if k > 1 else .97), (x, .04, 1.05 if k > 1 else .95)], .012, 'chrome' if k < 3 else 'gold', 10); p.cyl((x + .06, .16, .83), (x + .06, .16, .87), .013, 'chrome' if k < 3 else 'gold', n=12)
     if k == 1: p.box(-.24, .215, 1.16, .24, .24, 1.80, WHT, .010); p.box(-.21, .211, 1.19, .21, .216, 1.77, 'spiegel', .001)

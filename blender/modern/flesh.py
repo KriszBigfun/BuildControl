@@ -108,8 +108,42 @@ def reduce(o, tris, weight=None):
         m.vertex_group = 'k'; m.invert_vertex_group = True; m.vertex_group_factor = 1.
     bpy.ops.object.modifier_apply(modifier=m.name); o.vertex_groups.clear(); biggest(o, 6); return o
 def copy(o, name): c = o.copy(); c.data = o.data.copy(); c.name = name; bpy.context.scene.collection.objects.link(c); return c
-def unwrap(o, margin=.006, angle=66):
+def unwrap(o, margin=.009, angle=66):
     active(o); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=margin, area_weight=.3, correct_aspect=True, scale_to_bounds=False); bpy.ops.object.mode_set(mode='OBJECT')
+    gather(o); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=margin, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT')
+def gather(o, small=26):
+    """Lays the crumbs of the unwrapping (patches of a few triangles, which take in the colours of whatever lies next to them) flat against the patch they grew from."""
+    me = o.data; n = len(me.polygons); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); assert len(lv) == n * 3; V3 = lv.reshape(-1, 3); P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); layer = me.uv_layers.active.data; uv = np.empty(len(lv) * 2, F); layer.foreach_get('uv', uv); UV = uv.reshape(-1, 3, 2).astype(float); E = {}
+    for t in range(n):
+        for i in range(3): a, b = V3[t, i], V3[t, (i + 1) % 3]; E.setdefault((min(a, b), max(a, b)), []).append((t, i))
+    up = list(range(n))
+    def root(x):
+        while up[x] != x: up[x] = up[up[x]]; x = up[x]
+        return x
+    for v in E.values():
+        for (t, i), (q, j) in zip(v, v[1:]):
+            a, b, c, d = UV[t, i], UV[t, (i + 1) % 3], UV[q, (j + 1) % 3], UV[q, j]
+            if np.abs(a - c).max() + np.abs(b - d).max() < 1e-4 and root(t) != root(q): up[root(t)] = root(q)
+    R = np.array([root(t) for t in range(n)]); size = np.bincount(R, minlength=n); nor = np.cross(P[V3[:, 1]] - P[V3[:, 0]], P[V3[:, 2]] - P[V3[:, 0]]); nor /= np.linalg.norm(nor, axis=1, keepdims=True) + 1e-12; import heapq; H = []; before = len(np.unique(R))
+    def offer(t):      # a triangle of a big patch offers its edges to the crumbs next to it
+        for i in range(3):
+            a, b = V3[t, i], V3[t, (i + 1) % 3]
+            for q, j in E[(min(a, b), max(a, b))]:
+                if q != t and size[R[q]] < small: heapq.heappush(H, (-float(nor[t] @ nor[q]) - 6 * float(np.linalg.norm(P[a] - P[b])), q, j, t, i))
+    cr = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    for t in range(n):
+        if size[R[t]] >= small: offer(t)
+    while H:
+        _, q, j, t, i = heapq.heappop(H)
+        if size[R[q]] >= small: continue
+        ua, ub = UV[t, i], UV[t, (i + 1) % 3]; A, B, C = P[V3[t, i]], P[V3[t, (i + 1) % 3]], P[V3[q, (j + 2) % 3]]; e = B - A; l = np.linalg.norm(e) + 1e-12; d = ub - ua; k = np.linalg.norm(d) / l
+        if k < 1e-9: continue
+        x = (C - A) @ e / l; h = math.sqrt(max(1e-14, (C - A) @ (C - A) - x * x)); side = np.array([-d[1], d[0]]) / (k * l); side *= -np.sign((UV[t, (i + 2) % 3] - ua) @ side or 1); c = ua + d * (x / l) + side * h * k; I = np.flatnonzero(R == R[t]); W = UV[I]; near = np.abs(W - c).sum(-1) + 9 * (V3[I] != V3[q, (j + 2) % 3])
+        if near.min() < .25 * k * max(l, h): m = np.unravel_index(near.argmin(), near.shape); c = W[m]
+        T = np.stack([ua, ub, c]); X = np.stack([T.mean(0), T.mean(0) * .4 + c * .6, c * .9 + ua * .1, c * .9 + ub * .1, c * .5 + ua * .47 + ub * .03, c * .5 + ub * .47 + ua * .03]); w = np.stack([cr(W[None, :, (r + 1) % 3] - W[None, :, r], X[:, None] - W[None, :, r]) for r in range(3)]); hit = ((w > 1e-12).all(0) | (w < -1e-12).all(0)).any()
+        if hit or abs(cr(ub - ua, c - ua)) < 1e-12: continue
+        UV[q, j], UV[q, (j + 1) % 3], UV[q, (j + 2) % 3] = (ub, ua, c) if V3[q, j] == V3[t, (i + 1) % 3] else (ua, ub, c); size[R[q]] -= 1; R[q] = R[t]; size[R[t]] += 1; offer(q)
+    layer.foreach_set('uv', UV.reshape(-1).astype(F)); print('patches', before, '->', len(np.unique(R)), 'crumbs left', int((size[R] < small).sum()), 'of', n, 'triangles')
 def arrays(o):
     """Corner-split arrays: positions, uv, triangles."""
     me = o.data; me.calc_loop_triangles(); T = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('loops', T); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); P = np.empty(len(me.vertices) * 3, F); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); uv = np.empty(len(me.loops) * 2, F); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)

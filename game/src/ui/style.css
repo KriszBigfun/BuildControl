@@ -190,4 +190,4 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 13px; height:
 @media (max-height: 560px) { .card0.box { margin: 0; width: min(560px, 100%); } .card0.box > .acts { position: sticky; bottom: -16px; margin: 8px -14px -14px; padding: 8px 14px 14px; background: var(--solid); border-radius: 0 0 16px 16px; } .maps { grid-template-columns: 1fr 1fr; } }
 /* low screens: one short notice at a time */
 @media (max-height: 480px) { .toast:not(:last-child) { display: none; } .toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
-.cam.away { display: none; }
+#ui.on .cam.away { display: none; }

@@ -11,6 +11,8 @@ import { right } from '../sim/net';
 import { Flow } from './flow';
 import { geometry, painted } from './material';
 import { arms, signal } from './roadmesh';
+import { Held } from './held';
+import { DOG } from './people';
 import { PARTS } from './vehicles';
 
 const COLS = ['#f1f1ed', '#dfe3e5', '#a9b1b7', '#3a4047', '#23272c', '#d0463a', '#c23b30', '#2f6fb5', '#5b9bd5', '#4d8a6c', '#eadfc4', '#e8a03c', '#7d8790'].map(c => new THREE.Color(...srgb(c)));
@@ -19,12 +21,12 @@ const paint = (L: string[]) => L.map(c => new THREE.Color(...srgb(c))), BIKES = 
 interface Lamp { J: Junction; arm: number; left: boolean; x: number; y: number; z: number; dx: number; dz: number }
 /** Draws what moves in the streets; who goes where and when is up to the flow. */
 export class Traffic {
-  group = new THREE.Group(); flow = new Flow(); crowd = new Crowd(); sitters = new Sitters(); /** Somebody standing off the pavements: the player's character in front of a bench. */ guest: Sitter | null = null; props?: Props; private inst: Record<string, THREE.InstancedMesh> = {}; private n: Record<string, number> = {}; private sig: THREE.InstancedMesh; private sigs: Lamp[] = []; private M = new THREE.Matrix4();
+  group = new THREE.Group(); flow = new Flow(); crowd = new Crowd(); private held = new Held(48); sitters = new Sitters(); /** Somebody standing off the pavements: the player's character in front of a bench. */ guest: Sitter | null = null; props?: Props; private inst: Record<string, THREE.InstancedMesh> = {}; private n: Record<string, number> = {}; private sig: THREE.InstancedMesh; private sigs: Lamp[] = []; private M = new THREE.Matrix4();
   fine = 1; stops: THREE.InstancedMesh; private g!: Game; lines = new THREE.Group(); private glow: THREE.InstancedMesh;
   constructor() {
     const cap: Record<string, number> = { hatch: 300, sedan: 220, kombi: 200, suv: 240, city: 200, mpv: 140, van: 160, bike: 120, bike2: 120, umbrella: 160, dog: 24, truck: 120, tractor: 90, trailer: 90 };
     for (const id of Object.keys(PARTS)) { const c = cap[id.replace('~', '')] ?? 90, m = new THREE.InstancedMesh(geometry(PARTS[id]()), painted, c); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, COLS[0]); this.inst[id] = m; if (id !== 'rotor' && id !== 'stop') this.group.add(m); } for (const id in this.inst) if (this.inst[id + '~']) this.inst[id].userData.low = this.inst[id + '~'].geometry;
-    this.group.add(this.crowd.group); this.stops = this.inst.stop; this.group.add(this.stops, this.lines); const sg = new THREE.SphereGeometry(.15, 8, 6); this.sig = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ toneMapped: false }), 1200); this.sig.count = 0; this.sig.frustumCulled = false; this.sig.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(this.sig);
+    const ls = this.inst.leash = new THREE.InstancedMesh(leash(), new THREE.MeshStandardMaterial({ roughness: .8 }), 48); ls.count = 0; ls.frustumCulled = false; ls.setColorAt(0, LEASH); this.group.add(ls, this.held.group, this.crowd.group); this.stops = this.inst.stop; this.group.add(this.stops, this.lines); const sg = new THREE.SphereGeometry(.15, 8, 6); this.sig = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ toneMapped: false }), 1200); this.sig.count = 0; this.sig.frustumCulled = false; this.sig.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(this.sig);
     const gg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, .5); this.glow = new THREE.InstancedMesh(gg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform float k; void main(){float y=1.-u.y;float d=abs(u.x-.5)*2.;float w=mix(.35,1.,y);gl_FragColor=vec4(vec3(1.,.9,.7)*pow(1.-y,1.4)*smoothstep(w,w*.2,d)*smoothstep(0.,.08,y)*.42*k,1.);}' }), 600); this.glow.count = 0; this.glow.frustumCulled = false; this.glow.renderOrder = 3; this.group.add(this.glow);
   }
   get rotor() { return this.inst.rotor; }
@@ -53,7 +55,7 @@ export class Traffic {
   update(dt: number, cam: THREE.Vector3, night: number, range: number, focus = cam) {
     const F = this.flow; if (dt > 0) { dt = Math.min(dt, .2); F.people.residents(focus.x, focus.z, cam.y); F.people.stroll(focus.x, focus.z, cam.y); F.cruise(focus.x, focus.z, cam.y); const n = Math.ceil(dt / .07); for (let i = 0; i < n; i++) F.step(dt / n); }
     if (this.props) this.sitters.update(performance.now() / 1000, this.g, this.props, focus.x, focus.z, cam.y - focus.y, F.cold, F.wet, this.fine < .6);
-    this.crowd.fine = this.fine; this.crowd.begin(); for (const k in this.inst) if (k !== 'rotor' && k !== 'stop') this.n[k] = 0; let gl = 0; const M = this.M, G = this.glow, R = range * range, P = R * .12;
+    this.crowd.fine = this.fine; this.crowd.begin(); this.held.begin(); for (const k in this.inst) if (k !== 'rotor' && k !== 'stop') this.n[k] = 0; let gl = 0; const M = this.M, G = this.glow, R = range * range, P = R * .12;
     const draw = (part: string, D: number, far: number, x: number, y: number, z: number, dx: number, dz: number, pitch: number, c: number, col: THREE.Color, seat = 0) => { const id = part + (D > far * this.fine ? '~' : ''), I = this.inst[id], i = this.n[id]; if (i >= I.instanceMatrix.count) return; const s = Math.sin(Math.atan(pitch)); M.set(dz * c, 0, dx * c, x, 0, c, s * c, y, -dx * c, 0, dz * c, z, 0, 0, 0, 1); I.setMatrixAt(i, M); I.setColorAt(i, col); if (seat) (I.instanceColor!.array as Float32Array)[i * 3] += seat * 2; this.n[id] = i + 1; };
     for (const v of F.veh) {
       if (v.out || v.kind === 'metro' || v.grow <= 0) continue; const D = (v.X - cam.x) ** 2 + (v.Z - cam.z) ** 2 + cam.y * cam.y; if (D > R) continue; const col = v.line !== undefined ? this.lineCol(v.line) : COLS[v.col % COLS.length], far = v.m.len > 7 ? 12000 : v.m.len > 1.8 ? 4600 : 2600, lift = v.kind === 'vonat' ? .24 : .02;
@@ -63,15 +65,19 @@ export class Traffic {
     }
     for (const p of F.people.L) { const D = (p.X - cam.x) ** 2 + (p.Z - cam.z) ** 2 + cam.y * cam.y; if (D >= P || p.grow <= 0) continue; const mv = this.crowd.put(p.look, D, p.X, p.Y, p.Z, p.dx, p.dz, p.grow, p);
       if (p.pose === 4 && p.take > .5 && mv) { const k = p.look.k * p.grow, h = palm(mv, p.look, true, p.X, p.Y, p.Z, p.dx, p.dz, p.grow, HAND); draw('umbrella', D, 1600, h.x, h.y, h.z, p.dx, p.dz, 0, k * (p.take - .5) * 2, SHADES[Math.floor(p.way * 97) % SHADES.length]); }
-      if (p.dog) { const u = p.dog, k = p.grow * (.72 + u % 4 * .12), hop = p.v > .1 ? Math.abs(Math.sin(p.ph * 1.7)) * .025 : 0; draw('dog', D, 1600, p.X + p.dx * .75 + p.dz * .5, p.Y + hop, p.Z + p.dz * .75 - p.dx * .5, p.dx, p.dz, 0, k, DOGS[u % DOGS.length]); } }
+      if (p.pose === 1 && p.take > .5 && mv && D < 900) this.held.put(1, mv, p.look, p.X, p.Y, p.Z, p.dx, p.dz, p.grow, p.id);
+      if (p.dog) { const u = p.dog, k = p.grow * (.72 + u % 4 * .12), x = p.X + p.dx * DOG.ahead + p.dz * DOG.left, z = p.Z + p.dz * DOG.ahead - p.dx * DOG.left, go = p.v > .12; if (go) p.trot = ((p.trot ?? p.way) + p.v * dt / (.68 * k)) % 1; draw(go ? `dog${Math.floor(p.trot! * 8)}` : 'dog', D, 900, x, p.Y, z, p.dx, p.dz, 0, k, DOGS[u % DOGS.length]);
+        if (mv && D < 1600) { const h = palm(mv, p.look, false, p.X, p.Y, p.Z, p.dx, p.dz, p.grow, HAND), I = this.inst.leash, i = this.n.leash; if (i < I.instanceMatrix.count) { const X = x + p.dx * .27 * k - h.x, Y = p.Y + .655 * k - h.y, Z = z + p.dz * .27 * k - h.z; M.set(p.dz, 0, X, h.x, 0, .16 * k, Y, h.y, -p.dx, 0, Z, h.z, 0, 0, 0, 1); I.setMatrixAt(i, M); I.setColorAt(i, LEASH); this.n.leash = i + 1; } } } }
     for (const s of this.sitters.L) { const D = (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 + cam.y * cam.y; if (D < P) this.crowd.put(s.look, D, s.x, s.y, s.z, s.dx, s.dz, 1, s); } { const s = this.guest; if (s) this.crowd.put(s.look, (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 + cam.y * cam.y, s.x, s.y, s.z, s.dx, s.dz, 1, s); }
     this.crowd.end();
-    for (const k in this.n) { const I = this.inst[k]; I.count = this.n[k]; I.visible = I.count > 0; if (I.count) { I.instanceMatrix.needsUpdate = true; I.instanceColor!.needsUpdate = true; } } G.count = gl; (G.material as THREE.ShaderMaterial).uniforms.k.value = night; if (gl) G.instanceMatrix.needsUpdate = true;
+    this.held.end(); for (const k in this.n) { const I = this.inst[k]; I.count = this.n[k]; I.visible = I.count > 0; if (I.count) { I.instanceMatrix.needsUpdate = true; I.instanceColor!.needsUpdate = true; } } G.count = gl; (G.material as THREE.ShaderMaterial).uniforms.k.value = night; if (gl) G.instanceMatrix.needsUpdate = true;
     let k = 0; for (const s of this.sigs) { if (k > 1190) break; if ((s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 > 360000) continue; const st = s.J.light(F.now, s.arm, s.left ? -1 : 0), y = s.y + (st === 2 ? .3 : st === 1 ? 0 : -.3); M.makeTranslation(s.x + s.dx * .32, y, s.z + s.dz * .32); this.sig.setMatrixAt(k, M); this.sig.setColorAt(k++, st === 2 ? RED : st === 1 ? AMBER : GREEN); } this.sig.count = k; if (k) { this.sig.instanceMatrix.needsUpdate = true; this.sig.instanceColor!.needsUpdate = true; }
   }
   private cols = new Map<string, THREE.Color>();
   private lineCol(id: number) { const c = this.g.tr.lines[id]?.color ?? '#888888'; let q = this.cols.get(c); if (!q) this.cols.set(c, q = new THREE.Color(...srgb(c))); return q; }
 }
 const HAND = { x: 0, y: 0, z: 0 };
+/** Hangs in a shallow bow from the hand (z = 0) to the collar (z = 1). */
+const leash = () => new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(), new THREE.Vector3(0, -.6, .5), new THREE.Vector3(0, 0, 1)), 7, .007, 4), LEASH = new THREE.Color(...srgb('#b8322c'));
 const DOGS = ['#c79a62', '#3a2a20', '#e9e2d4', '#8a5a34', '#5b5752', '#d9b27c'].map(c => new THREE.Color(...srgb(c)));
 const RED = new THREE.Color(3, .12, .06), AMBER = new THREE.Color(3, 1.4, .1), GREEN = new THREE.Color(.1, 2.6, .8);

@@ -46,8 +46,8 @@ def rotor(p):
 
 
 # ---- people, bikes -----------------------------------------------------------------------------------------------------------------
-from . import cycles
-also('bike', cycles.bike); also('bike2', cycles.bike, True); also('umbrella', cycles.umbrella)
+from . import bikes
+also('bike', bikes.bike); also('bike2', bikes.bike, True); also('umbrella', bikes.umbrella)
 
 
 # ---- street objects ----------------------------------------------------------------------------------------------------------------
@@ -140,6 +140,8 @@ def flag(p):
 
 from . import details
 for _n, _f in details.D.items(): also(_n, _f)
+from . import beasts
+for _n, _f in beasts.B.items(): also(_n, _f)
 NOLOD = {'rotor'}
 def build(names=None, lods=(0, 1)):
     out = {}
