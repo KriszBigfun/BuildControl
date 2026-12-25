@@ -119,7 +119,12 @@ export const HOSTS: Item[] = [
   ]),
 ];
 
+const hall = (g: Game) => g.extra.council as { live: boolean; vote: number; out: boolean; last?: { won: boolean; at: number } } | undefined;
 export const NEWS: Item[] = ([
+  ['Hírek. Délelőtt tíz óta ülésezik a képviselő-testület. A karzaton ma is telt ház van.', g => !!hall(g)?.live],
+  ['Hírek. Tart a kampány. A plakátok gyorsabban szaporodnak, mint a galambok.', g => { const h = hall(g); return !!h?.vote && h.vote - g.clock < 72; }],
+  ['Hírek. A polgármester megnyerte a választást. A gratulációk után rögtön jöttek a kérések.', g => { const l = hall(g)?.last; return !!l?.won && g.clock - l.at < 30; }],
+  ['Hírek. A választók ezúttal mást kértek a városházától. A testület holnap már új összetételben ül össze.', g => { const l = hall(g)?.last; return !!l && !l.won && g.clock - l.at < 30; }],
   ['Hírek. Újréven megkezdődött az újjáépítés. A városháza szerint az első utcák nyomvonala már készül.', pop(0, 1)],
   ['Hírek. Beköltöztek az első családok Újrévbe. A postás szerint végre van kinek kézbesíteni.', pop(1, 120)],
   ['Hírek. Száznál is többen élnek már Újréven. A pék bejelentette, hogy marad.', pop(100, 400)],

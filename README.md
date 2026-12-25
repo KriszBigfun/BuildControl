@@ -24,8 +24,12 @@ WebGL 2-t támogató böngésző és hardveres gyorsítás kell hozzá.
 - 57 úttípus és úttervező saját keresztmetszethez; egyenes, íves, folyamatos és rácsos építés, hidak, völgyhidak, alagutak
 - domborzat: lejtőt követő utak, teraszos telkek támfallal, tereprendezés (emelés, süllyesztés, simítás, szintezés)
 - 7 közlekedési ág (busz, troli, villamos, metró, vasút, vízibusz, felvonó) saját járatokkal, garázsokkal, éjszakai és városon kívüli járatokkal
+- csomópontok: jobbkéz-szabály, elsőbbség, stoptábla vagy jelzőlámpa saját fázisidőkkel, sávonként állítható kanyarodás, körforgalmak, négyféle autópálya-csomópont
+- szabálykövető forgalom: a járművek, kerékpárok és gyalogosok elsőbbséget adnak, követési távolságot tartanak, és nem mennek át egymáson
+- önkormányzat: naponta testületi ülés öt párttal, lobbizás, vétó, bizalmi csoportok, kampány, vita és választás; szabad játékban kikapcsolható
 - öt adófajta, költségvetés, hitelek, nyersanyagláncok és kereskedelem, 18 rendelet, kerületek
 - nyolcfejezetes kampány öt döntéssel, valamint szabad játék öt térképen
+- idő: egy játéknap 15 valódi perc, egy évszak 16 nap (4 óra); a kampányban a növekedés és az események másfélszer lassabbak
 - napszakok, eső, hó, térképnézetek, mentés a böngészőbe vagy fájlba
 - négy rádióadó műsorvezetőkkel, hírekkel és kitalált reklámokkal, magyarul beszélő szereplők, narrált kampány
 - „Mi a következő lépés?” tanácsadó, kereshető épületlista, egyszerű és haladó kezelőfelület (Menü)
