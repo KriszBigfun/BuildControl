@@ -35,10 +35,15 @@ export interface State {
   born: number; seats: Seat[]; bond: Record<Party, number>; inf: number; agenda: Motion[]; next: number; live: boolean; log: Result[]; /** The mayor decides alone. */ alone: boolean; /** The deputy runs the sessions. */ deputy: boolean;
   vote: number; push: Record<Group, number>; did: Record<string, number>; vows: Promise_[]; polls: { at: number; m: number; r: number }[]; rival: { name: string; party: Party }; last?: Ballot; /** Lost the last election. */ out: boolean; n: number; seed: number; seen: Record<string, number>; story?: number; talkOn?: boolean;
   /** Somebody else is the mayor and the player is a townsman, a party leader or a councillor. */ boss?: { name: string; party: Party; since: number }; /** Day of the player's last motion as a councillor. */ day?: number;
+  /** In a career: when the player's term began, how many lived here then, and how far the votes were from what people thought of the town. */ term?: { at: number; pop: number; off: number };
 }
 /** The player as a politician who is not the mayor (yet). */
 export interface Rival { name: string; runs: boolean; appeal(k: Group): number; team(i: number): string | undefined; pay(v: number): boolean; reach(known: number, trust: number): void; skill: number; settled(m: Motion, r: Result, v: 1 | 0 | -1): void; build(id: string, by: string): void }
 /** Numbers for those who are not ordinary councillors: the player's own seat and a petition of the people. */
+/** How sharply an advantage among a group of voters turns into votes. */
+const EDGE = 1.7;
+/** By how much a town should grow in a term of the player's career. */
+export const GROWTH = .22;
 export const ME = -1, PEOPLE = -2, WEEK = 7;
 export type News = { t: 'session' } | { t: 'result'; r: Result } | { t: 'campaign' } | { t: 'ballot'; b: Ballot } | { t: 'formed' };
 
@@ -97,6 +102,8 @@ const TAXES: TaxKey[] = ['R', 'C', 'I', 'O', 'A'];
 /** What a policy costs the town in an hour. */
 export const hourly = (g: Game, id: string, d?: number) => { const p = POLICY[id]; return (p.perCap ? p.cost * g.pop / 1000 : p.cost) * (d ? .15 : 1); };
 const last = (g: Game) => g.hist[g.hist.length - 1];
+/** How much of the network is congested, 0 to 1; the history keeps how freely traffic flows. */
+export const jams = (g: Game) => { const h = last(g); return h ? Math.max(0, 1 - h.traffic) : 0; };
 const parks = (g: Game) => { let n = 0; for (const b of g.all()) if (b.built >= 1 && DEF[b.def].cat === 'park') n++; return n; };
 const lines = (g: Game) => [...g.tr.allLines()].filter(l => l.ok && l.on).length;
 /** Share of the people a service reaches. */
@@ -233,15 +240,24 @@ export class Council {
   weight(): Record<Group, number> { const g = this.g, a = g.age, biz = clamp(.06 + g.jobs / Math.max(1, g.pop) * .12, .06, .16), f = a[1] * .9, n = a[3] * 1.35, c = .3, m = Math.max(.1, 1 - f - n - c - biz), t = f + n + c + m + biz; return { fiatal: f / t, csalad: c / t, munkas: m / t, vallal: biz / t, nyugdij: n / t }; }
   /** How many of a group would vote for the mayor, 0 to 1. */
   trust(): Record<Group, number> {
-    const g = this.g, s = this.s!, h = last(g), base = 51 + (g.hap - 55) * .62, pol = h?.pol ?? 0, cr = h?.crime ?? 0, jam = h?.traffic ?? 0, lim = (v: number, a: number) => clamp(v, -a, a), park = served(g, 6), sch = served(g, 3), doc = served(g, 2), tr = g.share?.tomeg ?? 0;
+    const g = this.g, s = this.s!, h = last(g), base = 51 + (g.hap - 55) * .62, pol = h?.pol ?? 0, cr = h?.crime ?? 0, jam = jams(g), lim = (v: number, a: number) => clamp(v, -a, a), park = served(g, 6), sch = served(g, 3), doc = served(g, 2), tr = g.share?.tomeg ?? 0;
     const o: Record<Group, number> = { fiatal: lim(tr * 40, 8) + lim((g.edu - .8) * 8, 5) - lim(pol * .7, 9) - lim(g.unemp * 50, 9), csalad: lim((sch - .55) * 14, 7) + lim((park - .5) * 10, 5) - lim((g.tax.R - 9) * 2.2, 12), munkas: 5 - lim(g.unemp * 90, 16) - lim((g.commute - 18) * .5, 6) + lim((doc - .5) * 6, 3), vallal: -lim((Math.max(g.tax.C, g.tax.I, g.tax.O) - 9) * 2.4, 12) - lim(jam * 25, 7) + (g.util.power[0] < g.util.power[1] ? -8 : 2) + (g.policies.includes('kisvall') ? 3 : 0), nyugdij: lim((doc - .55) * 16, 8) - lim(cr * .35, 9) + (g.policies.includes('csend') ? 3 : 0) + 1 };
-    return Object.fromEntries(GROUP_IDS.map(k => [k, clamp((base + o[k] + s.push[k]) / 100, .08, .88)])) as Record<Group, number>;
+    const x = this.expect(); return Object.fromEntries(GROUP_IDS.map(k => [k, clamp((base + o[k] + s.push[k] + x) / 100, .08, .88)])) as Record<Group, number>;
   }
+  /** What a mayor who has made their way up is measured by: the votes they came in with, and a town that gets on. */
+  private expect(): number { const s = this.s!, q = s.term; if (!q || !this.me || s.boss) return 0; const d = (this.g.clock - q.at) / 24, t = clamp(d / TERM, 0, 1), lag = clamp(1 - (this.g.pop / q.pop - 1) / (GROWTH * Math.max(.1, t)), 0, 1); return q.off * clamp(1 - d / 9, 0, 1) - lag * t * 24; }
+  private oath(share?: number) { const s = this.s!, g = this.g; s.term = { at: g.clock, pop: Math.max(1, g.pop), off: 0 }; if (share !== undefined) s.term.off = clamp((share - this.race()[0]) * 100, -45, 10); }
   /** Shares of the mayor and the challenger if people voted now. */
-  race(): [number, number] { const w = this.weight(), t = this.trust(); let m = 0; for (const k of GROUP_IDS) m += w[k] * t[k]; if (this.s!.boss) { let a = 0; if (this.me?.runs) for (const k of GROUP_IDS) a += w[k] * this.me.appeal(k); if (!this.seated) a *= .7; return [a / (a + m) * .95, m / (a + m) * .95]; } return [m, (1 - m) * .92]; }
+  race(): [number, number] {
+    const w = this.weight(), t = this.trust(); let m = 0; for (const k of GROUP_IDS) m += w[k] * t[k]; if (!this.s!.boss) return [m, (1 - m) * .92];
+    // each group is won or lost by itself, so a programme that suits somebody well beats one that offends nobody
+    let a = 0; if (this.me?.runs) for (const k of GROUP_IDS) { const p = (this.me.appeal(k) * (this.seated ? 1 : .75)) ** EDGE, q = Math.max(.05, t[k] - this.worn()) ** EDGE; a += w[k] * p / (p + q); } return [a * .95, (1 - a) * .95];
+  }
+  /** People tire of a mayor who has been in office for long. */
+  private worn() { const b = this.s!.boss; return b ? clamp((this.g.clock - b.since) / 24 / WEEK * .025, 0, .12) : 0; }
   /** Share of the lists. The mayor's list lives off trust; the others off what goes wrong in their field. */
   share(): Record<Party, number> {
-    const g = this.g, h = last(g), [m] = this.race(), f: Record<Party, number> = { kek: 0, zold: 1 + clamp((h?.pol ?? 0) / 12, 0, 1.6) + (h?.traffic ?? 0) * 2, vall: 1 + clamp((Math.max(g.tax.C, g.tax.I) - 8) * .16, 0, 1.4) + g.unemp * 4, kozos: 1 + clamp((g.tax.R - 8) * .14, 0, 1.2) + (1 - served(g, 2)) * .9, rend: .8 + clamp((h?.crime ?? 0) / 25, 0, 1.5) }, b = this.s!.boss; if (b) f[b.party] *= 1.35; const all = f.zold + f.vall + f.kozos + f.rend, kek = b ? m * .85 : clamp(.08 + m * .62, .1, .6); for (const p of PARTY_IDS) f[p] = p === 'kek' ? kek : f[p] / all * (1 - kek); return f;
+    const g = this.g, h = last(g), [m] = this.race(), f: Record<Party, number> = { kek: 0, zold: 1 + clamp((h?.pol ?? 0) / 12, 0, 1.6) + jams(g) * 2, vall: 1 + clamp((Math.max(g.tax.C, g.tax.I) - 8) * .16, 0, 1.4) + g.unemp * 4, kozos: 1 + clamp((g.tax.R - 8) * .14, 0, 1.2) + (1 - served(g, 2)) * .9, rend: .8 + clamp((h?.crime ?? 0) / 25, 0, 1.5) }, b = this.s!.boss; if (b) f[b.party] *= 1.35; const all = f.zold + f.vall + f.kozos + f.rend, kek = b ? m * .85 : clamp(.08 + m * .62, .1, .6); for (const p of PARTY_IDS) f[p] = p === 'kek' ? kek : f[p] / all * (1 - kek); return f;
   }
   /** Seats after d'Hondt. */
   divide(share: Record<Party, number>, n: number): Record<Party, number> { const o = Object.fromEntries(PARTY_IDS.map(p => [p, 0])) as Record<Party, number>; for (let i = 0; i < n; i++) { let b: Party = 'kek', v = -1; for (const p of PARTY_IDS) { if (share[p] < .05) continue; const q = share[p] / (o[p] + 1); if (q > v) { v = q; b = p; } } o[b]++; } return o; }
@@ -271,14 +287,14 @@ export class Council {
   private contest() {
     const g = this.g, s = this.s!, b = s.boss!, run = !!this.me?.runs, noise = (this.rnd() - .5) * .03; let [a, r] = this.race(); if (!run) { r = clamp(.5 + (g.hap - 52) * .011, .3, .72); a = .97 - r; } a = clamp(a + noise, .01, .96); r = clamp(r - noise, .01, .96); const won = a >= r, share = this.share(), seats = this.divide(share, seatsFor(g.pop)), by = run ? undefined : { ...s.rival };
     if (run && won && !seats.kek) seats.kek = 1; const B: Ballot = { at: g.clock, mayor: run ? a : 0, rival: b.name, party: b.party, won: run && won, turnout: clamp(.5 + Math.abs(.5 - Math.abs(a - r)) * .3 + this.rnd() * .06, .4, .85), share, seats, kept: 0, broken: 0, boss: { name: b.name, party: b.party, share: r }, by: by && { name: by.name, party: by.party } };
-    if (run && won) { this.fill(seats); s.seats = s.seats.filter(q => q.id !== ME); s.boss = undefined; s.out = false; s.inf = clamp(s.inf + 25, 0, 100); s.bond.kek = .5; } else { if (won) s.boss = { name: by!.name, party: by!.party, since: g.clock }; this.fill(seats); s.vows = []; }
+    if (run && won) { this.fill(seats); s.seats = s.seats.filter(q => q.id !== ME); s.boss = undefined; s.out = false; s.inf = clamp(s.inf + 25, 0, 100); s.bond.kek = .5; this.oath(a); } else { if (won) s.boss = { name: by!.name, party: by!.party, since: g.clock }; this.fill(seats); s.vows = []; }
     s.last = B; s.talkOn = false; s.did = {}; for (const k of GROUP_IDS) s.push[k] *= .35; s.vote = this.at(s.boss ? WEEK : TERM, POLLS); s.agenda = s.agenda.filter(q => q.by === PEOPLE || (q.by > 0 && this.seat(q.by)) || (q.by === ME && this.seated)); s.rival = this.challenger(); this.news.push({ t: 'ballot', b: B });
     g.say(run && won ? 'jo' : 'hir', run && won ? `${this.me!.name} a város új polgármestere, ${Math.round(a * 100)} százalékkal.` : won ? `Váltás a városházán: ${by!.name} (${PARTIES[by!.party].name}) az új polgármester.` : `${b.name} marad a polgármester${run ? `, te ${Math.round(a * 100)} százalékot kaptál` : ''}.`, { who: 'Révi Hírlap' });
   }
   private elect() {
     if (this.s!.boss) { this.contest(); return; } const g = this.g, s = this.s!; let kept = 0, broken = 0; const from = s.vote - (CAMPAIGN + 1) * 24, old = s.vows.filter(v => v.at <= from); for (const v of old) { const V = VOWS[v.id], ok = V.ok(g, v.base); if (ok) kept++; else broken++; s.push[V.group] += ok ? 4 : -9; for (const k of GROUP_IDS) s.push[k] += ok ? .8 : -1.6; } s.vows = s.vows.filter(v => v.at > from);
     const [m, r] = this.race(), noise = (this.rnd() - .5) * .03, a = clamp(m + noise, .05, .95), b = clamp(r - noise, .04, .94), won = a >= b, share = this.share(), seats = this.divide(share, seatsFor(g.pop)); this.fill(seats); const B: Ballot = { at: g.clock, mayor: a, rival: s.rival.name, party: s.rival.party, won, turnout: clamp(.52 + Math.abs(.5 - Math.abs(a - b)) * .3 + this.rnd() * .06, .4, .85), share, seats, kept, broken };
-    s.last = B; s.out = !won && !this.me; if (!won && this.me) { s.boss = { name: s.rival.name, party: s.rival.party, since: g.clock }; s.vows = []; this.fill(seats); } if (won) { s.inf = clamp(s.inf + 25, 0, 100); if (s.story === 0) s.story = 1; } s.talkOn = false; s.did = {}; for (const k of GROUP_IDS) s.push[k] *= .35; const again = g.extra.story && s.story === 0; s.vote = this.at(again ? CAMPAIGN + 1 : s.boss ? this.sunday() : TERM, POLLS); s.agenda = s.agenda.filter(q => !q.by || this.seat(q.by)); s.rival = this.challenger();
+    s.last = B; s.out = !won && !this.me; if (!won && this.me) { s.boss = { name: s.rival.name, party: s.rival.party, since: g.clock }; s.vows = []; this.fill(seats); } if (won) { if (this.me) this.oath(); s.inf = clamp(s.inf + 25, 0, 100); if (s.story === 0) s.story = 1; } s.talkOn = false; s.did = {}; for (const k of GROUP_IDS) s.push[k] *= .35; const again = g.extra.story && s.story === 0; s.vote = this.at(again ? CAMPAIGN + 1 : s.boss ? this.sunday() : TERM, POLLS); s.agenda = s.agenda.filter(q => !q.by || this.seat(q.by)); s.rival = this.challenger();
     this.news.push({ t: 'ballot', b: B }); g.say(won ? 'jo' : 'baj', won ? `Megnyerted a választást ${Math.round(a * 100)} százalékkal.` : `${B.rival} nyerte a választást. ${again ? 'Az eredmény szoros, megismétlik.' : 'A következőig ellenzékből dolgozol.'}`, { who: 'Révi Hírlap' });
   }
 }

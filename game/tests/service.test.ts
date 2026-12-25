@@ -51,7 +51,7 @@ describe('regional lines', () => {
     const h = Game.load(g.save()), k = [...h.tr.allLines()].find(q => h.tr.regional(q))!; expect(h.tr.regional(k) && k.ok).toBe(true); expect(h.region).toBeCloseTo(g.region); g.dropLine(l); expect([...g.tr.allStops()].some(s => s.ext)).toBe(false);
   }, 60000);
   it('trains need a track from the station to the map edge', () => {
-    const g = fresh(), a = g.net.snap(-1080, -560, 0), b = g.net.snap(-700, -560, 0); g.buildRoad(g.net.plan(a, b, -890, -560, ROAD.vasut2)); const c = g.net.snap(-760, 40, 0), d = g.net.snap(-740, -488, 0), r = g.net.plan(c, d, -790, -200, ROAD.gyujto); expect(g.buildRoad(r), r.why).toBe(true); const e = g.net.snap(-740, -488, 0), f = g.net.snap(-1000, -488, 0), q = g.net.plan(e, f, -870, -488, ROAD.gyujto); expect(g.buildRoad(q), q.why).toBe(true);
+    const g = fresh(), a = g.net.snap(-1080, -560, 0), b = g.net.snap(-700, -560, 0); g.buildRoad(g.net.plan(a, b, -890, -560, ROAD.vasut2)); for (const b of [...g.all()]) if (Math.abs(b.x + 760) < 90 && b.z < 60) g.remove(b.id); const c = g.net.snap(-760, 40, 0), d = g.net.snap(-740, -488, 0), r = g.net.plan(c, d, -790, -200, ROAD.gyujto); expect(g.buildRoad(r), r.why).toBe(true); const e = g.net.snap(-740, -488, 0), f = g.net.snap(-1000, -488, 0), q = g.net.plan(e, f, -870, -488, ROAD.gyujto); expect(g.buildRoad(q), q.why).toBe(true);
     near(g, 'vasutallomas', -870, -515, 200); const l = line(g.newRegional('vonat')); expect(l.ok).toBe(true); for (let i = 0; i < 40; i++) g.step(); expect(l.riders).toBeGreaterThan(1);
   }, 60000);
 });

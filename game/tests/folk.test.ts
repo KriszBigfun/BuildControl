@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { town } from '../src/sim/demo';
+import { SAMPLE, town } from '../src/sim/demo';
 import { DEF } from '../src/data/buildings';
 import { Game } from '../src/sim/game';
 import { ACTS, LIFE, type Folk } from '../src/sim/folk';
@@ -7,7 +7,7 @@ import { look } from '../src/render/looks';
 import { PACE } from '../src/sim/clock';
 
 let g: Game, F: Folk; const days = (n: number) => { for (let i = 0; i < 24 * PACE * n; i++) { g.clock += 1 / PACE; if (i % PACE === 0) F.tick(); } };
-beforeAll(() => { g = new Game('folyo', 2031); town(g, 42); F = g.folk; });
+beforeAll(() => { g = new Game('folyo', SAMPLE.seed); town(g, SAMPLE.months); F = g.folk; });
 
 describe('residents', () => {
   it('are a sample of the town with homes, families and jobs', () => {

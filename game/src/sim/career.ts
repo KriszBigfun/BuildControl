@@ -4,7 +4,7 @@ import { DEF } from '../data/buildings';
 import { POLICY } from '../data/rules';
 import type { Look, Sex } from '../render/looks';
 import { CALM, dayOf, hourOf, stamp } from './clock';
-import { AXES, AXIS, Council, GROUP_IDS, ME, PARTIES, PEOPLE, type Act as Law, type Axis, type Group, type Lean, type Motion } from './council';
+import { AXES, AXIS, Council, GROWTH, jams, GROUP_IDS, ME, PARTIES, PEOPLE, type Act as Law, type Axis, type Group, type Lean, type Motion } from './council';
 import type { Act, Citizen, Item } from './folk';
 import { town } from './demo';
 import { Game, type Bld } from './game';
@@ -24,14 +24,19 @@ export const PROFS: Record<Prof, { name: string; at: (id: string, cat: string) =
 };
 export interface Me { id: number; name: string; sex: Sex; age: number; look: Look; trait: Trait; prof: Prof }
 export interface MyParty { name: string; short: string; color: string; sym: string; idea: string; lean: Record<Axis, number> }
+/** How one spends the working day. */
+export type Shift = 'hajt' | 'beszel' | 'figyel';
+export const SHIFTS: Record<Shift, { name: string; text: string; icon: string }> = {
+  beszel: { name: 'Beszélgetek', text: 'Naponta kicsit többen ismernek', icon: 'message-circle' }, hajt: { name: 'Hajtok', text: 'Harmadával több fizetés', icon: 'coins' }, figyel: { name: 'Tanulok', text: 'Naponta +0,3 szakértelem', icon: 'book-open' },
+};
 export type Stage = 'dolgozo' | 'part' | 'ellenzek' | 'polgar';
 export interface Todo { day: number; i: number; id: string; arg?: number; topic?: string }
 export interface Ask { id: string; who: number }
 export interface State {
   stage: Stage; /** How many have heard of you and how many trust you, 0 to 100. */ known: number; trust: number; /** Own money in thousands. */ purse: number; lore: number; speech: number; members: number[]; todo: Todo[]; did: Record<string, number>; sign?: { topic: string; n: number; need: number }; won: number; log: [number, string][];
-  ask?: Ask; asked: string[]; paid: number; h: number; since: number; seed: number; hall?: boolean; /** Highest stage so far. */ top?: Stage;
+  ask?: Ask; asked: string[]; paid: number; h: number; since: number; seed: number; hall?: boolean; /** How the working day is spent. */ shift?: Shift; /** People in town this morning. */ pop?: number; /** Highest stage so far. */ top?: Stage;
 }
-export type News = { t: 'did'; text: string; good: boolean } | { t: 'ask' } | { t: 'stage'; stage: Stage; back?: boolean };
+export type News = { t: 'did'; text: string; good: boolean } | { t: 'ask' } | { t: 'free' } | { t: 'stage'; stage: Stage; back?: boolean };
 
 const clamp = (v: number, a = 0, b = 100) => v < a ? a : v > b ? b : v;
 /** What the groups of voters expect from a programme. */
@@ -53,9 +58,9 @@ export const served = (g: Game, i: number) => { let s = 0, n = 0; for (const b o
 export function topics(g: Game): Topic[] {
   const h = last(g), on = (id: string) => g.policies.includes(id), L: Topic[] = [], add = (id: string, name: string, text: string, axis: Axis, bad: number, law?: Law) => { if (bad > .08) L.push({ id, name, text, axis, bad: Math.min(1, bad), law }); }, build = (id: string): Law | undefined => g.open(DEF[id].unlock) ? { t: 'build', id } : undefined, pol = (id: string): Law | undefined => on(id) || !g.open(POLICY[id].unlock) ? undefined : { t: 'policy', id, on: true };
   add('orvos', 'Kevés az orvos', 'Sokan messze laknak a rendelőtől.', 'szoc', (.8 - served(g, 2)) * 1.4, build(g.pop > 6000 ? 'korhaz' : 'rendelo')); add('iskola', 'Kevés az iskola', 'Nem minden gyereknek jut hely a közelben.', 'szoc', (.8 - served(g, 3)) * 1.4, build(g.pop > 400 ? 'altalanos' : 'ovoda')); add('park', 'Nincs elég park', 'Beton van, árnyék nincs.', 'zold', (.75 - served(g, 6)) * 1.2, build(g.pop > 1500 ? 'varosipark' : 'kispark'));
-  add('levego', 'Rossz a levegő', 'Az üzemek felől száll a füst.', 'zold', ((h?.pol ?? 0) - 5) / 24, pol('filterek') ?? pol('fasitas')); add('dugo', 'Áll a forgalom', 'Reggelente nem lehet haladni.', 'kozl', ((h?.traffic ?? 0) - .25) * 1.5, pol('dugodij') ?? pol('berlet')); add('munka', 'Kevés a munka', 'Egyre többen keresnek állást.', 'gazd', (g.unemp - .04) * 5, pol('kisvall') ?? pol('iparpart'));
-  add('bunozes', 'Rossz a közbiztonság', 'Sokan félnek este hazamenni.', 'rend', ((h?.crime ?? 0) - 6) / 24, pol('szomszedok') ?? build('rendorors')); add('ado', 'Magas az adó', `A lakossági adó ${g.tax.R}%.`, 'gazd', (g.tax.R - 8) * .2, g.tax.R > 2 ? { t: 'tax', k: 'R', v: g.tax.R - 1 } : undefined); add('zaj', 'Zajos az éjszaka', 'Este sem lehet nyitva az ablak.', 'rend', g.pop > 1500 ? .3 : .12, pol('csend'));
-  add('busz', 'Ritkán jön a busz', 'Aki nem autózik, az gyalogol.', 'kozl', g.pop > 900 ? (.16 - (g.share?.tomeg ?? 0)) * 4 : 0, pol('berlet') ?? pol('ingyenbkv')); add('bolcsode', 'Nincs bölcsőde', 'A szülők nem tudnak visszamenni dolgozni.', 'szoc', .3, pol('bolcsode')); const w = (g.extra.office as { waste?: number } | undefined)?.waste ?? -999; add('pazarlas', 'Pazarol a városháza', 'Olyasmire költenek, amit senki sem kért.', 'sporol', g.clock - w < 48 && g.pop > 2000 ? .7 : .1);
+  add('levego', 'Rossz a levegő', 'Az üzemek felől száll a füst.', 'zold', ((h?.pol ?? 0) - 5) / 24, pol('filterek') ?? pol('fasitas')); add('dugo', 'Áll a forgalom', 'Reggelente nem lehet haladni.', 'kozl', (jams(g) - .25) * 1.5, pol('dugodij') ?? pol('berlet')); add('munka', 'Kevés a munka', 'Egyre többen keresnek állást.', 'gazd', (g.unemp - .04) * 5, pol('kisvall') ?? pol('iparpart'));
+  add('bunozes', 'Rossz a közbiztonság', 'Sokan félnek este hazamenni.', 'rend', ((h?.crime ?? 0) - 6) / 24, pol('szomszedok') ?? build('rendorors')); add('ado', 'Magas az adó', `A lakossági adó ${g.tax.R}%.`, 'gazd', (g.tax.R - 8) * .2, g.tax.R > 2 ? { t: 'tax', k: 'R', v: g.tax.R - 1 } : undefined); add('zaj', 'Zajos az éjszaka', 'Este sem lehet nyitva az ablak.', 'rend', on('csend') ? 0 : g.pop > 1500 ? .3 : .12, pol('csend'));
+  add('busz', 'Ritkán jön a busz', 'Aki nem autózik, az gyalogol.', 'kozl', g.pop > 900 ? (.16 - (g.share?.tomeg ?? 0)) * 4 : 0, pol('berlet') ?? pol('ingyenbkv')); add('bolcsode', 'Nincs bölcsőde', 'A szülők nem tudnak visszamenni dolgozni.', 'szoc', on('bolcsode') ? 0 : .3, pol('bolcsode')); const w = (g.extra.office as { waste?: number } | undefined)?.waste ?? -999; add('pazarlas', 'Pazarol a városháza', 'Olyasmire költenek, amit senki sem kért.', 'sporol', g.clock - w < 48 && g.pop > 2000 ? .7 : .1);
   return L.sort((a, b) => b.bad - a.bad);
 }
 
@@ -88,6 +93,15 @@ export const ASKS: Record<string, { text: string; /** Who asks, when it is not j
   neni: { text: 'Az unokám külföldön él, én meg nem értem ezt a hivatali papírt. Megnéznéd?', age: [64, 99], o: [{ t: 'Üljünk le, végigmegyünk rajta.', hint: 'bizalom, nyugdíjasok +', trust: 3, push: { nyugdij: 3 }, lore: .4, reply: 'Másfél óra volt és három pogácsa. A papír is meglett.' }, { t: 'Elkísérem a hivatalba.', hint: 'ismertség, bizalom', trust: 2, known: 2, push: { nyugdij: 2 }, reply: 'Az ügyintéző meglepődött. Aztán elintézte.' }] },
   sztrajk: { text: 'Az üzemben túlóráztatnak, de nem fizetik. Mellénk állsz?', who: ['', 'üzemi munkás'], age: [20, 62], when: (g, s) => g.jobs > 300 && s.stage !== 'polgar', o: [{ t: 'Ott leszek a kapuban.', hint: 'munkások +, vállalkozók −', known: 4, trust: 1, push: { munkas: 6, vallal: -5 }, reply: 'Három nap után fizettek. Sokan megjegyezték, ki állt ott.' }, { t: 'Megpróbálok közvetíteni.', hint: 'mindkét oldal egy kicsit', known: 2, trust: 2, push: { munkas: 2, vallal: 2 }, reply: 'A kifizetés felét azonnal, a másikat pénteken. Senki sem örült, de aláírták.' }] },
   ellenfel: { text: 'A polgármester embere vagyok. Van egy szép állás a hivatalban. Persze akkor kevesebbet kellene beszélnie.', who: ['', 'a polgármester munkatársa'], age: [28, 62], when: (_, s) => s.stage === 'part' || s.stage === 'ellenzek', o: [{ t: 'Köszönöm, inkább beszélek.', hint: 'bizalom, ismertség', trust: 4, known: 3, reply: 'Este már a kocsmában is ezt mesélték.' }, { t: 'Gondolkodom rajta.', hint: '+60 E Ft, bizalom −', purse: 60, trust: -6, reply: 'Valaki látott titeket a kávézóban.' }] },
+  macska: { text: 'Fent ragadt a macskám a villanyoszlopon. A tűzoltók szerint majd lejön magától. Te mit gondolsz?', o: [{ t: 'Hozok létrát.', hint: 'bizalom', trust: 3, known: 1, reply: 'Lejött. Az utolsó két métert egyedül, sértődötten.' }, { t: 'Kiteszünk alá egy tál halat.', hint: 'szakértelem', lore: .3, trust: 1, reply: 'Negyedóra alatt lent volt. Ezt azóta többen elmesélték.' }] },
+  tabor: { text: 'Nincs, aki nyáron vigyázzon a gyerekekre. Szerinted kinek a dolga ez?', age: [26, 48], o: [{ t: 'A városé. Legyen nyári tábor.', hint: 'családok +', known: 2, push: { csalad: 4, vallal: -1 }, reply: 'Hét szülő írta fel a nevét egy papírra. Kezdetnek jó.' }, { t: 'Szervezzük meg mi, felváltva.', hint: 'bizalom, családok +', trust: 3, push: { csalad: 2 }, reply: 'Megvan a beosztás. Neked a szerda jutott.' }] },
+  bolt: { text: 'Bezár a sarki bolt, mert kevesen járnak ide. Mit mondjak a vevőknek?', who: ['', 'boltos'], age: [30, 66], o: [{ t: 'Hogy itt vásároljanak. Kiírom a kapunkra is.', hint: 'vállalkozók +, nyugdíjasok +', known: 1, push: { vallal: 3, nyugdij: 2 }, reply: 'Kitartott még egy szezont. Aztán még egyet.' }, { t: 'Hogy az üzlet az üzlet.', hint: 'vállalkozók +, bizalom −', trust: -1, push: { vallal: 4, nyugdij: -2 }, reply: 'Őszinte voltál. A néniknek ez nem tetszett.' }, { t: 'Vegyük meg közösen!', hint: '40 E Ft, bizalom', purse: -40, trust: 6, known: 2, reply: 'Tizenegy tulajdonosa van a boltnak. Az egyik te vagy.' }] },
+  kutya: { text: 'A park tele van kutyapiszokkal. Kinek szóljak?', o: [{ t: 'Kiteszek zacskókat a bejárathoz.', hint: '6 E Ft, bizalom', purse: -6, trust: 3, known: 1, reply: 'Két hét alatt elfogyott mind. Ez jó hír.' }, { t: 'Bírságolni kell.', hint: 'nyugdíjasok +, fiatalok −', known: 2, push: { nyugdij: 3, fiatal: -2 }, reply: 'A kutyások egy része azóta átmegy a túloldalra, ha meglát.' }] },
+  plakat: { text: 'Valaki bajuszt rajzolt a polgármester plakátjára. Azt mondják, te voltál.', when: (_, s) => s.stage !== 'dolgozo', o: [{ t: 'Nem én voltam, de megkeresem, ki volt.', hint: 'bizalom', trust: 2, reply: 'Egy tizenhárom éves volt. Bocsánatot kért, majd megmutatta a többit is.' }, { t: 'Nem én voltam. De jól áll neki.', hint: 'fiatalok +, ismertség', known: 3, push: { fiatal: 3, nyugdij: -2 }, reply: 'Ezt idézte a lap. A bajusz maradt.' }] },
+  arviz: { text: 'Beázott a könyvtár pincéje. Holnap reggelig ki kell hordani a könyveket. Jössz?', o: [{ t: 'Megyek, és hívok másokat is.', hint: 'bizalom, ismertség', trust: 3, known: 3, reply: 'Huszonketten álltatok láncba. Hajnalra minden könyv fent volt.' }, { t: 'Holnap dolgozom, de küldök pénzt szárítóra.', hint: '20 E Ft, bizalom', purse: -20, trust: 2, reply: 'Három ventilátor lett belőle.' }] },
+  busz2: { text: 'Az orrom előtt ment el a busz, pedig integettem. Ez így normális?', o: [{ t: 'Menjünk, beszéljünk a sofőrökkel.', hint: 'bizalom, szakértelem', trust: 2, lore: .4, push: { munkas: 2 }, reply: 'Kiderült, hogy két perc alatt kell átérniük a városon. Nem rajtuk múlik.' }, { t: 'Írok a hivatalnak.', hint: 'ismertség', known: 2, reply: 'Választ kaptál. Azt írták, hogy válaszolni fognak.' }] },
+  torony: { text: 'Tízemeletes házat terveznek a kertünk mellé. Te melyik oldalon állsz?', age: [34, 90], when: g => g.pop > 1500, o: [{ t: 'Valahol lakniuk kell az embereknek.', hint: 'fiatalok +, vállalkozók +, nyugdíjasok −', known: 2, push: { fiatal: 3, vallal: 2, nyugdij: -4 }, reply: 'Nem ezt akarta hallani. De megköszönte, hogy megmondtad.' }, { t: 'Négy emelet elég lenne.', hint: 'bizalom', trust: 2, push: { csalad: 2, vallal: -1 }, reply: 'Hat lett belőle. Mindenki felháborodott egy kicsit, tehát jó kompromisszum.' }] },
+  haver: { text: 'Emlékszel rám? Egy osztályba jártunk. Hallom, viszed valamire. El tudnál intézni nekem valamit?', age: [24, 60], when: (_, s) => s.known > 25, o: [{ t: 'Segítek megírni a kérelmet, a többi a hivatalé.', hint: 'bizalom', trust: 3, reply: 'Két hét múlva megkapta, amit kért. Szabályosan.' }, { t: 'Szólok pár embernek.', hint: 'ismertség, bizalom −', known: 3, trust: -4, reply: 'Elintéződött. Aztán az is, hogy mindenki tudjon róla.' }] },
 };
 
 export class Career {
@@ -120,8 +134,18 @@ export class Career {
   tick() {
     const g = this.g, s = this.s; if (!s || g.over) return; if (this.boss) { this.office ??= new Office(g); this.office.step(); } const h = Math.floor(g.clock); if (h === s.h) return; s.h = h; const day = dayOf(g.clock), me = this.me!;
     for (const q of s.todo.filter(q => q.day * 24 + slots(q.day, me.trait)[q.i] + LAST <= g.clock)) { s.todo = s.todo.filter(o => o !== q); this.settle(q); } if (!this.citizen) g.folk.settle(me, this.where(me.prof)); else if (!this.citizen.job && this.where(me.prof).length) { g.folk.settle(me, this.where(me.prof)); this.note('Új munkahelyed lett'); }
-    if (h % 24 === 5 && s.paid < day) { s.paid = day; if (day % 7 < 5 && this.boss && this.citizen?.job) s.purse += PROFS[me.prof].pay; s.purse += s.members.length * 2; s.members = s.members.filter(i => g.folk.get(i)); s.known = Math.max(0, s.known - s.known * .006); }
-    if (h % 24 === 7 && !s.ask && day % 2 === 0 && this.boss) this.wonder(); this.rise();
+    if (h % 24 === 5 && s.paid < day) { s.paid = day; if (day % 7 < 5 && this.boss && this.citizen?.job) s.purse += PROFS[me.prof].pay; s.purse += s.members.length * 2; s.members = s.members.filter(i => g.folk.get(i)); // newcomers have not heard of you yet, and your members spread the word
+      s.known *= .994 * (1 - .55 * Math.max(0, 1 - (s.pop ?? g.pop) / Math.max(1, g.pop))); s.pop = g.pop; this.gain(Math.min(1.4, s.members.length * .12), 0); if (s.known > 9 && s.members.length < this.limit() && s.members.length < 12 && this.rnd() < (s.known + s.trust) / 230) this.volunteer(); }
+    if (h % 24 === 12 && day % 7 < 5 && this.boss && this.citizen?.job) this.lunch();
+    if (h % 24 === (day % 7 > 4 ? [8, 13] : [15, 14, 16, 15, 14])[(day * 3 + g.seed) % (day % 7 > 4 ? 2 : 5)] && !s.ask && this.boss) this.wonder(); this.rise();
+    // the working day is over, or the weekend has begun, and nothing is planned for it
+    if (h % 24 === (day % 7 < 5 ? 16 : 8) && this.boss && !s.todo.some(q => q.day === day)) this.news.push({ t: 'free' });
+  }
+  /** Half of the working day is over: what it has brought. */
+  private lunch() {
+    const s = this.s!, me = this.me!, k = s.shift ?? 'beszel', T = this.one(topics(this.g).slice(0, 4)), say = (text: string) => { this.note(text); this.news.push({ t: 'did', text, good: true }); };
+    if (k === 'hajt') { const v = Math.round(PROFS[me.prof].pay / 3); s.purse += v; say(`Ma ráhajtottál a munkára, ${v} E Ft a prémium.`); } else if (k === 'figyel') { s.lore = Math.min(10, s.lore + (me.trait === 'eles' ? .6 : .3)); say(this.one(['Ebéd közben átrágtad a város költségvetését.', 'A szünetben elolvastad a tegnapi ülés jegyzőkönyvét.', 'Egy kollégád elmagyarázta, hogyan készül egy rendelet.'])); }
+    else { this.gain(1.2, .4); say(T ? this.one([`Ebédnél erről beszélt mindenki: ${T.name.toLowerCase()}.`, `Egy kollégád szerint valakinek végre szólnia kellene: ${T.name.toLowerCase()}.`, `A büfénél megkérdezték, mit gondolsz: ${T.name.toLowerCase()}.`]) : 'Ebédnél jót beszélgettetek.'); }
   }
   /** The stage follows from what has been reached. */
   private rise() { const s = this.s!, q = this.c.s, now: Stage = !this.party ? 'dolgozo' : !q ? 'part' : !q.boss ? 'polgar' : this.c.seated ? 'ellenzek' : 'part'; if (now === s.stage) return; const order: Stage[] = ['dolgozo', 'part', 'ellenzek', 'polgar'], back = order.indexOf(now) < order.indexOf(s.stage); s.stage = now; if (now === 'polgar') { s.todo = []; const o = g0(this.g); if (o) o.jobs = []; } if (!back && order.indexOf(now) > order.indexOf(s.top ?? 'dolgozo')) s.top = now; this.g.folk.forget(this.me!.id); this.news.push({ t: 'stage', stage: now, back }); }
@@ -129,7 +153,7 @@ export class Career {
   answer(i: number): string { const s = this.s!, a = s.ask && ASKS[s.ask.id].o[i]; if (!a) return ''; s.ask = undefined; this.gain(a.known ?? 0, a.trust ?? 0); s.purse = Math.max(0, s.purse + (a.purse ?? 0)); s.lore = Math.min(10, s.lore + (a.lore ?? 0)); this.push(a.push); return a.reply; }
   private push(p?: Partial<Record<Group, number>>) { const q = this.c.s; if (q && p) for (const [k, v] of Object.entries(p)) q.push[k as Group] += v; }
   /** Being known grows slower the more people know you already. */
-  gain(known: number, trust: number) { const s = this.s!, t = this.me?.trait; s.known = clamp(s.known + (known > 0 ? known * (t === 'beszedes' ? 1.34 : 1) * (1 - s.known / 115) : known)); s.trust = clamp(s.trust + (trust > 0 ? trust * (t === 'megbizhato' ? 1.34 : 1) * (1 - s.trust / 125) : trust)); }
+  gain(known: number, trust: number) { const s = this.s!, t = this.me?.trait; s.known = clamp(s.known + (known > 0 ? known * (t === 'beszedes' ? 1.34 : 1) * (1 - s.known / 104) : known)); s.trust = clamp(s.trust + (trust > 0 ? trust * (t === 'megbizhato' ? 1.34 : 1) * (1 - s.trust / 104) : trust)); }
   note(text: string) { const s = this.s!; s.log.unshift([Math.floor(this.g.clock), text]); s.log.length = Math.min(14, s.log.length); }
 
   // ---- free time -----------------------------------------------------------------------------
@@ -157,9 +181,11 @@ export class Career {
     else if (q.id === 'tag') this.recruit(q.arg, rest); void D;
   }
   /** How much somebody would like to join, 0 to 1. */
-  likes(c: Citizen): number { const s = this.s!, h = this.g.folk.habit(c), L = this.party?.lean, a = L ? L[h.care] ?? 0 : .6; return clamp((.24 + s.trust * .005 + s.known * .002 + a * .2 + (h.social - .5) * .25) * 100, 3, 95) / 100; }
+  likes(c: Citizen): number { const s = this.s!, h = this.g.folk.habit(c), L = this.party?.lean, a = L ? L[h.care] ?? 0 : .6; return clamp((.3 + s.trust * .005 + s.known * .002 + a * .2 + (h.social - .5) * .25) * 100, 3, 95) / 100; }
   /** People worth asking, the most promising first. */
   prospects(n = 5): Citizen[] { const s = this.s!, F = this.g.folk, d = dayOf(this.g.clock); return F.s.L.filter(c => c.id !== this.me!.id && F.age(c) >= 18 && !s.members.includes(c.id) && d - (s.did[`n${c.id}`] ?? -9) > 3 && !s.todo.some(q => q.arg === c.id)).sort((a, b) => this.likes(b) - this.likes(a)).slice(0, n); }
+  /** Somebody who has heard good things turns up on their own. */
+  private volunteer() { const s = this.s!, c = this.prospects(4)[1]; if (!c) return; s.members.push(c.id); this.g.folk.mark(c, this.party ? `Belépett a pártba: ${this.party.name}` : `Segít neki: ${this.me!.name}`); const text = `${c.name} magától keresett meg, és melléd állt.`; this.note(text); this.news.push({ t: 'did', text, good: true }); }
   private recruit(id: number | undefined, rest: number) { const s = this.s!, F = this.g.folk, c = F.get(id) ?? this.prospects(1)[0], say = (text: string, good: boolean) => { this.note(text); this.news.push({ t: 'did', text, good }); }; if (!c) { say('Senkit sem találtál otthon.', false); return; } if (this.rnd() < this.likes(c) * rest + .12) { s.members.push(c.id); this.gain(1.2, .6); F.mark(c, this.party ? `Belépett a pártba: ${this.party.name}` : `Segít neki: ${this.me!.name}`); say(`${c.name} melléd állt. Fontos neki: ${AXIS[F.habit(c).care]}.`, true); } else { s.did[`n${c.id}`] = dayOf(this.g.clock); say(`${c.name} meghallgatott, de most nemet mondott.`, false); } }
 
   // ---- the party -------------------------------------------------------------------------------
@@ -175,31 +201,31 @@ export class Career {
   /** The player's own motion as a councillor; what one has learnt helps to put it well. */
   propose(law: Law): { why?: string; m?: Motion } { const c = this.c, why = c.bar(law); if (why) return { why }; const m = c.bring(law, '', ME); if (!m) return { why: 'Ez már napirenden van' }; m.people = this.s!.lore * .035; c.s!.day = dayOf(this.g.clock); return { m }; }
   /** A councillor's own vote shows whether they mean what the party says. */
-  voted(m: Motion, v: 1 | 0 | -1) { const s = this.s; if (!s || !m.by || !v || !this.party) return; const w = this.c.wish(m); if (w) this.gain(.8, w === v ? 1.1 : -2.4); }
+  voted(m: Motion, v: 1 | 0 | -1) { const s = this.s; if (!s || !m.by || !v || !this.party) return; const w = this.c.wish(m); if (w) this.gain(.4, w === v ? .7 : -2.4); }
   /** The council has decided on something the player brought in. */
-  decided(ok: boolean, title: string) { const s = this.s; if (!s) return; if (ok) { s.won++; this.gain(5, 4); this.note(`Elfogadták a javaslatodat: ${title}`); } else { this.gain(2, .6); this.note(`Leszavazták a javaslatodat: ${title}`); } }
+  decided(ok: boolean, title: string) { const s = this.s; if (!s) return; if (ok) { const q = 1 / (1 + s.won++ * .2); this.gain(3.5 * q, 3.5 * q); this.note(`Elfogadták a javaslatodat: ${title}`); } else { this.gain(1.5, .5); this.note(`Leszavazták a javaslatodat: ${title}`); } }
   /** How many of a group would vote for the player, 0 to 1. */
   appeal(k: Group): number { const s = this.s!, q = this.c.s, p = this.party; if (!p) return 0; const K = s.known / 100; return clamp(K ** .75 * (.22 + .62 * s.trust / 100 + .2 * fit(p.lean, k) + .04 * s.speech / 10) + (q?.push[k] ?? 0) / 100 * (.35 + K), .005, .9); }
 
   // ---- goals ---------------------------------------------------------------------------------------
   goals(): { small: string; title: string; L: { text: string; now: number; need: number; go: string }[] } {
-    const s = this.s!, q = this.c.s; if (s.stage === 'dolgozo') return { small: '1. Városlakó', title: 'Alapíts pártot', L: this.needs() };
+    const s = this.s!, q = this.c.s, [a, b] = q ? this.c.race() : [0, 0]; if (s.stage === 'dolgozo') return { small: '1. Városlakó', title: 'Alapíts pártot', L: this.needs() };
     if (s.stage === 'part') return { small: '2. Pártalapító', title: 'Juss be a testületbe', L: [{ text: 'Ismerjenek meg többen', now: Math.floor(s.known), need: 30, go: 'panel:napom' }, { text: 'Nőjön a párt', now: s.members.length, need: 6, go: 'panel:partom' }, { text: 'Szerezz mandátumot vasárnap', now: 0, need: 1, go: 'panel:hivatal/kampany' }] };
-    if (s.stage === 'ellenzek') return { small: '3. Ellenzéki képviselő', title: 'Legyél polgármester', L: [{ text: 'Fogadják el két javaslatodat', now: s.won, need: 2, go: 'panel:hivatal' }, { text: 'Ismerjenek meg a városban', now: Math.floor(s.known), need: 60, go: 'panel:napom' }, { text: 'Bízzanak benned', now: Math.floor(s.trust), need: 60, go: 'panel:napom' }, { text: 'Nyerd meg a választást', now: 0, need: 1, go: 'panel:hivatal/kampany' }] };
-    return { small: '4. Polgármester', title: 'Vezesd a várost', L: [{ text: 'Maradj népszerű', now: Math.round(this.c.race()[0] * 100), need: 50, go: 'panel:hivatal/kampany' }, { text: 'Teljesítsd, amit ígértél', now: q ? q.vows.length ? 0 : 1 : 1, need: 1, go: 'panel:hivatal/kampany' }] };
+    if (s.stage === 'ellenzek') return { small: '3. Ellenzéki képviselő', title: 'Legyél polgármester', L: [{ text: 'Fogadják el két javaslatodat', now: s.won, need: 2, go: 'panel:hivatal' }, { text: 'Ismerjenek meg a városban', now: Math.floor(s.known), need: 65, go: 'panel:napom' }, { text: 'Bízzanak benned', now: Math.floor(s.trust), need: 70, go: 'panel:napom' }, { text: 'Előzd meg a polgármestert', now: Math.round(a * 100), need: Math.max(2, Math.round(b * 100)), go: 'panel:hivatal/kampany' }] };
+    return { small: '4. Polgármester', title: 'Vezesd a várost', L: [{ text: 'Maradj népszerű', now: Math.round(this.c.race()[0] * 100), need: 50, go: 'panel:hivatal/kampany' }, ...(q?.term ? [{ text: 'Nőjön a város', now: Math.round(this.g.pop), need: Math.round(q.term.pop * (1 + GROWTH)), go: 'tray:ovezet' }] : []), { text: 'Teljesítsd, amit ígértél', now: q ? q.vows.length ? 0 : 1 : 1, need: 1, go: 'panel:hivatal/kampany' }] };
   }
   /** What the character does on a day: work, what is in the diary, and home in between. */
   day(c: Citizen, day: number, base: Item[]): Item[] {
     const s = this.s, me = this.me!, S = slots(day, me.trait), L: Item[] = base.filter(q => q.act === 'alszik' && q.from < 5).slice(0, 1), wd = day % 7 < 5, put = (from: number, act: Act, at: number, say?: string) => L.push({ from: Math.max(from, (L[L.length - 1]?.from ?? 0) + .05), act: at || act === 'alszik' || act === 'otthon' ? act : 'otthon', at: at || c.home, say }); if (!L.length) put(0, 'alszik', c.home); put(6.4, 'otthon', c.home);
     if (!s || s.stage === 'polgar') { const h = this.find(id => id === 'varoshaza') || c.job; if (wd || c.job) put(8.2, 'munka', h); put(wd ? 17.2 : 13, 'otthon', c.home); } else if (wd && c.job) { put(7.6, 'munka', c.job); put(16.1, 'otthon', c.home); }
     if (s?.stage === 'ellenzek' && wd && this.c.seated) { const h = this.find(id => id === 'varoshaza'); if (h && L.some(q => q.act === 'munka')) { L.length = 2; put(9.6, 'program', h, 'A testületi ülésen van'); put(12.4, 'munka', c.job); put(16.1, 'otthon', c.home); } }
-    for (const q of s?.todo.filter(q => q.day === day) ?? []) { const D = DEEDS[q.id], at = q.id === 'tulora' ? c.job : q.id === 'tag' ? this.g.folk.get(q.arg)?.home ?? c.home : this.g.folk.place({ kave: 'kave', program: 'alap', iskola: 'kozep', seta: 'park', vasarlas: 'shop' }[D.act as string] ?? 'home', c); put(S[q.i], D.act, at || (D.act === 'otthon' ? c.home : this.g.folk.place('park', c)), D.say); put(S[q.i] + LAST, 'otthon', c.home); } put(22.4, 'alszik', c.home); return L;
+    for (const q of s?.todo.filter(q => q.day === day) ?? []) { const D = DEEDS[q.id], at = q.id === 'tulora' ? c.job : q.id === 'tag' ? this.g.folk.get(q.arg)?.home ?? c.home : this.g.folk.place({ kave: 'kave', program: 'alap', iskola: 'kozep', seta: 'park', vasarlas: 'shop' }[D.act as string] ?? 'home', c); put(S[q.i], D.act, at || (D.act === 'otthon' ? c.home : ['park', 'shop', 'kave'].map(k => this.g.folk.place(k, c)).find(Boolean) ?? (this.find(id => id === 'varoshaza') || c.job)), D.say); put(S[q.i] + LAST, 'otthon', c.home); } put(22.4, 'alszik', c.home); return L;
   }
   private find(f: (id: string) => boolean): number { for (const b of this.g.all()) if (b.built >= 1 && f(b.def)) return b.id; return 0; }
 }
 /** A new career in a living small town, early in the morning. */
 export function newLife(map: MapId, seed: number, me: Omit<Me, 'id'>, city: string): Game {
-  const g = new Game(map, seed); g.city = city; const o = Office.after(g, town(g, 14), true); g.pace = CALM; for (let i = 0; i < 900 && (hourOf(g.clock) < 6 || hourOf(g.clock) >= 7); i++) { o.step(); g.step(); } Career.begin(g, me, o); g.ev.length = 0; return g;
+  const g = new Game(map, seed); g.city = city; g.clock += 6 * 24; const o = Office.after(g, town(g, 14), true); g.pace = CALM; g.epidemic = g.boom = 0; for (let i = 0; i < 900 && (hourOf(g.clock) < 6 || hourOf(g.clock) >= 7); i++) { o.step(); g.step(); } Career.begin(g, me, o); g.ev.length = 0; return g;
 }
 const g0 = (g: Game) => g.extra.office as { jobs: unknown[] } | undefined;
 const diff = (a: Lean, b: Lean): Lean => Object.fromEntries(AXES.map(k => [k, (a[k] ?? 0) - (b[k] ?? 0)])) as Lean;

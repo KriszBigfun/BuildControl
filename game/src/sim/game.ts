@@ -87,10 +87,11 @@ export class Game {
     this.commit(); this.ev.length = 0; return { x, z: 40 };
   }
   emit(e: Event) { if (this.ev.length < 4000) this.ev.push(e); }
-  say(kind: Msg['kind'], text: string, o: { x?: number; z?: number; who?: string; key?: string; gap?: number } = {}) {
-    if (o.key) { if (this.day - (this.seen[o.key] ?? -999) < (o.gap ?? 45)) return; this.seen[o.key] = this.day; }
+  say(kind: Msg['kind'], text: string, o: { x?: number; z?: number; who?: string; key?: string; /** Hours before the same news may come again. */ gap?: number } = {}) {
+    if (o.key) { if (this.fresh(o.key, o.gap ?? 24)) return; this.seen[o.key] = this.clock; }
     const m: Msg = { day: this.day, at: this.clock, kind, text, who: o.who ?? (kind === 'polgar' ? NAMES[this.rand() * NAMES.length | 0] : undefined), x: o.x, z: o.z }; this.msgs.unshift(m); this.msgs.length = Math.min(60, this.msgs.length); this.emit({ t: 'msg', m });
   }
+  private fresh(key: string, gap: number) { return this.clock - (this.seen[key] ?? -999) < gap; }
   *all(): Generator<Bld> { for (const b of this.blds) if (b) yield b; }
   open(unlock: number) { return this.free || this.best >= unlock; }
 
@@ -402,7 +403,7 @@ export class Game {
     if (b.own || b.built < 1) return;
     // decline and growth
     const crit = !e || p < .5 || w < .5 || b.hap < 24; b.bad = Math.max(0, b.bad + (crit ? dt : -dt * 2));
-    if (!b.dead && b.bad > 75) { b.dead = true; b.pop = 0; b.work = 0; b.prob = ['elhagyott']; this.emit({ t: 'bld~', id: b.id }); this.say('baj', `Elhagyták: ${d.name}, ${this.street(b.e)}`, { x: b.x, z: b.z, key: 'dead', gap: 12 }); }
+    if (!b.dead && b.bad > 75) { b.dead = true; b.pop = 0; b.work = 0; b.prob = ['elhagyott']; this.emit({ t: 'bld~', id: b.id }); this.say('baj', `Elhagyták: ${d.name}, ${this.street(b.e)}`, { x: b.x, z: b.z, key: 'dead', gap: 6 }); }
     if (b.dead) { b.prob = ['elhagyott']; if (b.bad > 160 || b.bad < 1) { this.remove(b.id); this.vacancies(); } return; }
     if (!b.lock && b.level < 5 && b.age > 50) {
       const sv = (b.cov[0] + b.cov[1] + b.cov[2] + b.cov[3] + b.cov[6] + b.cov[8] + b.cov[9]) / 7, t = d.zone === 'I' || d.zone === 'A' ? 1 + b.eff * 1.3 + (b.cov[0] + b.cov[1]) * .6 + this.edu * .7 : d.zone === 'O' ? .6 + this.land[g] / 24 + this.edu * .8 : .7 + this.land[g] / 26 + sv * 1.3 + (b.hap - 55) / 45;
@@ -510,12 +511,12 @@ export class Game {
 
   // ---- events -----------------------------------------------------------------------------
   private happenings() {
-    const L = this.blds; for (let i = 0; i < 1 + L.length / 220; i++) { const b = L[this.rand() * L.length | 0]; if (b && b.built >= 1 && !b.fire && !b.dead && DEF[b.def].cat !== 'park' && this.pop > 150 && this.rand() < .012 * (1 - .75 * (b.cov[0] ?? 0)) * (1 + this.fx('fire', b.x, b.z)) * (DEF[b.def].cat === 'ipar' ? 2 : 1)) { b.fire = 1; this.emit({ t: 'fire', id: b.id }); this.say('baj', `Tűz ütött ki: ${b.name ?? DEF[b.def].name}, ${this.street(b.e)}`, { x: b.x, z: b.z }); } }
-    for (const b of this.all()) if (b.fire) { const c = b.cov[0] ?? 0; if (this.rand() < .1 + c * .75) { b.fire = 0; if (c > .3) this.say('jo', `A tűzoltók megfékezték a tüzet: ${DEF[b.def].name}`, { x: b.x, z: b.z, key: 'fireok', gap: 20 }); } else if ((b.fire += .18) > 2.4) { this.emit({ t: 'boom', x: b.x, z: b.z }); this.say('baj', `Porig égett: ${b.name ?? DEF[b.def].name}`, { x: b.x, z: b.z }); this.remove(b.id); this.vacancies(); } }
-    if (this.epidemic) { this.epidemic *= .975; if (this.epidemic < .05) { this.epidemic = 0; this.say('jo', 'Vége a járványnak, a kórházak fellélegezhetnek.'); } }
-    this.boom *= .992; this.mood += (1 - this.mood) * .02;
-    if (this.day % (this.pace * 10) === this.pace * 5 && this.pop > 800) { const r = this.rand(); if (r < .16) { this.epidemic = .5; this.say('baj', 'Influenzajárvány terjed. A jó egészségügyi ellátás most sokat ér.'); } else if (r < .34) { this.boom = 1; this.mood = 1.08; this.say('jo', 'Fellendülés: nő a kereslet és a fogyasztás.'); } else if (r < .5) { this.boom = -1; this.mood = .93; this.say('baj', 'Visszaesés: óvatosabban költenek az emberek.'); } else if (r < .68) { this.mood = 1.06; this.tourists *= 1.4; this.say('jo', 'Városi fesztivál! Megteltek az utcák és a szállások.'); } }
-    if (this.day % 7 === 3 && this.pop > 60) this.gossip();
+    const L = this.blds; for (let i = 0; i < 1 + L.length / 220; i++) { const b = L[this.rand() * L.length | 0]; if (b && b.built >= 1 && !b.fire && !b.dead && DEF[b.def].cat !== 'park' && this.pop > 150 && this.rand() < .0016 * (1 - .75 * (b.cov[0] ?? 0)) * (1 + this.fx('fire', b.x, b.z)) * (DEF[b.def].cat === 'ipar' ? 2 : 1)) { b.fire = 1; this.emit({ t: 'fire', id: b.id }); this.say('baj', `Tűz ütött ki: ${b.name ?? DEF[b.def].name}, ${this.street(b.e)}`, { x: b.x, z: b.z }); } }
+    for (const b of this.all()) if (b.fire) { const c = b.cov[0] ?? 0; if (this.rand() < .025 + c * .16) { b.fire = 0; if (c > .3) this.say('jo', `A tűzoltók megfékezték a tüzet: ${DEF[b.def].name}`, { x: b.x, z: b.z, key: 'fireok', gap: 8 }); } else if ((b.fire += .045) > 2.4) { this.emit({ t: 'boom', x: b.x, z: b.z }); this.say('baj', `Porig égett: ${b.name ?? DEF[b.def].name}`, { x: b.x, z: b.z }); this.remove(b.id); this.vacancies(); } }
+    if (this.epidemic) { this.epidemic *= .99; if (this.epidemic < .05) { this.epidemic = 0; this.say('jo', 'Vége a járványnak, a kórházak fellélegezhetnek.'); } }
+    this.boom *= .9967; this.mood += (1 - this.mood) * .0085;
+    if (this.day % (this.pace * 24) === this.pace * 5 && this.pop > 800) { const r = this.rand(); if (r < .16) { this.epidemic = .5; this.say('baj', 'Influenzajárvány terjed. A jó egészségügyi ellátás most sokat ér.'); } else if (r < .34) { this.boom = 1; this.mood = 1.08; this.say('jo', 'Fellendülés: nő a kereslet és a fogyasztás.'); } else if (r < .5) { this.boom = -1; this.mood = .93; this.say('baj', 'Visszaesés: óvatosabban költenek az emberek.'); } else if (r < .68) { this.mood = 1.06; this.tourists *= 1.4; this.say('jo', 'Városi fesztivál! Megteltek az utcák és a szállások.'); } }
+    const h = this.clock % 24; if (this.day % (this.pace * 3) === 3 && this.pop > 60 && h > 6.5 && h < 22) this.gossip();
   }
   private gossip() {
     const c: [boolean, string, string][] = [
@@ -523,8 +524,10 @@ export class Game {
       [this.unemp > .12, 'munka', 'Három hónapja keresek munkát. Nyílik itt valaha új cég?'], [this.unemp < .02 && this.pop > 300, 'sok', 'Két állásajánlatom is van. Ennyi munkahely, de ki fog itt dolgozni?'], [this.commute > 28, 'dugo', `Ma ${Math.round(this.commute)} percet utaztam. Hangoskönyvben már a harmadik kötetnél tartok.`],
       [this.tax.R > 12, 'ado', 'Ekkora adó mellett már a macskám is számlát kér.'], [this.tax.R < 7, 'ado2', 'Alacsony az adó. Gyanús. De nem panaszkodom.'], [this.share.tomeg > .2, 'bkv', 'Eladtam az autót, a járat pontosabb, mint a sógorom.'], [this.hap > 72, 'jo', 'Reggel a parkban ittam a kávémat. Jó itt élni.'],
       [this.edu < .7 && this.pop > 400, 'isk', 'Jó lenne egy közeli iskola, a gyerek már a kutyát tanítja számolni.'], [this.tourists > 200, 'tur', 'Turisták kérdezték, merre van a főtér. Büszkén mutattam.'], [this.crime.some(v => v > 45), 'bun', 'Elvitték a biciklimet. Harmadszor. Ugyanazt.'], [this.epidemic > .2, 'jarv', 'Az egész lépcsőház köhög. Rendelő kellene a közelbe.'],
+      [this.hap > 66, 'jo2', 'Átköszöntek a szomszédok egy tál süteménnyel. Mi a receptet kértük el.'], [this.hap > 66, 'jo3', 'Ma mindenki előre köszönt a boltban. Még az eladó is.'], [this.hap < 48, 'rossz', 'Gondolkodunk, hogy elköltözzünk. Csak nem tudjuk, hová.'], [this.pop > 1500, 'uj', 'Megint új lakók jöttek az utcánkba. Lassan névtábla kell a köszönéshez.'], [this.pop > 4000, 'nagy', 'Emlékszem, amikor itt még mindenki ismert mindenkit.'],
+      [this.commute > 0 && this.commute < 16, 'kozel', 'Tíz perc alatt beérek a munkába. A kávém is meleg marad.'], [this.unemp < .02 && this.pop > 800, 'sok2', 'A főnököm megint megkérdezte, nincs-e egy ismerősöm, aki ráér.'], [this.edu > 1.1, 'isk2', 'A lányom ma elmagyarázta nekem a törteket. Nem értettem, de büszke vagyok.'], [this.riders > 300, 'bkv2', 'A buszon ma átadták a helyet. Nem is vagyok olyan idős.'],
     ];
-    const q = c.filter(x => x[0]); if (q.length) { const [, k, t] = q[this.rand() * q.length | 0]; this.say('polgar', t, { key: 'g' + k, gap: 60 }); }
+    const q = c.filter(x => x[0] && !this.fresh('g' + x[1], 120)); if (q.length) { const [, k, t] = q[this.rand() * q.length | 0]; this.say('polgar', t, { key: 'g' + k, gap: 120 }); }
   }
 
   step() {
@@ -542,7 +545,7 @@ export class Game {
   private hourly() {
     let cr = 0, po = 0, la = 0, n = 0; for (const b of this.all()) { const g = g2(b.x, b.z); cr += this.crime[g]; po += this.soil[g]; la += this.land[g]; n++; } let tv = 0, tl = 0; for (const e of this.net.all()) { tv += e.cong * e.len; tl += e.len; }
     this.last = this.led; this.led = { in: {}, out: {} }; this.hist.push({ pop: this.pop, money: this.money, net: this.balance(), hap: this.hap, jobs: this.jobs, unemp: this.unemp, traffic: 1 - tv / Math.max(1, tl), pol: po / Math.max(1, n), riders: this.riders, edu: this.edu, tour: this.tourists, land: la / Math.max(1, n), crime: cr / Math.max(1, n) }); if (this.hist.length > 240) this.hist.shift();
-    if (this.money < 0 && !this.free) this.say('baj', this.money < -3000 ? 'Csőd fenyeget: kölcsön, adóemelés vagy takarékoskodás kell.' : 'Üres a városi kassza. Nézd át a költségvetést.', { key: 'csod', gap: 55 });
+    if (this.money < 0 && !this.free) this.say('baj', this.money < -3000 ? 'Csőd fenyeget: kölcsön, adóemelés vagy takarékoskodás kell.' : 'Üres a városi kassza. Nézd át a költségvetést.', { key: this.money < -3000 ? 'csod2' : 'csod', gap: 24 });
     if (this.money < -6000 && !this.free) { this.over = true; this.say('baj', 'A kormánybiztos átvette a várost: csődbe ment.'); }
     this.emit({ t: 'hour' });
   }

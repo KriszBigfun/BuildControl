@@ -10,7 +10,7 @@ export interface State { ox: number; oz: number; ring: number; was: number; ind:
 const GEMS = ['sportpalya', 'piac', 'konyvtar', 'templom', 'uszoda', 'szakkepzo', 'emlekmu', 'botanikus', 'varoshaza', 'muzeum', 'buszgarazs', 'temeto', 'kilato', 'birosag', 'oriaskerek', 'allatkert', 'opera', 'stadion', 'klinika'];
 const WASTE = ['díszburkolat a városháza elé', 'szökőkút, amely zenél', 'új szolgálati autók', 'márványlépcső a tanácsterembe', 'arculatváltás és új városi címer', 'tűzijáték hétköznap este'];
 /** Hours between two looks round, and between two new quarters. */
-export const LOOK = 3, QUARTER = 34;
+export const LOOK = 3, QUARTER = 66;
 
 export class Office extends Mayor {
   constructor(g: Game) { const s = g.extra.office as State | undefined, p = s ? { x: s.ox, z: s.oz } : middle(g); super(g, p.x, p.z); if (!s) g.extra.office = { ox: p.x, oz: p.z, ring: 0, was: 0, ind: 0, jobs: [], last: -99, grown: g.clock, no: {}, gem: 0, bus: 0, waste: g.clock } satisfies State; const q = this.s; this.ring = q.ring; this.was = q.was; this.ind = q.ind; }
@@ -19,7 +19,7 @@ export class Office extends Mayor {
   static after(g: Game, y: Mayor, bus = false): Office { g.extra.office = { ox: y.ox, oz: y.oz, ring: y.ring, was: y.was, ind: y.ind, jobs: [], last: g.clock, grown: g.clock, no: {}, gem: 0, bus: bus ? 1 : 0, waste: g.clock } satisfies State; return new Office(g); }
   // the scripted mayor's orders become jobs
   road(x0: number, z0: number, x1: number, z1: number, t: string): boolean { this.s.jobs.push({ k: 'road', a: [x0, z0, x1, z1, t] }); return true; }
-  zone(x: number, z: number, r: number, k: Zone, empty = true) { this.s.jobs.push({ k: 'zone', a: [x, z, r, k, empty] }); }
+  zone(x: number, z: number, r: number, k: Zone, empty = true) { if (k === 'RM' && r > 200) { this.zone(x, z, r, 'RL', empty); r = 150; empty = false; } if (k === 'RH') { this.zone(x, z, r, 'RL', empty); this.zone(x, z, 130, 'RM', false); if (this.g.pop < 5000) return; k = 'RH'; r = 42; empty = false; } this.s.jobs.push({ k: 'zone', a: [x, z, r, k, empty] }); }
   put(id: string, x: number, z: number, r = 260, by?: string): boolean { const s = this.s; if ((s.no[id] ?? 0) > this.g.clock || s.jobs.some(j => j.k === 'put' && j.id === id)) return false; s.jobs.push({ k: 'put', id, x, z, r, q: 0, t: 0, by }); return true; }
   /** A new quarter at most once a day or so. */
   grow() { const s = this.s; if (this.g.clock - s.grown < QUARTER || this.ring > 10) return; s.grown = this.g.clock; super.grow(); }

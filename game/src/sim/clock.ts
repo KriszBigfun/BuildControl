@@ -2,7 +2,9 @@
 /** Real seconds of one game hour at normal speed. */
 export const HOUR = 900 / 24;
 /** How much faster time runs at each setting of the speed buttons. */
-export const SPEEDS = [0, 1, 3, 8];
+export const SPEEDS = [0, 1, 3, 8, 40];
+/** The setting that hurries on to the next thing that matters. */
+export const HASTE = 4;
 export const SEASON = 16, YEAR = SEASON * 4, YEAR0 = 2027, MORNING = 8;
 /** Steps of the simulation in one hour. The campaign takes things a little slower. */
 export const PACE = 30, CALM = 20;
