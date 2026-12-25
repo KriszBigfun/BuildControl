@@ -28,6 +28,8 @@ WebGL 2-t támogató böngésző és hardveres gyorsítás kell hozzá.
 - szabálykövető forgalom: a járművek, kerékpárok és gyalogosok elsőbbséget adnak, követési távolságot tartanak, és nem mennek át egymáson
 - önkormányzat: naponta testületi ülés öt párttal, lobbizás, vétó, bizalmi csoportok, kampány, vita és választás; szabad játékban kikapcsolható
 - öt adófajta, költségvetés, hitelek, nyersanyagláncok és kereskedelem, 18 rendelet, kerületek
+- Életút mód: saját karakterrel, egyszerű lakóként indulsz egy magától fejlődő városban, pártot alapítasz, ellenzéki képviselő leszel, majd polgármester
+- élő lakók: saját stílus, napi és heti rutin, öregedés, családok
 - nyolcfejezetes kampány öt döntéssel, valamint szabad játék öt térképen
 - idő: egy játéknap 15 valódi perc, egy évszak 16 nap (4 óra); a kampányban a növekedés és az események másfélszer lassabbak
 - napszakok, eső, hó, térképnézetek, mentés a böngészőbe vagy fájlba
