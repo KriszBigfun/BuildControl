@@ -15,7 +15,10 @@ import { Mirror } from './mirror';
 import { Motes } from './motes';
 import { Terrain } from './terrain';
 import { Traffic } from './traffic';
-import { loadKit } from '../geo/kit';
+import { link, loadFigures } from './figures';
+import { hasKit, loadKit } from '../geo/kit';
+import { HomeView } from './home';
+import type { Sim } from '../sim/sims';
 import kitUrl from '../assets/kit.bin.gz?url';
 import { Metro } from './metro';
 import { Posters } from './posters';
@@ -39,7 +42,7 @@ export class World {
   mirror!: Mirror; motes = new Motes(); private px = 900; yards = new Yards(); metro = new Metro(); posters = new Posters(); studio!: Studio; private town = 0; private wait = 0; private ver = 0; grass = new Grass();
   private gmat = patch(new THREE.MeshStandardMaterial({ transparent: true, opacity: .78 })); private rm = new THREE.MeshBasicMaterial({ transparent: true, opacity: .6, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
   constructor(canvas: HTMLCanvasElement) {
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.BasicShadowMap; this.gl.info.autoReset = false; this.mirror = new Mirror(this.terrain.mirror, this.gl); this.studio = new Studio(this.gl);
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); link.gl = this.gl; this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.BasicShadowMap; this.gl.info.autoReset = false; this.mirror = new Mirror(this.terrain.mirror, this.gl); this.studio = new Studio(this.gl);
     const g = this.gl.getContext() as WebGL2RenderingContext, x = g.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER) ?? ''); this.clock = new Clock(g);
     // shadows are drawn from the simple version of every model, and only when something may have moved
     const S = this.gl.shadowMap, draw = S.render; S.autoUpdate = false; S.render = (l, s, c) => { if (!S.needsUpdate) return; this.simple(true); this.trees.shade.visible = true; draw.call(S, l, s, c); this.trees.shade.visible = false; this.simple(false); };
@@ -48,7 +51,7 @@ export class World {
     const hg = new THREE.BufferGeometry(), hi: number[] = []; hg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(73 * 6), 3)); for (let i = 0; i < 72; i++) { const k = i * 2; hi.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } hg.setIndex(hi); this.hoop = new THREE.Mesh(hg, (this.disc.material as THREE.MeshBasicMaterial).clone()); (this.hoop.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide; this.hoop.renderOrder = 7; this.hoop.visible = false; this.hoop.frustumCulled = false; this.ghost.add(this.hoop);
     this.ghost.add(this.ribbon, this.disc); this.scene.add(this.terrain.group, this.trees.group, this.city.group, this.props.group, this.ghost, this.routes, this.drops, this.grass.mesh, this.motes.mesh, this.metro.group, this.posters.bat.mesh);
   }
-  async init() { await Promise.all([this.trees.init(), loadKit(kitUrl), loadTextures(QUALITY[this.quality].aniso)]); this.traffic = new Traffic(); this.traffic.props = this.props; this.city.rotors = this.traffic.rotor; this.scene.add(this.traffic.group, this.traffic.rotor); this.setQuality(this.quality); }
+  async init() { const Q = QUALITY[this.quality]; await Promise.all([this.trees.init(), loadKit(kitUrl), loadTextures(Q.aniso), loadFigures('art/', Q.px > 1.5 && !Q.lite && Q.bloom ? 512 : 256, Q.aniso).catch(e => console.warn('people', e))]); this.traffic = new Traffic(); this.traffic.props = this.props; this.city.rotors = this.traffic.rotor; this.scene.add(this.traffic.group, this.traffic.rotor); this.setQuality(this.quality); }
   /** Swaps the detailed models for their plain versions and back. */
   private simple(on: boolean) { for (const G of [this.props.group, this.traffic.group, this.traffic.crowd.group, this.trees.group]) for (const o of G.children) { const u = o.userData as { low?: THREE.BufferGeometry; full?: THREE.BufferGeometry }, m = o as THREE.Mesh; if (!u.low || !m.visible) continue; if (on) { u.full = m.geometry; m.geometry = u.low; } else if (u.full) m.geometry = u.full; } }
   /** Tells how many frames per second are wanted now; `easy` while nobody is playing. */
@@ -83,7 +86,14 @@ export class World {
   floor(x: number, z: number): number { const L = this.g?.net.land; return L?.on ? L.deck(x, z) : 0; }
   /** Lays out the gardens again after the town has changed. */
   private settle() { this.yards.update(this.g); this.trees.set('kertek', this.yards.spots); this.town = 0; this.wait = this.now + 4; this.ver++; }
+  /** The player's home; the town is not drawn while the camera is in it. */
+  home: HomeView | null = null; inside = false; sim: Sim | null = null;
+  async furnish() { if (!hasKit('agy1')) await loadKit('art/otthon.bin', true); this.home ??= new HomeView(); this.home.reset(); }
+  private indoors(dt: number) {
+    const h = this.home!, d = Math.min(1, Math.max(0, (this.hour - 5.2) / 2.2)) * Math.min(1, Math.max(0, (20.4 - this.hour) / 2.4)), day = d * d * (3 - 2 * d); this.now += dt; U.uTime.value = this.now; this.sky.update(this.hour, this.p, 120, new THREE.Vector3(0, 0, -1)); h.update(this.sim!, dt, this.hour, day, this.sky.fog.color, innerWidth / innerHeight, this.scene.environment, this.speed); this.gl.info.reset(); this.clock.begin(); h.render(this.gl, this.post, day); this.clock.end(); this.sn = 99; this.frames++; this.ft += dt; if (this.ft > 1.5) { this.fps = this.frames / this.ft; this.frames = 0; this.ft = 0; }
+  }
   frame(dt: number) {
+    if (this.inside && this.home?.ready && this.sim?.ok) { this.indoors(dt); return; }
     this.now += dt; if (this.town && this.now > Math.max(this.town, this.wait)) this.settle(); U.uTime.value = this.now; const k = 1 - Math.exp(-dt * 9);
     if (this.follow < 0) { const id = -this.follow, a = this.traffic.flow.people.L.find(p => p.c === id), s = a ? undefined : this.traffic.sitters.L.find(q => q.c === id), c = a || s ? undefined : this.g.folk.get(id), b = c && this.g.blds[this.g.folk.now(c).at || c.home]; if (a) this.pT.set(a.X, a.Y + 1, a.Z); else if (s) this.pT.set(s.x, s.y + 1, s.z); else if (b) this.pT.set(b.x, b.y, b.z); else this.follow = 0; } else if (this.follow) { const b = this.traffic.veh.find(v => v.id === this.follow); if (b) this.pT.set(b.X, b.Y, b.Z); else this.follow = 0; }
     const lim = HALF + 250; this.pT.x = Math.min(lim, Math.max(-lim, this.pT.x)); this.pT.z = Math.min(lim, Math.max(-lim, this.pT.z)); this.distT = Math.min(3200, Math.max(this.close, this.distT)); this.tiltT = Math.min(1.5, Math.max(.02, this.tiltT)); if (!this.follow) this.pT.y = this.floor(this.pT.x, this.pT.z); this.p.lerp(this.pT, k); this.dist += (this.distT - this.dist) * k; this.yaw += (this.yawT - this.yaw) * k; this.tilt += (this.tiltT - this.tilt) * k;

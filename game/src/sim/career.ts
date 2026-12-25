@@ -34,7 +34,7 @@ export interface Todo { day: number; i: number; id: string; arg?: number; topic?
 export interface Ask { id: string; who: number }
 export interface State {
   stage: Stage; /** How many have heard of you and how many trust you, 0 to 100. */ known: number; trust: number; /** Own money in thousands. */ purse: number; lore: number; speech: number; members: number[]; todo: Todo[]; did: Record<string, number>; sign?: { topic: string; n: number; need: number }; won: number; log: [number, string][];
-  ask?: Ask; asked: string[]; paid: number; h: number; since: number; seed: number; hall?: boolean; /** How the working day is spent. */ shift?: Shift; /** People in town this morning. */ pop?: number; /** Highest stage so far. */ top?: Stage;
+  ask?: Ask; asked: string[]; paid: number; h: number; since: number; seed: number; hall?: boolean; /** How the working day is spent. */ shift?: Shift; /** People in town this morning. */ pop?: number; /** Highest stage so far. */ top?: Stage; /** Programmes done at once instead of being put into the diary: day and number. */ used?: [number, number];
 }
 export type News = { t: 'did'; text: string; good: boolean } | { t: 'ask' } | { t: 'free' } | { t: 'stage'; stage: Stage; back?: boolean };
 
@@ -75,7 +75,7 @@ export const DEEDS: Record<string, Deed> = {
 export const FOUND = { known: 12, trust: 24, members: 3, money: 120 };
 /** Hours at which free programmes start. */
 export const slots = (day: number, t: Trait) => day % 7 > 4 ? [9.5, 12.5, 15.5, 18.5] : t === 'faradhatatlan' ? [16.8, 18.6, 20.4] : [17, 19.3];
-const LAST = 1.7;
+export const LAST = 1.7;
 const STAGES: Record<Stage, string> = { dolgozo: 'városlakó', part: 'pártalapító', ellenzek: 'képviselő', polgar: 'polgármester' };
 export const stageName = (s: Stage) => STAGES[s];
 
@@ -105,7 +105,7 @@ export const ASKS: Record<string, { text: string; /** Who asks, when it is not j
 };
 
 export class Career {
-  news: News[] = []; office: Office | null = null;
+  news: News[] = []; office: Office | null = null; /** What the mood of the character is worth, 1 on an average day. */ mood = () => 1; /** How close somebody is to the character, -60 to 100. */ bond = (_: number) => 0;
   constructor(public g: Game, public c: Council) {
     g.folk.own = (c, day, base) => this.me && c.id === this.me.id ? this.day(c, day, base) : null; if (!this.s) return; if (g.extra.office) this.office = new Office(g); const k = this;
     c.me = { get name() { return k.me!.name; }, get runs() { return !!k.party && k.s!.known >= 8; }, get skill() { return k.s!.speech; }, appeal: q => k.appeal(q), team: i => { const m = g.folk.get(k.s!.members[i]); return m?.name; }, pay: v => { if (k.s!.purse < v) return false; k.s!.purse -= v; return true; }, reach: (a, b) => k.gain(a, b), settled: (m, r, v) => { if (m.by === ME || m.by === PEOPLE) k.decided(r.ok, r.title); else k.voted(m, v); }, build: (id, by) => k.office?.order(id, by) };
@@ -158,9 +158,19 @@ export class Career {
 
   // ---- free time -----------------------------------------------------------------------------
   /** The next free evening hour: day and number of the slot. */
-  free(): { day: number; i: number } | null { const g = this.g, s = this.s!, d0 = dayOf(g.clock); for (let d = d0; d < d0 + 2; d++) { const S = slots(d, this.me!.trait); for (let i = 0; i < S.length; i++) if (d * 24 + S[i] + .4 > g.clock && !s.todo.some(q => q.day === d && q.i === i)) return { day: d, i }; } return null; }
+  free(): { day: number; i: number } | null { const g = this.g, s = this.s!, d0 = dayOf(g.clock); for (let d = d0; d < d0 + 2; d++) { const S = slots(d, this.me!.trait); if (this.done(d) >= S.length) continue; for (let i = 0; i < S.length; i++) if (d * 24 + S[i] + .4 > g.clock && !s.todo.some(q => q.day === d && q.i === i)) return { day: d, i }; } return null; }
+  /** Free programmes of a day that are planned or over. */
+  private done(d: number) { const s = this.s!; return s.todo.filter(q => q.day === d).length + (s.used?.[0] === d ? s.used[1] : 0); }
+  /** Why a programme cannot be started this minute, or null. */
+  busy(id: string): string | null { const s = this.s, d = dayOf(this.g.clock); if (!s) return 'Ez már nem a te dolgod'; if (this.done(d) >= slots(d, this.me!.trait).length) return 'Mára ennyi program elég volt'; const w = this.bar(id, true); return w; }
+  /** Starts a programme at once; `finish` tells what came of it, `giveUp` takes it back. */
+  begin(id: string) { const s = this.s!, D = DEEDS[id], d = dayOf(this.g.clock); s.purse -= D.cost ?? 0; if (D.gap) s.did[id] = d; s.used = [d, (s.used?.[0] === d ? s.used[1] : 0) + 1]; }
+  finish(id: string, x: { arg?: number; topic?: string } = {}) { this.settle({ day: dayOf(this.g.clock), i: 0, id, ...x }); }
+  giveUp(id: string) { const s = this.s!; if (DEEDS[id].gap) delete s.did[id]; if (s.used?.[0] === dayOf(this.g.clock)) s.used[1]--; }
+  /** Asks a friend to join; the answer comes at once. */
+  invite(c: Citizen): { ok: boolean; text: string } { const s = this.s!, F = this.g.folk; if (this.rnd() < this.likes(c) + .1) { s.members.push(c.id); this.gain(1, .5); F.mark(c, this.party ? `Belépett a pártba: ${this.party.name}` : `Segít neki: ${this.me!.name}`); const text = `${c.name} melléd állt. Fontos neki: ${AXIS[F.habit(c).care]}.`; this.note(text); return { ok: true, text }; } s.did[`n${c.id}`] = dayOf(this.g.clock); return { ok: false, text: `${c.name} meghallgatott, de most nemet mondott.` }; }
   /** Why something cannot be done now, or null. */
-  bar(id: string): string | null { const s = this.s!, D = DEEDS[id]; if (D.cost && s.purse < D.cost) return `${D.cost} E Ft kell hozzá`; const t = s.did[id]; if (D.gap && t !== undefined && dayOf(this.g.clock) - t < D.gap) return 'Holnap vagy holnapután újra'; if (id === 'tag' && s.members.length >= this.limit()) return 'Előbb ismerjenek meg többen'; if (id === 'tulora' && !this.citizen?.job) return 'Most nincs munkahelyed'; if (!this.free()) return 'A következő két napod már tele van'; return null; }
+  bar(id: string, now = false): string | null { const s = this.s!, D = DEEDS[id]; if (D.cost && s.purse < D.cost) return `${D.cost} E Ft kell hozzá`; const t = s.did[id]; if (D.gap && t !== undefined && dayOf(this.g.clock) - t < D.gap) return 'Holnap vagy holnapután újra'; if (id === 'tag' && s.members.length >= this.limit()) return 'Előbb ismerjenek meg többen'; if (id === 'tulora' && !this.citizen?.job) return 'Most nincs munkahelyed'; if (!now && !this.free()) return 'A következő két napod már tele van'; return null; }
   limit() { return 3 + Math.floor(this.s!.known / 4); }
   /** Puts something into the diary. Returns when it is going to happen, or why not. */
   add(id: string, x: { arg?: number; topic?: string } = {}): { why?: string; at?: number } { const s = this.s!, D = DEEDS[id], why = this.bar(id); if (why) return { why }; const f = this.free()!; s.purse -= D.cost ?? 0; if (D.gap) s.did[id] = f.day; s.todo.push({ ...f, id, ...x }); s.todo.sort((a, b) => a.day - b.day || a.i - b.i); this.g.folk.forget(this.me!.id); return { at: f.day * 24 + slots(f.day, this.me!.trait)[f.i] }; }
@@ -168,7 +178,7 @@ export class Career {
   private topic(id?: string) { const L = topics(this.g); return L.find(q => q.id === id) ?? L[0]; }
   /** What came of it. */
   private settle(q: Todo) {
-    const s = this.s!, g = this.g, F = g.folk, D = DEEDS[q.id], rest = s.did.pihen === 1 ? 1.5 : 1, r = this.rnd(), T = this.topic(q.topic), say = (text: string, good = true) => { this.note(text); this.news.push({ t: 'did', text, good }); }; if (q.id !== 'pihen') delete s.did.pihen;
+    const s = this.s!, g = this.g, F = g.folk, D = DEEDS[q.id], rest = (s.did.pihen === 1 ? 1.5 : 1) * this.mood(), r = this.rnd(), T = this.topic(q.topic), say = (text: string, good = true) => { this.note(text); this.news.push({ t: 'did', text, good }); }; if (q.id !== 'pihen') delete s.did.pihen;
     if (q.id === 'szomszed') { const P = F.s.L.filter(c => c.id !== this.me!.id && F.age(c) > 20), p = P.length ? this.one(P) : null; this.gain(3.4 * rest, (1.2 + s.speech * .12) * rest); say(p ? `${p.name} szerint a legnagyobb baj: ${T ? T.name.toLowerCase() : 'semmi különös'}.` : 'Jót beszélgettetek a kapuban.'); }
     else if (q.id === 'onkentes') { this.gain(1.4 * rest, 3.6 * rest); say(this.one(['Lefestettétek az óvoda kerítését.', 'Negyven adag ételt osztottatok ki.', 'Összeszedtetek hat zsák szemetet a parkban.', 'Fát ültettetek az iskola udvarán.', 'Segítettél a rendelő költöztetésében.'])); }
     else if (q.id === 'tulora') { const v = Math.round(PROFS[this.me!.prof].pay * .9 * rest * (this.me!.trait === 'szorgalmas' ? 1.5 : 1)); s.purse += v; say(`Túlóráztál, ${v} E Ft a jutalma.`); }
@@ -181,7 +191,7 @@ export class Career {
     else if (q.id === 'tag') this.recruit(q.arg, rest); void D;
   }
   /** How much somebody would like to join, 0 to 1. */
-  likes(c: Citizen): number { const s = this.s!, h = this.g.folk.habit(c), L = this.party?.lean, a = L ? L[h.care] ?? 0 : .6; return clamp((.3 + s.trust * .005 + s.known * .002 + a * .2 + (h.social - .5) * .25) * 100, 3, 95) / 100; }
+  likes(c: Citizen): number { const s = this.s!, h = this.g.folk.habit(c), L = this.party?.lean, a = L ? L[h.care] ?? 0 : .6; return clamp((.3 + s.trust * .005 + s.known * .002 + a * .2 + (h.social - .5) * .25 + this.bond(c.id) * .004) * 100, 3, 95) / 100; }
   /** People worth asking, the most promising first. */
   prospects(n = 5): Citizen[] { const s = this.s!, F = this.g.folk, d = dayOf(this.g.clock); return F.s.L.filter(c => c.id !== this.me!.id && F.age(c) >= 18 && !s.members.includes(c.id) && d - (s.did[`n${c.id}`] ?? -9) > 3 && !s.todo.some(q => q.arg === c.id)).sort((a, b) => this.likes(b) - this.likes(a)).slice(0, n); }
   /** Somebody who has heard good things turns up on their own. */

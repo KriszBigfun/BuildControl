@@ -15,7 +15,7 @@ export class Post {
   private rt!: THREE.WebGLRenderTarget; private ao!: THREE.WebGLRenderTarget; private ao2!: THREE.WebGLRenderTarget; private mips: THREE.WebGLRenderTarget[] = []; private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private sc = new THREE.Scene();
   aoOn = true; bloomOn = true; shafts = 0; sun: THREE.DirectionalLight | null = null; private sh!: THREE.WebGLRenderTarget; private sh2!: THREE.WebGLRenderTarget; msaa = 4; exposure = 1; private w = 0; private h = 0;
   private mAo = mk(/* glsl */`
-    uniform sampler2D tD; uniform vec2 uPx; uniform mat4 uP;
+    uniform sampler2D tD; uniform vec2 uPx; uniform mat4 uP; uniform float uR;
     vec3 at(vec2 uv, float d) { float z = -uP[3][2] / (d * 2. - 1. + uP[2][2]); return vec3((uv * 2. - 1.) * -z / vec2(uP[0][0], uP[1][1]), z); }
     vec3 pos(vec2 uv) { uv = (floor(uv / uPx) + .5) * uPx; return at(uv, texture2D(tD, uv).r); }
     float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
@@ -23,12 +23,12 @@ export class Post {
       vec2 vv = (floor(vUv / uPx) + .5) * uPx; float z = texture2D(tD, vv).r; if (z > .99999) { gl_FragColor = vec4(1.); return; }
       vec3 p = at(vv, z), l = pos(vv - vec2(uPx.x, 0.)), r = pos(vv + vec2(uPx.x, 0.)), d = pos(vv - vec2(0., uPx.y)), u = pos(vv + vec2(0., uPx.y));
       vec3 dx = abs(r.z - p.z) < abs(p.z - l.z) ? r - p : p - l, dy = abs(u.z - p.z) < abs(p.z - d.z) ? u - p : p - d; vec3 n = normalize(cross(dx, dy)), V = normalize(-p); if (dot(n, V) < 0.) n = -n;
-      float R = clamp(-p.z * .035, 1.8, 11.), s = R * uP[1][1] / -p.z * .5, rnd = ign(gl_FragCoord.xy), jit = fract(rnd * 7.13 + .37), o = 0.;
+      float R = clamp(-p.z * .035, uR, 11.), s = R * uP[1][1] / -p.z * .5, rnd = ign(gl_FragCoord.xy), jit = fract(rnd * 7.13 + .37), o = 0.;
       for (int k = 0; k < 2; k++) {
         float a = (float(k) + rnd) * 1.5707963; vec2 w = vec2(cos(a), sin(a)); vec3 dir = vec3(w, 0.), ort = dir - dot(dir, V) * V, ax = normalize(cross(dir, V)), pn = n - ax * dot(n, ax); float pl = max(length(pn), 1e-4), g = sign(dot(ort, pn)) * acos(clamp(dot(pn, V) / pl, 0., 1.)); vec2 h = vec2(-1.);
         for (int i = 0; i < 4; i++) { float f = (float(i) + jit) / 4.; f = f * f + .015; vec2 q = vec2(w.x * uP[0][0] / uP[1][1], w.y) * s * f; vec3 e0 = pos(vv + q) - p, e1 = pos(vv - q) - p; float m0 = length(e0), m1 = length(e1); h.x = max(h.x, mix(-1., dot(e0, V) / m0, smoothstep(R * 1.5, R * .4, m0))); h.y = max(h.y, mix(-1., dot(e1, V) / m1, smoothstep(R * 1.5, R * .4, m1))); }
         float h0 = -acos(clamp(h.y, -1., 1.)), h1 = acos(clamp(h.x, -1., 1.)); h0 = g + max(h0 - g, -1.5707963); h1 = g + min(h1 - g, 1.5707963); float sg = sin(g), cg = cos(g); o += pl * .25 * ((cg + 2. * h0 * sg - cos(2. * h0 - g)) + (cg + 2. * h1 * sg - cos(2. * h1 - g))); }
-      gl_FragColor = vec4(pow(clamp(o * .5, 0., 1.), 1.25), 0., 0., 1.); }`, { tD: v(null), uPx: v(new THREE.Vector2()), uP: v(new THREE.Matrix4()) });
+      gl_FragColor = vec4(pow(clamp(o * .5, 0., 1.), 1.25), 0., 0., 1.); }`, { tD: v(null), uPx: v(new THREE.Vector2()), uP: v(new THREE.Matrix4()), uR: v(1.8) });
   /** Sunlight caught by haze: every pixel's line of sight is walked and asked whether the sun reaches it. */
   private mShaft = mk(/* glsl */`
     uniform sampler2D tD, tS; uniform mat4 uPV, uM; uniform vec3 uEye, uSunD; uniform float uCloudS, uTime, uDense, uFar, uMist; uniform int uN;
@@ -62,10 +62,10 @@ export class Post {
   }
   private pass(m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.quad.material = m; this.gl.setRenderTarget(to); this.gl.render(this.sc, this.cam); }
   /** Haze per metre near the ground. */
-  haze = .0008; mist = 0; mistC = new THREE.Color();
+  haze = .0008; /** Shortest reach of the contact shade in metres. */ reach = 1.8; mist = 0; mistC = new THREE.Color();
   render(scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
     const g = this.gl, keep = g.autoClear, sm = this.sun?.shadow, bright = U.uGlowC.value.r > .02, rays = bright && this.shafts > 0 && !!sm?.map?.depthTexture && !sm.map.depthTexture.compareFunction, air = rays || (bright && this.mist > .002 && this.shafts >= 0); this.rt.resolveDepthBuffer = this.aoOn || air; g.setRenderTarget(this.rt); g.clear(); g.render(scene, cam);
-    if (this.aoOn) { const u = this.mAo.uniforms; u.tD.value = this.rt.depthTexture; u.uPx.value.set(1 / this.w, 1 / this.h); u.uP.value.copy(cam.projectionMatrix); this.pass(this.mAo, this.ao); this.mBlur.uniforms.t.value = this.ao.texture; this.mBlur.uniforms.d.value.set(1 / this.ao.width, 1 / this.ao.height); this.pass(this.mBlur, this.ao2); }
+    if (this.aoOn) { const u = this.mAo.uniforms; u.tD.value = this.rt.depthTexture; u.uPx.value.set(1 / this.w, 1 / this.h); u.uP.value.copy(cam.projectionMatrix); u.uR.value = this.reach; this.pass(this.mAo, this.ao); this.mBlur.uniforms.t.value = this.ao.texture; this.mBlur.uniforms.d.value.set(1 / this.ao.width, 1 / this.ao.height); this.pass(this.mBlur, this.ao2); }
     const o = this.mOut.uniforms; U.uShaft.value = rays ? 1 : 0; o.vo.value = air ? 1 : 0;
     if (air) { const u = this.mShaft.uniforms, I = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert(); u.tD.value = this.rt.depthTexture; u.tS.value = rays ? sm!.map!.depthTexture : null;  u.uPV.value.copy(I); o.uPV.value.copy(I); if (sm) u.uM.value.copy(sm.matrix); u.uEye.value.copy(cam.position); o.uEye.value.copy(cam.position); u.uN.value = rays ? this.shafts : 0; u.uDense.value = this.haze; u.uMist.value = this.mist; o.uMistC.value.copy(this.mistC); this.pass(this.mShaft, this.sh); this.mBlur.uniforms.t.value = this.sh.texture; this.mBlur.uniforms.d.value.set(1 / this.sh.width, 1 / this.sh.height); this.pass(this.mBlur, this.sh2); o.tV.value = this.sh2.texture; }
     if (this.bloomOn) { let src: THREE.Texture = this.rt.texture, sw = this.w, sh = this.h; this.mips.forEach((m, i) => { const u = this.mDown.uniforms; u.t.value = src; u.d.value.set(1 / sw, 1 / sh); u.first.value = i ? 0 : 1; u.ex.value = this.exposure / 1.2; this.pass(this.mDown, m); src = m.texture; sw = m.width; sh = m.height; }); g.autoClear = false; for (let i = this.mips.length - 1; i > 0; i--) { const u = this.mUp.uniforms; u.t.value = this.mips[i].texture; u.d.value.set(1 / this.mips[i].width, 1 / this.mips[i].height); this.pass(this.mUp, this.mips[i - 1]); } g.autoClear = keep; }

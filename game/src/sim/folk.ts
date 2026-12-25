@@ -38,6 +38,8 @@ export class Folk {
   news: Life[] = [];
   /** The day of the player's own character is planned elsewhere. */
   own?: (c: Citizen, day: number, base: Item[]) => Item[] | null;
+  /** Where the player's own character is, when they are steered by hand. */
+  live?: () => Item & { way: boolean };
   private spots = { at: -1, v: new Map<string, Bld[]>() }; private plans = new Map<number, { day: number; L: Item[] }>();
   constructor(public g: Game) {}
   get s(): State { return (this.g.extra.folk ??= { L: [], n: 0, seed: (this.g.seed * 6151 + 91) >>> 0, hour: -1 } satisfies State) as State; }
@@ -95,12 +97,12 @@ export class Folk {
   }
   private friend(c: Citizen, u: number): number { const L = this.s.L; for (let i = 0; i < 6; i++) { const f = L[(Math.floor(u * L.length) + i * 7) % L.length]; if (f && f.home !== c.home) return f.home; } return 0; }
   /** What they are doing, since when and what comes next. `way` says that they have only just set out. */
-  now(c: Citizen): Item & { prev?: Item; next?: Item; way: boolean } { const L = this.plan(c), h = hourOf(this.g.clock); let i = 0; while (i < L.length - 1 && L[i + 1].from <= h) i++; const q = L[i], p = L[i - 1]; return { ...q, prev: p, next: L[i + 1], way: !!p && p.at !== q.at && h - q.from < .7 }; }
+  now(c: Citizen): Item & { prev?: Item; next?: Item; way: boolean } { if (this.live && this.me(c)) return this.live(); const L = this.plan(c), h = hourOf(this.g.clock); let i = 0; while (i < L.length - 1 && L[i + 1].from <= h) i++; const q = L[i], p = L[i - 1]; return { ...q, prev: p, next: L[i + 1], way: !!p && p.at !== q.at && h - q.from < .7 }; }
   /** Half of those in a park walk about, the others sit down. */
   private walks(c: Citizen) { return (c.id + dayOf(this.g.clock)) % 2 === 0; }
   /** People who are out of doors now: on their way somewhere, walking the dog or strolling. The same `from` and `to` is a walk round the place; `t` is when they set out. */
   out(x: number, z: number, r: number): Trip[] {
-    const o: Trip[] = [], g = this.g; for (const c of this.s.L) { if (this.age(c) < 6) continue; const q = this.now(c), round = q.act === 'kutya' || (!q.way && q.act === 'seta' && this.walks(c)); if (!q.way && !round) continue; const b = q.act === 'kutya' ? c.home : q.at, a = round ? b : q.prev?.at || c.home, A = g.blds[a], B = g.blds[b]; if (!A || !B || (a === b && !round)) continue; const d = Math.min(Math.hypot(A.x - x, A.z - z), Math.hypot(B.x - x, B.z - z)); if (d < r || c.star) o.push({ c, from: a, to: b, act: q.act, t: q.from, d }); } return o.sort((p, q) => (q.c.star ? 1 : 0) - (p.c.star ? 1 : 0) || p.d - q.d);
+    const o: Trip[] = [], g = this.g; for (const c of this.s.L) { if (this.age(c) < 6 || (this.live && this.me(c))) continue; const q = this.now(c), round = q.act === 'kutya' || (!q.way && q.act === 'seta' && this.walks(c)); if (!q.way && !round) continue; const b = q.act === 'kutya' ? c.home : q.at, a = round ? b : q.prev?.at || c.home, A = g.blds[a], B = g.blds[b]; if (!A || !B || (a === b && !round)) continue; const d = Math.min(Math.hypot(A.x - x, A.z - z), Math.hypot(B.x - x, B.z - z)); if (d < r || c.star) o.push({ c, from: a, to: b, act: q.act, t: q.from, d }); } return o.sort((p, q) => (q.c.star ? 1 : 0) - (p.c.star ? 1 : 0) || p.d - q.d);
   }
   /** People who sit in a park, at a café or in front of some sight. */
   sitting(x: number, z: number, r: number): { c: Citizen; at: number; act: Act }[] {

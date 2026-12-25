@@ -1,29 +1,43 @@
-// Draws people: one instanced mesh for each body and distance, with everybody's own colours, height, step and pose.
+// Draws people: body, head and hair are pieces of their own, joined by the same bones; three levels of detail with distance.
 import * as THREE from 'three';
-import { kitNames, kitWalk } from '../geo/kit';
-import { srgb } from '../geo/geo';
-import type { Look } from './looks';
-import { geometry, walker, walkerShade } from './material';
+import { figureReady, person, personShade, piece, PLACE, rig, ROW, ROWS, shape, TINTS, upload, who, type Piece } from './figures';
+import { features, hex, type Look } from './looks';
+import { U } from './material';
+import { DO, Mover } from './rig';
 
-export const BODIES = ['m_tee', 'm_shirt', 'm_suit', 'm_hood', 'm_coat', 'm_old', 'm_work', 'm_shorts', 'm_puffer', 'w_jeans', 'w_dress', 'w_coat', 'w_office', 'w_old', 'w_sport', 'w_knit', 'k_boy', 'k_girl'];
-/** What the shader needs to know about a movement: see `bcBody`. */
+/** How somebody moves: turn of the step, length of the step, what they are doing (see `DO`) and how far that is taken up. */
 export interface Gait { ph: number; amp: number; pose: number; take: number }
-interface Lot { mesh: THREE.InstancedMesh; look: THREE.InstancedBufferAttribute; gait: THREE.InstancedBufferAttribute; n: number }
-const tops = new Map<string, THREE.Color>(); const top = (c: string) => { let q = tops.get(c); if (!q) tops.set(c, q = new THREE.Color(...srgb(c))); return q; };
+interface Lot { mesh: THREE.Mesh<THREE.InstancedBufferGeometry>; row: THREE.InstancedBufferAttribute; n: number; low?: THREE.InstancedBufferGeometry }
+const movers = new WeakMap<Gait, Mover & { s?: number; k?: number }>(); let count = 0;
+/** Rows of the table are shared by the town and the photo studio: the studio takes the last one. */
+const near = 170, mid = 2300;
+/** Rows kept for the people in the player's home. */
+export const INDOORS = 8;
 
 export class Crowd {
-  group = new THREE.Group(); private lots = new Map<string, Lot>(); private M = new THREE.Matrix4();
-  private lot(id: string): Lot {
-    let l = this.lots.get(id); if (l) return l; const far = id.endsWith('~'), cap = far ? 240 : 96, attr = () => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute, look = attr(), gait = attr();
-    const dress = (n: string) => { const g = geometry(kitWalk(n)); g.setAttribute('aLook', look); g.setAttribute('aGait', gait); return g; }, mesh = new THREE.InstancedMesh(dress(id), walker, cap); mesh.customDepthMaterial = walkerShade; mesh.count = 0; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.setColorAt(0, top('#ffffff')); if (!far) mesh.userData.low = dress(id + '~');
-    this.group.add(mesh); this.lots.set(id, l = { mesh, look, gait, n: 0 }); return l;
+  group = new THREE.Group(); private lots = new Map<string, Lot>(); private n = 0; private frame = 0; private now = 0; /** how far details reach, 1 is normal */ fine = 1;
+  constructor(private from = 0, private cap = ROWS - 1 - INDOORS) {}
+  private lot(id: string): Lot | null {
+    let l = this.lots.get(id); if (l) return l; const [name, L] = [id.slice(0, -1), +id[id.length - 1]], p = piece(name); if (!p) return null; const cap = L === 2 ? this.cap : Math.min(this.cap, L ? 220 : 64), row = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute, body = /^[mwk]_/.test(name), head = piece(name[0] === 'k' ? 'k1' : name[0] === 'w' ? 'w1' : 'm1') as Piece;
+    const far = () => shape([[p.lod[p.lod.length - 1], p.tile], [head.lod[2], 255]], row), g = body && L === 2 ? far() : shape([[p.lod[Math.min(L, p.lod.length - 1)], p.tile]], row), mesh = new THREE.Mesh(g, person); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = body || (L < 2 && p.lod[0].n > 900); mesh.customDepthMaterial = personShade; mesh.visible = false; l = { mesh, row, n: 0 };
+    if (L < 2 && mesh.castShadow) mesh.userData.low = l.low = body ? far() : shape([[p.lod[2], p.tile]], row); this.group.add(mesh); this.lots.set(id, l); return l;
   }
-  begin() { for (const l of this.lots.values()) l.n = 0; }
-  /** Somebody at a place, facing (dx, dz). */
-  put(k: Look, far: boolean, x: number, y: number, z: number, dx: number, dz: number, size: number, g: Gait) {
-    const l = this.lot(k.m + (far ? '~' : '')), i = l.n, c = k.k * size; if (i >= l.mesh.instanceMatrix.count) return; l.n++; this.M.set(dz * c, 0, dx * c, x, 0, c, 0, y, -dx * c, 0, dz * c, z, 0, 0, 0, 1); l.mesh.setMatrixAt(i, this.M); l.mesh.setColorAt(i, top(k.top));
-    const a = l.look.array as Float32Array, b = l.gait.array as Float32Array, o = i * 4; a[o] = k.skin; a[o + 1] = k.hair; a[o + 2] = k.bottom; a[o + 3] = k.accent; b[o] = g.ph; b[o + 1] = g.amp; b[o + 2] = g.pose; b[o + 3] = g.take;
+  private add(id: string, row: number) { const l = this.lot(id); if (!l || l.n >= l.row.count) return; (l.row.array as Float32Array)[l.n++] = row; }
+  begin() { for (const l of this.lots.values()) l.n = 0; this.n = 0; this.frame++; this.now = U.uTime.value; }
+  /** Somebody at a place, facing (dx, dz); D is the square of their distance from the camera. */
+  put(k: Look, D: number, x: number, y: number, z: number, dx: number, dz: number, size: number, g: Gait): Mover | null {
+    if (this.n >= this.cap || !figureReady()) return null; const row = this.from + this.n++, L = D < near * this.fine ? 0 : D < mid * this.fine ? 1 : 2, f = features(k); let m = movers.get(g); if (!m) { movers.set(g, m = new Mover()); m.k = count++; m.s = m.k * .61803 % 1; }
+    const every = L === 0 ? 1 : L === 1 ? 2 : D < 9000 ? 3 : 5; if (m.tick < 0 || this.frame - m.tick >= every || this.frame < m.tick) { m.tick = this.frame - (m.tick < 0 && every > 1 ? m.k! % every : 0); m.step(this.now, g.take > .5 || g.pose === DO.bringa ? g.pose : 0, g.ph, g.amp, m.s!, /old$/.test(k.m) ? .13 : 0, rig(k.m), f.girth, k.m[0] === 'k' ? 1.24 - Math.max(0, k.k - .66) * .55 : 1.075); }
+    const T = who.image.data as Float32Array, o = row * ROW * 4; T.set(m.m, o); let q = o + PLACE * 4; T[q] = x; T[q + 1] = y; T[q + 2] = z; T[q + 3] = k.k * size; T[q + 4] = dx; T[q + 5] = dz; T[q + 6] = piece(f.face)?.tile ?? 0; q = o + TINTS * 4; T[q] = tone(k.top); T[q + 1] = k.skin; T[q + 2] = k.hair; T[q + 3] = k.bottom; T[q + 4] = k.accent;
+    this.add(k.m + L, row); if (L < 2) this.add(f.face + L, row); if (f.cut !== 'kopasz' || L < 2) this.add(f.cut + L, row); if (f.specs && L < 2) this.add(f.specs + L, row); return m;
   }
-  end() { for (const l of this.lots.values()) { l.mesh.count = l.n; l.mesh.visible = l.n > 0; if (!l.n) continue; for (const q of [l.mesh.instanceMatrix, l.mesh.instanceColor!, l.look, l.gait]) { q.clearUpdateRanges(); q.addUpdateRange(0, l.n * q.itemSize); q.needsUpdate = true; } } }
-  static ready() { const K = new Set(kitNames()); return BODIES.every(b => K.has(b)); }
+  end() {
+    for (const l of this.lots.values()) { l.mesh.visible = l.n > 0; l.mesh.geometry.instanceCount = l.n; if (l.low) l.low.instanceCount = l.n; if (!l.n) continue; l.row.clearUpdateRanges(); l.row.addUpdateRange(0, l.n); l.row.needsUpdate = true; }
+    if (this.n) upload(this.from, this.n);
+  }
+}
+const tones = new Map<string, number>(); const tone = (c: string) => { let v = tones.get(c); if (v === undefined) tones.set(c, v = hex(c)); return v; };
+/** Where a hand is in the world; `row` is what `put` returned. */
+export function palm(m: Mover, k: Look, right: boolean, x: number, y: number, z: number, dx: number, dz: number, size: number, out: { x: number; y: number; z: number }) {
+  const J = rig(k.m).J, b = right ? 10 : 7, s = right ? -1 : 1, px = J[b * 3] + s * .5736 * .085, py = J[b * 3 + 1] - .8192 * .085, pz = J[b * 3 + 2] + .012, M = m.m, o = b * 12, c = k.k * size, X = (M[o] * px + M[o + 1] * py + M[o + 2] * pz + M[o + 3]) * c, Y = (M[o + 4] * px + M[o + 5] * py + M[o + 6] * pz + M[o + 7]) * c, Z = (M[o + 8] * px + M[o + 9] * py + M[o + 10] * pz + M[o + 11]) * c; out.x = x + dz * X + dx * Z; out.y = y + Y; out.z = z - dx * X + dz * Z; return out;
 }

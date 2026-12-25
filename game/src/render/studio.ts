@@ -1,27 +1,28 @@
 // A small photo studio: pictures of one person for the resident cards and for making the player's own character.
 import * as THREE from 'three';
 import { Crowd } from './crowd';
+import { link, ROWS } from './figures';
 import type { Look } from './looks';
 import { U } from './material';
 
 export type Crop = 'fej' | 'fel' | 'egesz';
-const FRAME: Record<Crop, [number, number]> = { fej: [1.57, .27], fel: [1.33, .52], egesz: [.90, .98] };
+const FRAME: Record<Crop, [number, number]> = { fej: [1.62, .20], fel: [1.36, .48], egesz: [.90, .98] };
 /** Half floats of the render target to the eight bits of a canvas. */
 let lut: Uint8ClampedArray | null = null;
 const table = () => { if (!lut) { lut = new Uint8ClampedArray(65536); for (let i = 0; i < 65536; i++) { const v = i & 0x8000 ? 0 : THREE.DataUtils.fromHalfFloat(i), x = Number.isFinite(v) ? v * 1.06 : 9, c = Math.min(1, x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14) * .92 + Math.min(x, 1) * .08); lut[i] = 255 * (c < .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055); } } return lut; };
 
 export class Studio {
-  private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(20, 1, .1, 60); private crowd = new Crowd(); private rt: THREE.WebGLRenderTarget | null = null; private buf = new Uint16Array(0);
-  constructor(private gl: THREE.WebGLRenderer) {
+  private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(20, 1, .1, 60); private crowd = new Crowd(ROWS - 1, 1); private rt: THREE.WebGLRenderTarget | null = null; private buf = new Uint16Array(0); private gait = { ph: 1.3, amp: 0, pose: 0, take: 1 };
+  constructor(private gl: THREE.WebGLRenderer) { link.gl = gl;
     const key = new THREE.DirectionalLight(0xfff1df, 2.5), rim = new THREE.DirectionalLight(0xcfe0ff, 1.2); key.position.set(2.2, 3.4, 4); rim.position.set(-3, 2.5, -2.5); this.scene.add(new THREE.HemisphereLight(0xe6eefc, 0x9c8f80, 1.9), key, rim, key.target, rim.target, this.crowd.group);
   }
   /** Draws somebody on a canvas. `yaw` turns them, `still` is the time of their little movements. */
-  shoot(k: Look, canvas: HTMLCanvasElement, crop: Crop = 'fel', yaw = .35, time = 0) {
+  shoot(k: Look, canvas: HTMLCanvasElement, crop: Crop = 'fel', yaw = .35, time = 0, what = 0, amp = 0, ph = 1.3) {
     const w = canvas.width, h = canvas.height, gl = this.gl; if (!this.rt || this.rt.width !== w || this.rt.height !== h) { this.rt?.dispose(); this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 }); this.buf = new Uint16Array(w * h * 4); }
     const [cy, half] = FRAME[crop], s = crop === 'egesz' ? 1 : k.k, d = half * s / Math.tan(10 * Math.PI / 180), child = k.k < .8 && crop === 'egesz' ? k.k * 1.12 : 1; this.cam.aspect = w / h; this.cam.position.set(0, cy * s * child + (crop === 'egesz' ? .28 : .05), d * Math.max(child, .7)); this.cam.lookAt(0, cy * s * child, 0); this.cam.updateProjectionMatrix();
-    this.crowd.begin(); this.crowd.put(k, false, 0, 0, 0, Math.sin(yaw), Math.cos(yaw), 1, { ph: 1.3, amp: 0, pose: 0, take: 0 }); this.crowd.end();
-    const keep = [U.uSnow.value, U.uWet.value, U.uNight.value, U.uHaze.value, U.uCloudS.value, U.uTime.value], u = [U.uSnow, U.uWet, U.uNight, U.uHaze, U.uCloudS, U.uTime]; u.forEach((q, i) => { q.value = i === 5 ? time : 0; });
-    const old = gl.getRenderTarget(), col = gl.getClearColor(new THREE.Color()), a = gl.getClearAlpha(), auto = gl.autoClear; gl.setRenderTarget(this.rt); gl.setClearColor(0x000000, 0); gl.autoClear = true; gl.clear(); gl.render(this.scene, this.cam); gl.readRenderTargetPixels(this.rt, 0, 0, w, h, this.buf); gl.setRenderTarget(old); gl.setClearColor(col, a); gl.autoClear = auto; u.forEach((q, i) => { q.value = keep[i]; });
+    const now = U.uTime.value; U.uTime.value = time; Object.assign(this.gait, { ph, amp, pose: what, take: 1 }); this.crowd.begin(); this.crowd.put(k, 0, 0, 0, 0, Math.sin(yaw), Math.cos(yaw), 1, this.gait); this.crowd.end();
+    const u = [U.uSnow, U.uWet, U.uNight, U.uHaze, U.uCloudS], keep = u.map(q => q.value); u.forEach(q => { q.value = 0; });
+    const old = gl.getRenderTarget(), col = gl.getClearColor(new THREE.Color()), a = gl.getClearAlpha(), auto = gl.autoClear; gl.setRenderTarget(this.rt); gl.setClearColor(0x000000, 0); gl.autoClear = true; gl.clear(); gl.render(this.scene, this.cam); gl.readRenderTargetPixels(this.rt, 0, 0, w, h, this.buf); gl.setRenderTarget(old); gl.setClearColor(col, a); gl.autoClear = auto; u.forEach((q, i) => { q.value = keep[i]; }); U.uTime.value = now;
     const x = canvas.getContext('2d')!, img = x.createImageData(w, h), T = table(), B = this.buf, D = img.data; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const p = ((h - 1 - j) * w + i) * 4, q = (j * w + i) * 4, al = THREE.DataUtils.fromHalfFloat(B[p + 3]); D[q] = T[B[p]]; D[q + 1] = T[B[p + 1]]; D[q + 2] = T[B[p + 2]]; D[q + 3] = al * 255; if (al > 0 && al < .99) for (let c = 0; c < 3; c++) D[q + c] = Math.min(255, D[q + c] / Math.sqrt(al)); } x.putImageData(img, 0, 0);
   }
 }
