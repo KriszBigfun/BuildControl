@@ -108,7 +108,7 @@ export function edgeMesh(net: Net, e: Edge): Geo {
   });
   // ---- street trees, flowers, lamps, parked cars
   for (const [k, s] of SS.entries()) {
-    if (s.k === 't') each(9.5, 3.2 + (k % 2) * 3, (c, i) => { const p = pt(c, s.x, 0); g.trees.push({ x: p[0], z: -p[1], y: p[2], kind: hash(e.id * 7.3 + k) < .3 ? 1 : 0, s: .74 + hash(i * 3.1 + e.id + k) * .26 }); });
+    if (s.k === 't') each(9.5, 3.2 + (k % 2) * 3, (c, i) => { if (c.y - ground(net, c.x, c.z) > 1.2) return; const p = pt(c, s.x, 0); g.trees.push({ x: p[0], z: -p[1], y: p[2], kind: hash(e.id * 7.3 + k) < .3 ? 1 : 0, s: .74 + hash(i * 3.1 + e.id + k) * .26 }); });
     if (s.k === 'f') each(1.1, .3, (c, i) => { const p = pt(c, s.x + (hash(i + e.id) - .5) * s.w * .5, top('f') + .3), col = ['#e0496b', '#f2c94c', '#f4f0f7', '#a259c4', '#ee7b3a'][(hash(i * 1.7 + e.id) * 5) | 0]; g.box(p[0] - .16, p[1] - .16, p[2], p[0] + .16, p[1] + .16, p[2] + .12, col); });
     if (s.k === 's' && s.w >= 2.4 && T.speed <= 50 && !air.some(Boolean)) each(44, 17 + (k % 2) * 13, (c, i) => { const sd = s.x > 0 ? 1 : -1, x = s.x + sd * (s.w / 2 - .45), p = pt(c, x, top('s')); if (hash(i * 2.3 + e.id + k) < .6) { g.prop('bench', p[0], p[1], p[2], rotOf(c) + (sd > 0 ? 180 : 0)); const q = pt(section(net, e, Math.min(s1, c.s + 1.6)), x, top('s')); g.prop('bin', q[0], q[1], q[2]); } });
     if (s.k === 'p') each(5.6, 3, (c, i) => {
@@ -202,7 +202,7 @@ export function nodeMesh(net: Net, n: Node): Geo | null {
     const lerp = (R: P3[], t: number): P3 => { const f = t * (R.length - 1), j = Math.min(R.length - 2, f | 0), u = f - j; return [0, 1, 2].map(q => R[j][q] + (R[j + 1][q] - R[j][q]) * u) as P3; }, M = Math.max(K.length, Q.length) - 1;
     for (let j = 0; j < M; j++) {
       const kA = lerp(K, j / M), kB = lerp(K, (j + 1) / M), qA = lerp(Q, j / M), qB = lerp(Q, (j + 1) / M); kA[2] -= h0; kB[2] -= h0;
-      if (solid) { g.face([up(kB, H), up(kA, H), up(qA, H), up(qB, H)].reverse() as P3[], m); g.face([up(kA, h0), up(kB, h0), up(kB, H), up(kA, H)].reverse() as P3[], 'concrete#d6d6d2'); }
+      if (solid) { g.face([up(kB, H), up(kA, H), up(qA, H), up(qB, H)].reverse() as P3[], m); g.face([up(kA, h0), up(kB, h0), up(kB, H), up(kA, H)], 'concrete#d6d6d2'); }
       g.face([up(qB, H), up(qA, H), up(qA, low(qA)), up(qB, low(qB))].reverse() as P3[], solid ? 'concrete#d6d6d2' : 'soil'); O.push(qA);
     }
   });

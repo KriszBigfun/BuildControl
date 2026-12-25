@@ -39,7 +39,7 @@ export class Traffic {
   /** Lines changed: rebuild vehicles, stops and cables. */
   transit() {
     const g = this.g; this.flow.transit(); let k = 0; const col = new THREE.Color();
-    for (const s of g.tr.allStops()) { const e = g.net.edges[s.e]; if (s.b !== undefined || s.ext || !e || k > 86) continue; const p = g.net.at(e, s.s), [rx, rz] = right(p.dx, p.dz), T = g.net.type(e); for (const sd of [-1, 1]) { const o = sd * (T.width / 2 - 1.35); this.M.makeRotationY(Math.atan2(-rx * sd, -rz * sd)).setPosition(p.x + rx * o, p.y + .14, p.z + rz * o); this.stops.setMatrixAt(k, this.M); this.stops.setColorAt(k++, col.setRGB(...srgb(s.mode === 'busz' ? '#2f7fd0' : s.mode === 'troli' ? '#d0463a' : '#efb12d'))); } } this.stops.count = k; this.stops.instanceMatrix.needsUpdate = true; this.stops.instanceColor!.needsUpdate = true;
+    for (const s of g.tr.allStops()) { const e = g.net.edges[s.e]; if (s.b !== undefined || s.ext || !e || k > 86) continue; const m = Math.min(7, (e.len - e.cutA - e.cutB) / 2), p = g.net.at(e, Math.max(e.cutA + m, Math.min(e.len - e.cutB - m, s.s))), [rx, rz] = right(p.dx, p.dz), T = g.net.type(e); for (const sd of [-1, 1]) { const o = sd * (T.width / 2 - 1.35); this.M.makeRotationY(Math.atan2(-rx * sd, -rz * sd)).setPosition(p.x + rx * o, p.y + .14, p.z + rz * o); this.stops.setMatrixAt(k, this.M); this.stops.setColorAt(k++, col.setRGB(...srgb(s.mode === 'busz' ? '#2f7fd0' : s.mode === 'troli' ? '#d0463a' : '#efb12d'))); } } this.stops.count = k; this.stops.instanceMatrix.needsUpdate = true; this.stops.instanceColor!.needsUpdate = true;
     for (const c of [...this.lines.children]) { this.lines.remove(c); (c as THREE.Mesh).geometry.dispose(); }
     for (const l of g.tr.allLines()) if (l.ok && l.on) {
       

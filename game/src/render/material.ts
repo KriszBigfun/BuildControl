@@ -25,9 +25,10 @@ export const U = {
   if (!old.test(C[k]) || at < 0) throw new Error('shadow chunk changed');
   C[k] = C[k].slice(0, at) + /* glsl */`
 float pcss(sampler2D m, vec2 size, float width, vec3 c) {
-  int n = size.x < 3000. ? 8 : 14; float phi = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), px = 1. / size.x, reach = clamp(width * .035, px * 1.5, px * 40.), z = 0., hits = 0., lean = .022 / max(width, 1e-5);
-  for (int i = 0; i < 6; i++) { float a = float(i) * 2.3999632 + phi, r = sqrt((float(i) + .5) / 6.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
-  if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * 1.1, px * 40.), lit = 0.; if (hits > 5.5 && w <= reach) return 0.;   // only the edges of a shadow need the long way
+  int n = size.x < 3000. ? 8 : 12; float phi = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), px = 1. / size.x, reach = clamp(width * .035, px * 1.5, px * 40.), z = 0., hits = 0., lean = .022 / max(width, 1e-5);
+  // what throws the shadow? Four looks close by find thin things, five farther off find tall ones
+  for (int i = 0; i < 9; i++) { float a = float(i) * (i < 4 ? 1.5707963 : 2.3999632) + phi, r = i < 4 ? px * 1.25 : sqrt((float(i) - 3.6) / 5.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
+  if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * 1.1, px * 40.), lit = 0.; if (hits > 8.5 && w <= reach) return 0.; if (w < px * 2.2) n = 5;   // only the edges of a shadow need the long way
   for (int i = 0; i < n; i++) { float a = float(i) * 2.3999632 + phi, r = sqrt((float(i) + .5) / float(n)) * w; vec2 q = (c.xy + vec2(cos(a), sin(a)) * r) * size - .5, f = fract(q); q = (floor(q) + .5) * px; float s = c.z - r * lean; vec4 d = vec4(textureLod(m, q, 0.).r, textureLod(m, q + vec2(px, 0.), 0.).r, textureLod(m, q + vec2(0., px), 0.).r, textureLod(m, q + px, 0.).r); d = step(vec4(s), d); lit += mix(mix(d.x, d.y, f.x), mix(d.z, d.w, f.x), f.y); }
   return lit / float(n);
 }
@@ -68,11 +69,13 @@ void bcSpecular(const in vec3 radiance, const in vec3 clearcoatRadiance, ${args}
 #define RE_Direct bcDirect
 #define RE_IndirectDiffuse bcDiffuse
 ${matte ? '' : '#define RE_IndirectSpecular bcSpecular'}`; };
+/** Every pixel turns its shadow samples another way; the mean of each block of four hides the grain. The differences are taken outside of loops and branches, as Windows drivers demand. */
+const SHADE = `{ float bcL = 1.; if (receiveShadow && dot(geometryNormal, directLight.direction) > 0.) bcL = $1; vec2 bcO = mod(floor(gl_FragCoord.xy), 2.) - .5; bcL -= dFdx(bcL) * bcO.x; bcL -= dFdy(bcL) * bcO.y; directLight.color *= clamp(bcL, 0., 1.); }`;
 /** Adds cloud shadows and haze to a lit material that has `varying vec3 vWp` and `uTime`. */
 export function air(s: { fragmentShader: string }, matte = false) {
   const sun = 'getDirectionalLightInfo( directionalLight, directLight );', sh = /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/, L = THREE.ShaderChunk.lights_fragment_begin, maps = THREE.ShaderChunk.lights_fragment_maps, rad = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', irr = 'irradiance += getIBLIrradiance( geometryNormal );'; if (!L.includes(sun) || !sh.test(L) || !maps.includes(rad) || !maps.includes(irr)) throw new Error('light chunk changed');
   // surfaces turned away from the sun do not look up its shadow
-  s.fragmentShader = s.fragmentShader.replace('void main() {', AIR + '\nvoid main() {').replace('#include <lights_fragment_begin>', 'float bcC = bcCloud(vWp.xz);\n' + L.replace(sun, `${sun} directLight.color *= bcC;`).replace(sh, 'if (receiveShadow && dot(geometryNormal, directLight.direction) > 0.) directLight.color *= $1;')).replace('#include <lights_fragment_maps>', maps.replace(irr, `vec3 bcI = ${irr.slice(14)} irradiance += bcI;`).replace(rad, `vec3 iblRadiance = bcI * RECIPROCAL_PI; if (material.roughness < .5) iblRadiance = ${rad.slice(19)}`)).replace('#include <fog_fragment>', HAZE).replace('#include <lights_physical_pars_fragment>', LIGHT(matte));
+  s.fragmentShader = s.fragmentShader.replace('void main() {', AIR + '\nvoid main() {').replace('#include <lights_fragment_begin>', 'float bcC = bcCloud(vWp.xz);\n' + L.replace(sun, `${sun} directLight.color *= bcC;`).replace(sh, SHADE)).replace('#include <lights_fragment_maps>', maps.replace(irr, `vec3 bcI = ${irr.slice(14)} irradiance += bcI;`).replace(rad, `vec3 iblRadiance = bcI * RECIPROCAL_PI; if (material.roughness < .5) iblRadiance = ${rad.slice(19)}`)).replace('#include <fog_fragment>', HAZE).replace('#include <lights_physical_pars_fragment>', LIGHT(matte));
 }
 export const LAMPN = 1024;
 export const lampMap = new Uint8Array(LAMPN * LAMPN);
@@ -121,7 +124,7 @@ const float DEPTH[${LAYERS.length}] = float[](${LAYERS.map(n => (RELIEF[n] ?? 0)
 float lampAt(vec3 p) { return texture2D(tLamp, p.xz / ${(HALF * 2).toFixed(1)} + .5).r * exp(-max(0., p.y) * .16); }`;
 const COLOR = /* glsl */`
 float L = floor(vM.x + .5); vec3 gGlow = vec3(0.); float seen = length(vWp - cameraPosition), fine = uLite > .5 ? 0. : 1. - smoothstep(190., 330., seen);   // small bumps and stains fade out where no pixel could show them
- vec3 tint = vC.rgb; bool isWin = L > 99.5 && L < 101.5, isSign = L > 101.5; vec3 nrm = vec3(.5, .5, 1.);
+ vec3 tint = vC.rgb; bool isWin = L > 99.5 && L < 101.5, isSign = L > 101.5, isPool = L < .5 && vM.y > 16.5 && vM.y < 17.5 && vM.z < .5; vec3 nrm = vec3(.5, .5, 1.);
 #ifdef PAINT
   #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
     tint *= mix(vColor.rgb, vec3(1.), vC.a);
@@ -136,7 +139,7 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
       vec3 T = (e0 * g1.y - e1 * g0.y) / det, B = (e1 * g0.x - e0 * g1.x) / det, V = (vWp - cameraPosition) / seen; float dn = dot(V, N); if (dn > 0.) { N = -N; dn = -dn; } vec2 go = vec2(dot(V, T) / dot(T, T), dot(V, B) / dot(B, B)) * deep / max(.22, -dn); float lod = max(0., .5 * log2(max(dot(g0, g0), dot(g1, g1)) * 262144.)), h0 = 0., q0 = 1., st = 1. / mix(14., 8., -dn), k = 0., t0 = 0.;
       for (int i = 0; i < 15; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
       uw = vU + go * k; cut = 1. - .45 * k * smoothstep(0., .02, deep); } }
-  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .62) * vec3(.97, .77, 1.03); nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); } else diffuseColor.rgb = tint; gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight); }
+  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .62) * vec3(.97, .77, 1.03); nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight); }
 #ifdef USE_BATCHING_COLOR
   diffuseColor.rgb *= vColor.rgb;
 #endif
@@ -146,6 +149,7 @@ if (L > .5 && L < 99. && fine > 0.) {
   vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vU), s1 = dFdy(vU); vec3 N0 = normal, a = cross(q1, N0), b = cross(N0, q0), T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max(dot(T, T), dot(B, B));
   if (d > 0.) { float k = inversesqrt(d); vec2 n = (nrm.xy * 2. - 1.) * 1.15 * fine; normal = normalize(T * k * n.x + B * k * n.y + N0); }
 }
+if (isPool && fine > 0.) { vec2 q = vWp.xz * 1.6 + uTime * vec2(.3, .22); float h = bcN(q); normal = normalize(normal + (viewMatrix * vec4(bcN(q + vec2(.35, 0.)) - h, 0., bcN(q + vec2(0., .35)) - h, 0.)).xyz * .22 * fine); }   // ripples on ponds, pools and fountains
 vec3 wN = inverseTransformDirection(normal, viewMatrix);
 float snow = uSnow * smoothstep(.45, .8, wN.y); if (vWp.y < .7 && L > 13.5 && L < 15.5) snow *= L < 14.5 ? .2 : .5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .77, .85), snow * .92); diffuseColor.rgb *= 1. - .28 * uWet * float(!isWin);
 #ifndef PAINT

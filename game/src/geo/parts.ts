@@ -90,7 +90,7 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
         const a = j * bw, b = a + bw, wall = s.groundWall ?? s.wall;
         if (s.ground === 'shop' && (front || (i & 1 && L > 9))) shop(g, a, b, gh, s, shopN++);
         else if (s.ground === 'garage' && front) { const o: [number, number, number, number] = [a + bw * .12, b - bw * .12, .02, gh * .78]; win(g, a, b, 0, gh, o, { ...s, depth: .35 }, wall, 1); g.quad(o[0], o[1], o[2], o[3], g.lod ? -.07 : .3, s.accent ?? 'steel'); }
-        else if (s.ground === 'arcade' && front) { g.quad(a, b, 0, gh, 1.8, 'glass'); g.box(a - .3, -.05, 0, a + .3, .6, gh, wall, 'bt'); if (j === n - 1) g.box(b - .3, -.05, 0, b + .3, .6, gh, wall, 'bt'); g.quad(a, b, gh - .7, gh, -.01, wall); }
+        else if (s.ground === 'arcade' && front) { g.at(0, 1.8, 0, 0, () => win(g, a, b, 0, gh, [a + bw * .1, b - bw * .1, .1, gh - .95], { ...s, office: true, balcony: undefined, surround: false, pediment: false }, wall, 3)); g.box(a - .3, -.05, 0, a + .3, .6, gh, wall, 'bt'); if (j === n - 1) g.box(b - .3, -.05, 0, b + .3, .6, gh, wall, 'bt'); g.quad(a, b, gh - .7, gh, -.01, wall); }
         else if (s.ground === 'lobby' || (s.ground !== 'blank' && !front)) win(g, a, b, 0, gh, [a + bw * .12, b - bw * .12, s.ground === 'lobby' && front ? .05 : 1.1, gh - .7], { ...s, office: true }, wall, 3);
         else g.quad(a, b, 0, gh, 0, wall);
       }

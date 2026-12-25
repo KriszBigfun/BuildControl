@@ -9,7 +9,7 @@ import { fbm, HALF, height, noise, shore, SIZE, smooth, WATER_Y, type MapId } fr
 import { air, NOISE, U } from './material';
 
 const TOP = -.14, CH = 8, CS = SIZE / CH, CN = 48;
-export const heat = { tHeat: { value: null as THREE.DataTexture | null }, uHeat: { value: 0 }, tUrban: { value: null as THREE.DataTexture | null }, tYard: { value: null as THREE.DataTexture | null } };
+export const heat = { tHeat: { value: null as THREE.DataTexture | null }, uHeat: { value: 0 }, tUrban: { value: null as THREE.DataTexture | null }, tYard: { value: null as THREE.DataTexture | null }, tWood: { value: null as THREE.DataTexture | null } };
 const L = (n: string) => LAYERS.indexOf(n).toFixed(1);
 /** Where the fields lie: whole plots between green balks, none in town. Shared by the ground and by the wheat standing on it. */
 export const FIELD = /* glsl */`
@@ -30,7 +30,7 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     Object.assign(s.uniforms, U, heat);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aG; varying vec2 vG; varying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aG; vWp = (modelMatrix * vec4(position, 1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-      precision highp sampler2DArray; varying vec2 vG; varying vec3 vWp; uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tLamp, tHeat, tUrban, tYard; uniform float uTime, uNight, uSnow, uWet, uHeat, uAutumn, uLite; uniform vec3 uGrass;${FIELD}`)
+      precision highp sampler2DArray; varying vec2 vG; varying vec3 vWp; uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tLamp, tHeat, tUrban, tYard, tWood; uniform float uTime, uNight, uSnow, uWet, uHeat, uAutumn, uLite; uniform vec3 uGrass;${FIELD}`)
       .replace('#include <map_fragment>', /* glsl */`
       vec2 q = vWp.xz; float a = vn(q / 210.) * .6 + vn(q / 61.) * .4, b = vn(q / 17.), dv = length(vViewPosition); bool close = dv < 330. && uLite < .5; vec2 qx = dFdx(q), qy = dFdy(q);   // blades of grass only where they can be seen
       const mat2 GR = mat2(.77, .64, -.64, .77); vec3 g1 = uGrass, g2 = uGrass; if (close) { // two turned copies hide the repeat, a coarse one breaks up the tone
@@ -40,9 +40,10 @@ function groundMaterial(): THREE.MeshStandardMaterial {
       vec3 lw = vec3(.3, .6, .1); float near = close ? 1. - smoothstep(60., 330., dv) : 0., det = clamp(dot(g1, lw) / max(dot(uGrass, lw), .01), .55, 1.6); if (close) gr *= 1. + (vn(q / 4.3) * .6 + vn(q / 1.7) * .4 - .5) * .14 * near;
       vec4 y = texture2D(tYard, q / ${SIZE.toFixed(1)} + .5) * step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)});
       vec3 wn = normalize(inverseTransformDirection(normalize(vNormal), viewMatrix));
-      if (y.a < .32 && vG.y < .42 && vG.x > 24. && vWp.y < 60. && wn.y > .93) { // farmland: whole fields between green balks, none in town or on the verge of a road
+      float wd = max(vG.y, texture2D(tWood, q / ${SIZE.toFixed(1)} + .5).r * step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)}));   // how much wood grows here
+      if (y.a < .32 && wd < .42 && vG.x > 24. && vWp.y < 60. && wn.y > .93) { // farmland: whole fields between green balks, none in town or on the verge of a road
         float hh, e; vec2 fr; float fd = field(q, hh, e, fr);
-        float on = fd * (1. - smoothstep(.2, .32, y.a)) * (1. - smoothstep(.38, .42, vG.y)) * smoothstep(28., 31., vG.x + b * 3.) * smoothstep(60., 20., vWp.y) * smoothstep(.93, .975, wn.y); vec3 crop = hh < .3 ? vec3(.60, .47, .185) : hh < .5 ? vec3(.27, .38, .10) : hh < .64 ? vec3(.36, .255, .165) : hh < .8 ? vec3(.66, .55, .13) : vec3(.20, .33, .10); crop = mix(crop, crop * vec3(1.2, .92, .6), uAutumn);
+        float on = fd * (1. - smoothstep(.2, .32, y.a)) * (max(abs(q.x), abs(q.y)) > ${HALF.toFixed(1)} ? 1. - smoothstep(.38, .42, vG.y) : 1. - smoothstep(.05, .09, wd + (b - .5) * .05)) * smoothstep(28., 31., vG.x + b * 3.) * smoothstep(60., 20., vWp.y) * smoothstep(.93, .975, wn.y); vec3 crop = hh < .3 ? vec3(.60, .47, .185) : hh < .5 ? vec3(.27, .38, .10) : hh < .64 ? vec3(.36, .255, .165) : hh < .8 ? vec3(.66, .55, .13) : vec3(.20, .33, .10); crop = mix(crop, crop * vec3(1.2, .92, .6), uAutumn);
         float row = sin(fr.y * 84. * 2.6), rf = 1. - smoothstep(60., 420., dv), tr = smoothstep(.45, .1, abs(fract(fr.y * 84. / 21.) * 21. - 10.5) - .75); crop *= .86 + .28 * vn(q / 23.) + row * .2 * rf; crop *= mix(1., det, .6) * (1. + (vn(q / 2.1) - .5) * .34 * near); crop *= 1. - .2 * tr * near; crop = mix(gr * .82, crop, smoothstep(1.3, 2.5, e + (vn(q / 7.) - .5) * .9)); gr = mix(gr, crop, on); }
       if (y.a > .55) { // gardens behind the houses: r soil, g tone, b hedge line, a strength; gravel yards have r = b = 0 and g above .8
         float k = smoothstep(.55, .8, y.a), rf = 1. - smoothstep(90., 520., dv); vec3 t1 = mix(mix(g1, g2, .35), uGrass, .35 + .55 * smoothstep(40., 260., dv)), lawn = mix(t1, vec3(dot(t1, vec3(.3, .6, .1))), .2) * mix(vec3(.90, .80, .95), vec3(1.16, .94, 1.0), y.g / .8) * (.95 + .09 * b); lawn *= 1. + .07 * sin((q.x + q.y * .3) * 1.4) * rf;
@@ -55,7 +56,7 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         vec3 an = pow(abs(wn), vec3(5.)); an /= an.x + an.y + an.z; float big = smoothstep(110., 380., dv); const float RK = ${L('rock')}; vec3 rk = vec3(0.); vec2 na = vec2(0.), nb = na, nc = na; float rh = 0.;
         for (int o = 0; o < 2; o++) { float z1 = o == 0 ? 9. : 38., m = o == 0 ? 1. - big : big; if (m < .01) continue; vec3 pa = vec3(vec2(vWp.z, -vWp.y) / z1, RK), pb = vec3(vec2(vWp.x, -vWp.y) / z1, RK), pc = vec3(q / z1, RK); vec2 gax = dFdx(pa.xy), gay = dFdy(pa.xy), gbx = dFdx(pb.xy), gby = dFdy(pb.xy), gcx = dFdx(pc.xy), gcy = dFdy(pc.xy);
           rk += m * (textureGrad(tCol, pa, gax, gay).rgb * an.x + textureGrad(tCol, pc, gcx, gcy).rgb * an.y + textureGrad(tCol, pb, gbx, gby).rgb * an.z); rh += m * (textureGrad(tHgt, pa, gax, gay).r * an.x + textureGrad(tHgt, pc, gcx, gcy).r * an.y + textureGrad(tHgt, pb, gbx, gby).r * an.z); na += m * (textureGrad(tNr, pa, gax, gay).rg * 2. - 1.); nb += m * (textureGrad(tNr, pb, gbx, gby).rg * 2. - 1.); nc += m * (textureGrad(tNr, pc, gcx, gcy).rg * 2. - 1.); }
-        float k = smoothstep(.17, .30, st + (rh - .5) * .10 + (b - .5) * .09); rk *= (.50 + .5 * rh) * (.72 + .5 * vn(vec2(q.x + q.y, vWp.y * 1.7) / 47.)); rk = mix(rk, vec3(dot(rk, vec3(.33))) * vec3(1.03, 1., .95), big * .5); rk = mix(rk, gr * .72, smoothstep(.5, .8, vn(q / 6.) * .6 + vn(vec2(q.x + q.y, vWp.y * 2.) / 9.) * .4 + (wn.y - .6) * .8) * .7); c = mix(c, rk * vec3(1.02, 1., .95), k); rkN = (vec3(0., na.y, na.x) * an.x + vec3(nc.x, 0., -nc.y) * an.y + vec3(nb.x, nb.y, 0.) * an.z) * k * 1.3; } c = mix(c, c * vec3(.62, .74, .66), smoothstep(.42, .62, vG.y) * .85);
+        float k = smoothstep(.17, .30, st + (rh - .5) * .10 + (b - .5) * .09); rk *= (.50 + .5 * rh) * (.72 + .5 * vn(vec2(q.x + q.y, vWp.y * 1.7) / 47.)); rk = mix(rk, vec3(dot(rk, vec3(.33))) * vec3(1.03, 1., .95), big * .5); rk = mix(rk, gr * .72, smoothstep(.5, .8, vn(q / 6.) * .6 + vn(vec2(q.x + q.y, vWp.y * 2.) / 9.) * .4 + (wn.y - .6) * .8) * .7); c = mix(c, rk * vec3(1.02, 1., .95), k); rkN = (vec3(0., na.y, na.x) * an.x + vec3(nc.x, 0., -nc.y) * an.y + vec3(nb.x, nb.y, 0.) * an.z) * k * 1.3; } c = mix(c, c * mix(vec3(.62, .74, .66), vec3(.80, .58, .40), clamp(uAutumn * .8 + smoothstep(.35, .75, vn(q / 5.)) * .45, 0., 1.)), smoothstep(.30, .62, wd + (b - .5) * .2) * .85 * (1. - smoothstep(.3, .6, y.a)));   // shade, moss and old leaves under the trees
       float snow = uSnow * smoothstep(.4, .75, wn.y) * smoothstep(-1.5, 1., vWp.y + 1.); snow = max(snow, smoothstep(300., 420., vWp.y + b * 60.)); c = mix(c, vec3(.72, .77, .85) * (.95 + .07 * b), snow * .94); c *= 1. - .3 * uWet;
       if (uHeat > .001) { vec4 t = texture2D(tHeat, q / ${SIZE.toFixed(1)} + .5); float in1 = step(max(abs(q.x), abs(q.y)), ${HALF.toFixed(1)}); c = mix(c, vec3(dot(c, vec3(.3, .6, .1))) * .7 + .12, uHeat * .75); c = mix(c, t.rgb, uHeat * t.a * in1); }
       diffuseColor.rgb = c;`)
@@ -98,8 +99,13 @@ export class Terrain {
     const cg = new THREE.PlaneGeometry(7.3, 7.3).rotateX(-Math.PI / 2); this.cells = new THREE.InstancedMesh(cg, new THREE.MeshBasicMaterial({ transparent: true, opacity: .55, depthWrite: false, toneMapped: false }), 1); this.cells.visible = false; this.cells.frustumCulled = false; this.cells.renderOrder = 2;
     this.group.add(this.water, this.cells);
   }
+  /** Density of the woods inside the map, 12 m cells, the densest of five points each. */
+  private woods(map: MapId) {
+    const N = 256, S = SIZE / N, D = new Uint8Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i + .5) * S - HALF, z = (j + .5) * S - HALF; let w = 0; for (const [a, b] of [[0, 0], [5, 5], [-5, 5], [5, -5], [-5, -5]]) w = Math.max(w, wood(map, x + a, z + b)); D[j * N + i] = Math.min(1, w) * 255; }
+    heat.tWood.value?.dispose(); const t = heat.tWood.value = new THREE.DataTexture(D, N, N, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  }
   setMap(map: MapId, land: Land) {
-    this.land = land; if (this.map === map && !this.grid && !land.on) return; this.map = map; this.grid = null; for (const o of [...this.group.children]) if (o.userData.ground) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); }
+    this.land = land; if (this.map === map && !this.grid && !land.on) return; if (this.map !== map) this.woods(map); this.map = map; this.grid = null; for (const o of [...this.group.children]) if (o.userData.ground) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); }
     const N = 1024, S = 12288, D = new Float32Array(N * N), Q = this.shoreData; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) D[j * N + i] = shore(map, (i + .5) / N * S - S / 2, (j + .5) / N * S - S / 2);
     // red: distance from the bank; green and blue: the current, which follows the banks downstream and is strongest in the middle
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i, s = D[o]; Q[o * 4] = Math.min(255, Math.max(0, 200 + 4 * s)); Q[o * 4 + 3] = 255; let fx = 0, fz = 0; if (s < 30 && i > 0 && j > 0 && i < N - 1 && j < N - 1) { const gx = D[o + 1] - D[o - 1], gz = D[o + N] - D[o - N], l = Math.hypot(gx, gz) || 1, v = (.25 + .75 * smooth(10, -30, s)) * (map === 'to' ? 1 - .85 * smooth(-45, -90, s) : 1) * (gx < 0 ? 1 : -1) / l; fx = gz * v; fz = -gx * v; } Q[o * 4 + 1] = 128 + 127 * fx; Q[o * 4 + 2] = 128 + 127 * fz; } this.tShore.needsUpdate = true;
