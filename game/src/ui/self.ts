@@ -7,7 +7,7 @@ import { DEF } from '../data/buildings';
 import { hourOf } from '../sim/clock';
 import type { Bld, Game } from '../sim/game';
 import { ACTS, FLOORS, NEEDS, NEED_IDS, PAINT, Sim, TALKS, THINGS, THING_IDS, WALLS, bond, type Cmd, type Thing, type Venue } from '../sim/sims';
-import { button, clamp, el, esc, icon, meter, num } from './dom';
+import { button, clamp, el, esc, icon, num } from './dom';
 import { clockText, placeName } from './folk';
 import type { Panel } from './panels';
 import type { UI } from './ui';
@@ -141,7 +141,7 @@ export class Self {
 // ---- panels ---------------------------------------------------------------------------------------------------
 /** Friends and acquaintances, and who is around. */
 export function friends(ui: UI): Panel {
-  const s = ui.self.sim; if (!s?.ok) return { title: 'Barátok', html: '<p>Ehhez saját karakter kell.</p>' }; const F = ui.g.folk, L = s.friends(-101).slice(0, 24), one = (id: number, name: string, v: number) => `<div class="item pal"><button type="button" class="link" data-a="folk" data-v="ki:${id}"><b>${esc(name)}</b><small>${bond(v)}</small></button>${meter(clamp(v / 100), { invert: true, label: 'Barátság' })}${me(`phone:${id}`, icon('message-circle'), 'sq', 'title="Felhívom" aria-label="Felhívom"')}${me(`invite:${id}`, icon('house'), 'sq', `title="${s.bar({ id: 'meghiv', who: id }) ?? 'Meghívom magamhoz'}" aria-label="Meghívom" ${s.bar({ id: 'meghiv', who: id }) ? 'disabled' : ''}`)}</div>`, near = s.s.at && !s.atHome ? s.inside(s.s.at).filter(c => !s.s.rel[c.id]).slice(0, 6) : [];
+  const s = ui.self.sim; if (!s?.ok) return { title: 'Barátok', html: '<p>Ehhez saját karakter kell.</p>' }; const F = ui.g.folk, L = s.friends(-101).slice(0, 24), one = (id: number, name: string, v: number) => `<div class="item pal"><button type="button" class="link" data-a="folk" data-v="ki:${id}"><b>${esc(name)}</b><small>${bond(v)}</small></button><span class="meter" role="img" aria-label="Barátság: ${Math.round(v)}"><i style="width:${clamp(v)}%"></i></span>${me(`phone:${id}`, icon('message-circle'), 'sq', 'title="Felhívom" aria-label="Felhívom"')}${me(`invite:${id}`, icon('house'), 'sq', `title="${s.bar({ id: 'meghiv', who: id }) ?? 'Meghívom magamhoz'}" aria-label="Meghívom" ${s.bar({ id: 'meghiv', who: id }) ? 'disabled' : ''}`)}</div>`, near = s.s.at && !s.atHome ? s.inside(s.s.at).filter(c => !s.s.rel[c.id]).slice(0, 6) : [];
   return { title: 'Barátok', html: `${L.length ? L.map(c => one(c.id, c.name, s.s.rel[c.id][0])).join('') : '<p>Még nem ismersz senkit. Kattints egy járókelőre, vagy menj be egy kávézóba, és szólíts meg valakit.</p>'}${near.length ? `<h3>Itt vannak</h3>${near.map(c => `<div class="item"><div><b>${esc(c.name)}</b><small>${Math.floor(F.age(c))} éves ${F.title(c)}</small></div>${me(`who:${c.id}`, 'Megszólítom')}</div>`).join('')}` : ''}<div class="acts foot">${me('party', `${icon('gift')} Vendégség, 15 E Ft`, '', s.friends(28).length < 2 ? 'disabled title="Legalább két haver kell hozzá"' : '')}</div>` };
 }
 /** The home: better furniture and new colours. */

@@ -35,11 +35,6 @@ export function kit(name: string): Packed {
   }
   done.set(name, p = { pos: r.pos, nor: r.nor, uv, col, aM, idx: r.idx }); return p;
 }
-const GARB = ['', 'skin', 'hair', 'bottom', 'accent'], CLOTH = new Set(['paint', 'bottom', 'accent']);
-/** A person: the last byte of the material says which bone moves a point (0..7) and which of the wearer's own colours it takes (times 8), instead of a glow. */
-export function kitWalk(name: string): Packed {
-  const p = kit(name), r = get(name), col = p.col.slice(), aM = p.aM.slice(); for (let i = 0; i < r.sh.length; i++) { const [k, b] = r.keys[r.key[i]].split('|'), n = k.split('#')[0], g = k.includes('#') ? 0 : Math.max(0, GARB.indexOf(k)); if (g) col[i * 4] = col[i * 4 + 1] = col[i * 4 + 2] = r.sh[i]; if (CLOTH.has(n)) aM[i * 4 + 1] = 218; aM[i * 4 + 3] = +(b ?? 0) + g * 8; } return { ...p, col, aM };
-}
 /** The triangles of a piece sorted into groups by material and height; the groups share their points. */
 export function kitParts(name: string, pick: (key: string, y: number) => string): Record<string, Packed> {
   const p = kit(name), r = get(name), o: Record<string, number[]> = {}; for (let i = 0; i < p.idx.length; i += 3) { const a = p.idx[i], b = p.idx[i + 1], c = p.idx[i + 2]; (o[pick(r.keys[r.key[a]], (p.pos[a * 3 + 1] + p.pos[b * 3 + 1] + p.pos[c * 3 + 1]) / 3)] ??= []).push(a, b, c); } return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { ...p, idx: new Uint32Array(v) }]));

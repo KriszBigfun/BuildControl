@@ -183,3 +183,4 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 13px; height:
 .pal .link { flex: 1; display: block; min-width: 0; color: var(--ink); } .pal .meter { width: 46px; flex: none; } .pal .sq { flex: none; } .fur > .i { width: 17px; height: 17px; color: var(--soft); flex: none; } .fur > .i:last-child { color: var(--good); margin-right: 16px; } .bar .wide { display: contents; }
 @media (max-width: 720px) { .coach { bottom: 164px; } .pop { width: 212px; } .bar .wide { display: none; } #ui.has-side .self .needs { display: grid; } }
 @media (pointer: coarse) { .pop .opts button { min-height: 38px; } }
+@media (max-width: 720px) { .toasts { left: var(--gap); top: 86px; translate: none; width: calc(100vw - 2 * var(--gap)); justify-items: stretch; } .toasts > * { background: var(--solid); } }

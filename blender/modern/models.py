@@ -1,4 +1,4 @@
-"""The game's vehicles, people and street objects. Each function models one piece; `build(names)` returns meshes for both detail levels."""
+"""The game's vehicles and street objects. Each function models one piece; `build(names)` returns meshes for both detail levels."""
 import math
 import sys
 from .forge import Piece, rrect, PI
@@ -46,9 +46,8 @@ def rotor(p):
 
 
 # ---- people, bikes -----------------------------------------------------------------------------------------------------------------
-from . import people
-for _n, _f in people.PEOPLE.items(): also(_n, _f)
-also('bike', people.bike); also('bike2', people.bike, True); also('umbrella', people.umbrella)
+from . import cycles
+also('bike', cycles.bike); also('bike2', cycles.bike, True); also('umbrella', cycles.umbrella)
 
 
 # ---- street objects ----------------------------------------------------------------------------------------------------------------

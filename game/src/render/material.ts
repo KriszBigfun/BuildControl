@@ -229,44 +229,12 @@ const ROUGH = /* glsl */`float roughnessFactor = isCab ? .045 : vM.y / 255.; if 
 const METAL = /* glsl */`float metalnessFactor = isCab ? .12 : isWin ? 0. : vM.z / 255.;`;
 const GLOW = /* glsl */`totalEmissiveRadiance += gGlow + diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2.;`;
 
-/** Moves the body of a person. aGait: phase of the step, length of the step 0..1, pose (1 phone, 2 sitting, 3 talking, 4 umbrella, 5 cycling) and how far it is taken up.
- *  Joints are at the same heights in every model: hip .93, knee .50, shoulder 1.41, elbow 1.13. A point near a joint turns only part of the way, so clothes bend instead of breaking. */
-const BODY = /* glsl */`
-attribute vec4 aLook, aGait;
-vec3 bcHex(float v) { vec3 c = vec3(mod(v, 256.), mod(floor(v / 256.), 256.), floor(v / 65536.)) / 255.; return c * (c * (c * .305306 + .682171) + .012523); }
-void bcTurn(inout vec3 p, inout vec3 n, float py, float pz, float a) { float c = cos(a), s = sin(a), y = p.y - py, z = p.z - pz; p.y = py + y * c + z * s; p.z = pz + z * c - y * s; n = vec3(n.x, n.y * c + n.z * s, n.z * c - n.y * s); }
-vec2 bcLeg(float s) {
-  if (aGait.z > 4.5) { float a = aGait.x + (s > 0. ? 0. : 3.14159); vec2 d = vec2(.14 + .17 * sin(a), -.705 + .17 * cos(a)); float l = min(.925, length(d)); return vec2(atan(d.x, -d.y) + acos(clamp((.1849 + l * l - .25) / (.86 * l), -1., 1.)), 3.14159 - acos(clamp((.4349 - l * l) / .43, -1., 1.))); }
-  float a = aGait.y; vec2 w = vec2(a * .46 * sin(aGait.x) * s, a * (.10 + .95 * pow(max(0., cos(aGait.x) * s), 1.6))); return aGait.z > 1.5 && aGait.z < 2.5 ? mix(w, vec2(1.45, 1.45), aGait.w) : w;
-}
-vec2 bcArm(float s, float t) {
-  float a = aGait.y, q = aGait.z, m = aGait.w; vec2 w = vec2(-s * a * .40 * sin(aGait.x), .10 + a * (.20 + .16 * max(0., -s * sin(aGait.x)))); if (q < .5) return w; if (q > 4.5) return vec2(.29, 1.056);
-  if (q > 3.5) return s > 0. ? mix(w, vec2(.15, 2.2), m) : w; if (q > 2.5) return mix(w, vec2(.22 + .16 * sin(t * 1.7 + aGait.x + s), 1.05 + .40 * sin(t * 2.3 + aGait.x * 2. + s * 1.4)), m); if (q > 1.5) return mix(w, vec2(.42, .95), m); return s > 0. ? mix(w, vec2(.42, 1.85), m) : w;
-}
-void bcBody(inout vec3 p, inout vec3 n, float b, float t) {
-  float y0 = p.y, q = aGait.z, m = aGait.w; bool ride = q > 4.5, sit = q > 1.5 && q < 2.5;
-  if (b > .5 && b < 2.5) { vec2 L = bcLeg(b < 1.5 ? -1. : 1.); bcTurn(p, n, .50, 0., -L.y * (1. - smoothstep(.42, .58, y0))); bcTurn(p, n, .93, 0., L.x * (1. - smoothstep(.80, .98, y0))); }
-  else if (b > 5.5 && b < 6.5) { vec2 A = bcLeg(-1.), B = bcLeg(1.); float a = mix(A.x, B.x, smoothstep(-.13, .13, p.x)); a = mix(a, max(A.x, B.x), step(0., p.z) * .45); bcTurn(p, n, .97, 0., a * (1. - smoothstep(.62, 1., y0)) * .82); }
-  else if (b > 2.5) {
-    if (b < 4.5 || b > 6.5) {
-      float s = b < 3.5 ? -1. : 1.; vec2 A = bcArm(s, t); if (b > 6.5) { vec3 h = vec3(.258, .82, .03), k = vec3(0.); bcTurn(h, k, 1.13, 0., A.y); bcTurn(h, k, 1.41, 0., A.x); vec3 d = h - vec3(.258, .82, .03); p = q > .5 && q < 6. && m > .3 && q != 3. ? h : p + d; }   // a bag swings with the hand but hangs straight; it is put away when the hand is needed
-      else { bcTurn(p, n, 1.13, 0., A.y * (1. - smoothstep(1.06, 1.20, y0))); bcTurn(p, n, 1.41, 0., A.x); }
-    } else if (b < 5.5) { float g = sin(t * .37 + aGait.x * .5) * .28 * (1. - aGait.y * .6); if (q > .5 && q < 1.5) { g = 0.; bcTurn(p, n, 1.52, 0., -.42 * m); } float c = cos(g), s = sin(g); p.xz = vec2(p.x * c + p.z * s, p.z * c - p.x * s); n.xz = vec2(n.x * c + n.z * s, n.z * c - n.x * s); if (ride) bcTurn(p, n, 1.50, 0., .22); }
-  }
-  if (b < .5 || (b > 2.5 && b != 6.)) bcTurn(p, n, .95, 0., -(ride ? .35 : .035 * aGait.y) * smoothstep(.86, 1.06, b < .5 ? y0 : 2.));
-  if (ride) p += vec3(0., .09, -.20); else p.y -= .93 * (1. - cos(.46 * aGait.y * sin(aGait.x))) + (sit ? .41 * m : 0.);
-  if (!ride && !sit) p.x += sin(t * .9 + aGait.x) * .010 * (1. - aGait.y) * y0;
-}`;
-const TURN = `float bW = aM.w, bR = floor(bW / 8.); vec3 bP = position; bcBody(bP, objectNormal, bW - bR * 8., uTime);`;
-
-export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean; walk?: boolean } = {}): THREE.MeshStandardMaterial {
+export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean } = {}): THREE.MeshStandardMaterial {
   if (o.paint) m.defines = { ...m.defines, PAINT: 1 };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    if (o.walk) s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + TURN);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + PARS_V + (o.walk ? BODY : '')).replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + PARS_V).replace('#include <begin_vertex>', `#include <begin_vertex>
       vC = aC; vU = uv; vM = aM;
-      ${o.walk ? `transformed = bP; vM.w = 0.; if (bR > .5) vC.rgb *= bcHex(bR < 1.5 ? aLook.x : bR < 2.5 ? aLook.y : bR < 3.5 ? aLook.z : aLook.w);` : ''}
       vec4 wq = vec4(transformed, 1.);
       #ifdef USE_BATCHING
         wq = batchingMatrix * wq;
@@ -285,14 +253,11 @@ export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean; walk?
       .replace('#include <roughnessmap_fragment>', 'float wUp = inverseTransformDirection(normalize(vNormal), viewMatrix).y;' + ROUGH).replace('#include <metalnessmap_fragment>', METAL)
       .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <emissivemap_fragment>', GLOW); air(s);
   };
-  m.customProgramCacheKey = () => 'bc' + (o.paint ? 'p' : '') + (o.walk ? 'w' : '');
+  m.customProgramCacheKey = () => 'bc' + (o.paint ? 'p' : '');
   return m;
 }
 export const solid = patch(new THREE.MeshStandardMaterial({ envMapIntensity: 1 }));
 export const painted = patch(new THREE.MeshStandardMaterial(), { paint: true });
-export const walker = patch(new THREE.MeshStandardMaterial(), { paint: true, walk: true });
-/** The same movement for the shadow. */
-export const walkerShade = new THREE.MeshDepthMaterial(); walkerShade.onBeforeCompile = s => { Object.assign(s.uniforms, { uTime: U.uTime }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM; uniform float uTime;' + BODY).replace('#include <begin_vertex>', `#include <begin_vertex>\nvec3 bN = vec3(0.); float bW = aM.w; bcBody(transformed, bN, bW - floor(bW / 8.) * 8., uTime);`); };
 
 export function geometry(p: Packed): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
