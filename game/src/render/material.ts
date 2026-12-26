@@ -14,7 +14,7 @@ function noiseMap(): THREE.DataTexture {
 /** GLSL body of a value-noise function on that table. */
 export const NOISE = 'vec2 i = floor(p), f = p - i; return textureLod(tNoise, (i + f * f * (3. - 2. * f) + .5) / 256., 0.).r;';
 export const U = {
-  tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null },
+  tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null }, /** light of headlights seen from above, and where that picture lies: middle, 1 / size, strength */ tBeam: { value: null as THREE.Texture | null }, uBeam: { value: new THREE.Vector4() },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
   /** Whom the camera follows, and 1 while it does: crowns in between open up. */ uWatch: { value: new THREE.Vector4() },
   uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, /** Number of the picture, for noise that changes with each one. */ uTick: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
@@ -52,7 +52,9 @@ ${q}`);
 }
 /** Shared by everything outdoors: value noise, drifting cloud shadows and haze that glows towards the sun. */
 const AIR = /* glsl */`
-uniform vec3 uSunD, uGlowC; uniform float uHaze, uCloudS, uShaft;
+uniform vec3 uSunD, uGlowC; uniform float uHaze, uCloudS, uShaft; uniform sampler2D tBeam; uniform vec4 uBeam;
+/** Light of passing cars: brightest low down and on what faces them. */
+vec3 bcBeam(vec3 p, vec3 n) { vec2 q = (p.xz - uBeam.xy) * uBeam.z + .5, e = min(q, 1. - q); if (uBeam.w <= 0. || min(e.x, e.y) <= 0.) return vec3(0.); vec4 b = texture2D(tBeam, q); if (b.a < .003) return vec3(0.); vec3 r = b.xyz / b.a; float I = b.a * uBeam.w * smoothstep(0., .06, min(e.x, e.y)) * smoothstep(1.9, .5, p.y - r.z) * (max(n.y, 0.) * .85 + 1.7 * max(0., -dot(n.xz, r.xy))); return vec3(1., .93, .80) * I / (1. + .35 * I); }
 #ifndef BC_NOISE
 #define BC_NOISE
 uniform sampler2D tNoise;
@@ -83,7 +85,7 @@ const SHADE = `{ float bcL = 1.; if (receiveShadow && dot(geometryNormal, direct
 export function air(s: { fragmentShader: string }, matte = false) {
   const sun = 'getDirectionalLightInfo( directionalLight, directLight );', sh = /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/, L = THREE.ShaderChunk.lights_fragment_begin, maps = THREE.ShaderChunk.lights_fragment_maps, rad = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', irr = 'irradiance += getIBLIrradiance( geometryNormal );'; if (!L.includes(sun) || !sh.test(L) || !maps.includes(rad) || !maps.includes(irr)) throw new Error('light chunk changed');
   // surfaces turned away from the sun do not look up its shadow
-  s.fragmentShader = s.fragmentShader.replace('void main() {', AIR + '\nvoid main() {').replace('#include <lights_fragment_begin>', 'float bcC = bcCloud(vWp.xz);\n' + L.replace(sun, `${sun} directLight.color *= bcC;`).replace(sh, SHADE)).replace('#include <lights_fragment_maps>', maps.replace(irr, `vec3 bcI = ${irr.slice(14)} irradiance += bcI;`).replace(rad, `vec3 iblRadiance = bcI * RECIPROCAL_PI; if (material.roughness < .5) iblRadiance = ${rad.slice(19)}`)).replace('#include <fog_fragment>', HAZE).replace('#include <lights_physical_pars_fragment>', LIGHT(matte));
+  s.fragmentShader = s.fragmentShader.replace('void main() {', AIR + '\nvoid main() {').replace('#include <lights_fragment_begin>', 'float bcC = bcCloud(vWp.xz);\nif (uBeam.w > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * bcBeam(vWp, (vec4(normal, 0.) * viewMatrix).xyz);\n' + L.replace(sun, `${sun} directLight.color *= bcC;`).replace(sh, SHADE)).replace('#include <lights_fragment_maps>', maps.replace(irr, `vec3 bcI = ${irr.slice(14)} irradiance += bcI;`).replace(rad, `vec3 iblRadiance = bcI * RECIPROCAL_PI; if (material.roughness < .5) iblRadiance = ${rad.slice(19)}`)).replace('#include <fog_fragment>', HAZE).replace('#include <lights_physical_pars_fragment>', LIGHT(matte));
 }
 export const LAMPN = 1024;
 export const lampMap = new Uint8Array(LAMPN * LAMPN);
