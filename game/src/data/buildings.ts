@@ -85,7 +85,7 @@ export function construct(def: Def, custom: Partial<Params>, seed: number, lod: 
   }
   if (p.level >= 3 && def.zone) { P.bed(g, -W / 2 + .5, -D / 2 + .3, -W / 2 + 2.6, -D / 2 + .9); g.tree(-W / 2 + 1.5, -D / 2 + 1.5, 1, .5); }
   if (p.level >= 5) for (const s of [-1, 1]) P.lamp(g, s * (W / 2 - .7), -D / 2 + .7, 3.4);
-  if (!OPEN.has(def.id)) P.portal(g, W, D, /ipar|kozmu|mezo|energia/.test(def.cat) || (def.cat === 'lako' && (def.stats.homes ?? 0) < 9)); return g;
+  if (!OPEN.has(def.id)) P.portal(g, W, D, /ipar|kozmu|mezo|energia/.test(def.cat) || (def.cat === 'lako' && (def.stats.homes ?? 0) < 9)); P.landings(g); return g;
 }
 
 const st = (p: Params, o: Partial<Style> = {}): Style => ({ wall: p.wall, trim: p.trim, frame: p.frame, accent: p.accent, balcony: p.balcony as Style['balcony'], signs: p.sign ? p.sign.split('|') : undefined, ...o });

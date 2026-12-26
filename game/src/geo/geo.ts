@@ -77,6 +77,8 @@ export class Geo {
   pos: number[] = []; nor: number[] = []; uvs: number[] = []; col: number[] = []; aM: number[] = []; idx: number[] = [];
   props: Prop[] = []; trees: Spot[] = []; lights: Light[] = []; smoke: P3[] = [];
   roofs: { x: number; y: number; w: number; d: number; z: number }[] = [];
+  /** Footpaths laid straight on the plot: x0 y0 x1 y1, what they are made of, how high. */ paths: [number, number, number, number, string, number][] = [];
+  /** Not inside a turned or shifted part. */ get level() { return this.st.length < 2; }
   r: () => number;
   private st: [number, number, number, number, number][] = [[0, 0, 0, 1, 0]];   // x y z cos sin
   constructor(seed = 1, public lod = 0) { this.r = rng(seed); }

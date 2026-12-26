@@ -282,7 +282,7 @@ export function stack(g: Geo, x: number, y: number, z: number, h: number, r: num
 }
 export function solarRow(g: Geo, x: number, y: number, z: number, w: number, d = 1.9, h = 1) { g.face([[x - w / 2, y - d / 2, z + .25], [x + w / 2, y - d / 2, z + .25], [x + w / 2, y + d / 2, z + h], [x - w / 2, y + d / 2, z + h]], 'solar'); g.face([[x + w / 2, y + d / 2, z], [x - w / 2, y + d / 2, z], [x - w / 2, y + d / 2, z + h], [x + w / 2, y + d / 2, z + h]], 'steel_dark'); }
 export function ground(g: Geo, w: number, d: number, key = 'grass', z = .04) { g.box(-w / 2, -d / 2, -.6, w / 2, d / 2, z, key); }
-export function path(g: Geo, x0: number, y0: number, x1: number, y1: number, key = 'pavers', z = .08) { g.box(x0, y0, 0, x1, y1, z, key); }
+export function path(g: Geo, x0: number, y0: number, x1: number, y1: number, key = 'pavers', z = .08) { if (g.level && x1 - x0 < 3) g.paths.push([x0, y0, x1, y1, key, z]); g.box(x0, y0, 0, x1, y1, z, key); }
 export function fence(g: Geo, pts: [number, number][], h = 1.1, key = 'wood_warm') {
   for (let i = 0; i < pts.length - 1; i++) {
     const [a, b] = [pts[i], pts[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -374,6 +374,11 @@ export const PARK = ['hatch', 'sedan', 'suv', 'city', 'kombi', 'hatch', 'mpv', '
 export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.sin(x * 12.99 + y * 78.23) * 437.58) % 1, out = false) { const w = k * 61 % 1; g.prop(PARK[Math.floor(k * PARK.length)], x + (w - .5) * .22, y + (k * 23 % 1 - .5) * .35, .06, (out || k * 7 % 1 < .3 ? 0 : 180) + (w - .5) * 3, 1, c); }
 const CARS = ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c', '#a9483f', '#8fb7d3'];
 /** Paved strip from the street with, more often than not, a car on it. `y1` is where it ends. */
+/** Where the footpath ends beside the door, a landing joins the two. */
+export function landings(g: Geo) {
+  for (const p of [...g.props]) { if (p.n !== 'leaf' || Math.abs(p.r) > .01 || p.y > .65) continue; const x = p.x + .47, y = -p.z, on = g.paths.filter(q => q[1] < y - 1.4 && q[3] > y - 1.7); if (!on.length || on.some(q => x > q[0] - .1 && x < q[2] + .1)) continue;
+    const gap = (q: typeof on[0]) => x < q[0] ? q[0] - x : x - q[2], q = on.reduce((a, b) => gap(a) < gap(b) ? a : b); if (gap(q) > 5) continue; const y1 = y - .02, y0 = y - 1.3; if (x < q[0]) g.box(x - .65, y0, 0, q[0], y1, q[5], q[4]); else g.box(q[2], y0, 0, x + .65, y1, q[5], q[4]); if (q[3] < y1 - .05) g.box(q[0], Math.max(q[3], y0), 0, q[2], y1, q[5], q[4]); }
+}
 export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); const w = (x0 + x1) / 2; if (a * 13 % 1 < .6) g.prop('post', x0 - .22, y0 + .35, .04, 0, 1, POTS[a * 57 % 1 * 4 | 0]); if (chance && b >= chance && y1 - y0 > 2.4) g.prop('bins', w, y1 - .55, .07, 0, .9); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length], undefined, true); }
 /** What people keep behind the house: terrace, vegetables, shed, swing, trampoline, washing line, sandpit. */
 export function garden(g: Geo, x0: number, y0: number, x1: number, y1: number) {
