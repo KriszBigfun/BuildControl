@@ -114,7 +114,7 @@ def hallway(p, w, h, floor, wall, back, lamp):
     p.quad([(-w, y, .01), (w, y, .01), (a, y, b), (-a, y, b)], floor); p.quad([(-a, y, c), (a, y, c), (w, y, h), (-w, y, h)], '#d8d5cd'); p.quad([(-w, y, .01), (-a, y, b), (-a, y, c), (-w, y, h)], wall); p.quad([(a, y, b), (w, y, .01), (w, y, h), (a, y, c)], wall); p.quad([(-a, y, b), (a, y, b), (a, y, c), (-a, y, c)], back)
     for k in (0, 1): t = .25 + k * .42; q = w * (1 - .48 * t); z = h - (h - c) * t; p.quad([(-q * .42, y - .003, z - h * .022), (q * .42, y - .003, z - h * .022), (q * .45, y - .003, z + h * .012), (-q * .45, y - .003, z + h * .012)], lamp)
 @model('hall')
-def hall(p): hallway(p, .47, 2.17, 'wood', '#8d8577', '#5e5a55', 'glow_warm')
+def hall(p): hallway(p, .47, 2.17, 'wood_warm', '#8d8577', '#5e5a55', 'glow_warm')
 @model('gdoor')
 def gdoor(p):
     """Glass entrance 2.4 wide with two leaves that slide apart; stands proud of the wall and closes whatever is behind it."""

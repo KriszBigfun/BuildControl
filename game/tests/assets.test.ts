@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { LAYERS } from '../src/geo/geo';
+import { LAYERS, mat } from '../src/geo/geo';
+import { kit, kitNames, parseKit } from '../src/geo/kit';
 import { MICRO } from '../src/render/material';
 
 /** Width and height from the header of a WebP file. */
@@ -16,4 +17,5 @@ describe('pictures made in Blender', () => {
     expect(Object.keys(h)).toEqual(expect.arrayContaining(['oak', 'lime', 'fir', 'bush', 'maple', 'birch', 'poplar', 'pine', 'willow', 'szikla', 'oszlop', 'tombok']));
     for (const [at, v, t] of Object.values(h)) { let e = at + v * 15; e += -e & 3; let top = 0; for (let i = 0; i < t; i++) top = Math.max(top, b.readUInt16LE(o + e + i * 2)); expect(top).toBeLessThan(v); expect(t % 3).toBe(0); }
   });
+  it.each(['src/assets/kit.bin.gz', 'public/art/otthon.bin'])('every model of %s is made of materials the game knows', f => { const z = readFileSync(new URL(`../${f}`, import.meta.url)), b = z[0] === 0x1f ? gunzipSync(z) : z; parseKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer); expect(kitNames().length).toBeGreaterThan(20); for (const n of kitNames()) expect(() => kit(n), n).not.toThrow(); void mat; });
 });
