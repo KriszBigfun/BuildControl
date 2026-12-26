@@ -11,6 +11,8 @@ interface Lot { mesh: THREE.Mesh<THREE.InstancedBufferGeometry>; row: THREE.Inst
 const movers = new WeakMap<Gait, Mover & { s?: number; k?: number }>(); let count = 0;
 /** Rows of the table are shared by the town and the photo studio: the studio takes the last one. */
 const near = 170, mid = 2300;
+/** Clothes that stand off the hips: how much further out the arms hang. */
+const WIDE: Record<string, number> = { w_old: .13, w_dress: .11, k_girl: .05 };
 /** Rows kept for the people in the player's home. */
 export const INDOORS = 8;
 
@@ -27,7 +29,7 @@ export class Crowd {
   /** Somebody at a place, facing (dx, dz); D is the square of their distance from the camera. */
   put(k: Look, D: number, x: number, y: number, z: number, dx: number, dz: number, size: number, g: Gait): Mover | null {
     if (this.n >= this.cap || !figureReady()) return null; const row = this.from + this.n++, L = D < near * this.fine ? 0 : D < mid * this.fine ? 1 : 2, f = features(k); let m = movers.get(g); if (!m) { movers.set(g, m = new Mover()); m.k = count++; m.s = m.k * .61803 % 1; }
-    const every = L === 0 ? 1 : L === 1 ? 2 : D < 9000 ? 3 : 5; if (m.tick < 0 || this.frame - m.tick >= every || this.frame < m.tick) { m.tick = this.frame - (m.tick < 0 && every > 1 ? m.k! % every : 0); m.step(this.now, g.take > .5 || g.pose === DO.bringa ? g.pose : 0, g.ph, g.amp, m.s!, /old$/.test(k.m) ? .13 : 0, rig(k.m), f.girth, k.m[0] === 'k' ? 1.24 - Math.max(0, k.k - .66) * .55 : 1.075, k.m === 'w_old' ? .13 : Math.max(0, f.girth - 1.04) * .3); }
+    const every = L === 0 ? 1 : L === 1 ? 2 : D < 9000 ? 3 : 5; if (m.tick < 0 || this.frame - m.tick >= every || this.frame < m.tick) { m.tick = this.frame - (m.tick < 0 && every > 1 ? m.k! % every : 0); m.step(this.now, g.take > .5 || g.pose === DO.bringa ? g.pose : 0, g.ph, g.amp, m.s!, /old$/.test(k.m) ? .13 : 0, rig(k.m), f.girth, k.m[0] === 'k' ? 1.24 - Math.max(0, k.k - .66) * .55 : 1.075, (WIDE[k.m] ?? 0) + Math.max(0, f.girth - 1.04) * .3); }
     const T = who.image.data as Float32Array, o = row * ROW * 4; T.set(m.m, o); let q = o + PLACE * 4; T[q] = x; T[q + 1] = y; T[q + 2] = z; T[q + 3] = k.k * size; T[q + 4] = dx; T[q + 5] = dz; T[q + 6] = piece(f.face)?.tile ?? 0; q = o + TINTS * 4; T[q] = tone(k.top); T[q + 1] = k.skin; T[q + 2] = k.hair; T[q + 3] = k.bottom; T[q + 4] = k.accent;
     this.add(k.m + L, row); if (L < 2) this.add(f.face + L, row); if (f.cut !== 'kopasz' || L < 2) this.add(f.cut + L, row); if (f.specs && L < 2) this.add(f.specs + L, row); return m;
   }

@@ -225,6 +225,7 @@ export function sawtooth(g: Geo, x: number, y: number, w: number, d: number, z: 
 
 export function dome(g: Geo, x: number, y: number, z: number, r: number, key: string, lantern = true, sz = 1) {
   g.sphere(x, y, z, r, key, sz, true, 28);
+  if (key === 'glass' && !g.lod) { for (let i = 0; i < 14; i++) { const a = Math.PI * 2 * i / 14, P = (t: number): [number, number, number] => [x + (r + .05) * Math.cos(t) * Math.cos(a), y + (r + .05) * Math.cos(t) * Math.sin(a), z + (r + .05) * sz * Math.sin(t)]; for (let j = 0; j < 7; j++) g.tube(P(j * Math.PI / 14), P((j + 1) * Math.PI / 14), .09, 'white', 3); } for (const t of [0, .45, .9]) for (let i = 0; i < 28; i++) { const q = (r + .05) * Math.cos(t), h = z + (r + .05) * sz * Math.sin(t), a = Math.PI * i / 14, b = Math.PI * (i + 1) / 14; g.tube([x + q * Math.cos(a), y + q * Math.sin(a), h], [x + q * Math.cos(b), y + q * Math.sin(b), h], .07, 'white', 3); } }
   if (lantern) { const t = z + r * sz; g.cyl(x, y, t - .15 * r, t + r * .28, r * .17, 'white', r * .17, 10); g.cyl(x, y, t + r * .28, t + r * .5, r * .2, key, .02, 10); g.cyl(x, y, t + r * .5, t + r * .95, .05, 'gold', .02, 5); }
 }
 
@@ -232,8 +233,10 @@ export function barrel(g: Geo, x: number, y: number, w: number, d: number, z: nu
   const n = g.lod ? 6 : 14;
   g.at(x, y, z, turn ? 90 : 0, () => {
     const [W, D] = turn ? [d, w] : [w, d], P = (i: number): [number, number] => { const t = Math.PI * i / n; return [-Math.cos(t) * D / 2, Math.sin(t) * h]; };
-    for (let i = 0; i < n; i++) { const [a, b] = [P(i), P(i + 1)]; g.face([[-W / 2, a[0], a[1]], [W / 2, a[0], a[1]], [W / 2, b[0], b[1]], [-W / 2, b[0], b[1]]], key); }
-    const ring = Array.from({ length: n + 1 }, (_, i) => P(i));
+    const ring = Array.from({ length: n + 1 }, (_, i) => P(i)), glass = key.startsWith('glass');
+    if (glass) for (let i = 0; i < n; i++) { const [a, b] = [P(i), P(i + 1)]; g.face([[-W / 2, a[0], a[1]], [W / 2, a[0], a[1]], [W / 2, b[0], b[1]], [-W / 2, b[0], b[1]]], key); }
+    else { const N = ring.map(([u, v]): [number, number, number] => { const a = u / (D * D / 4), b = v / (h * h), l = Math.hypot(a, b); return [0, a / l, b / l]; }); g.skin([W / 2, -W / 2].map(q => ring.map(([u, v]): [number, number, number] => [q, u, v])), key, [N, N]); }
+    if (glass && !g.lod) { const m = Math.max(2, Math.round(W / 3)); for (let j = 0; j <= m; j++) for (let i = 0; i < n; i++) { const q = -W / 2 + j * W / m, [a, b] = [P(i), P(i + 1)]; g.tube([q, a[0] * 1.006, a[1] * 1.006], [q, b[0] * 1.006, b[1] * 1.006], .08, 'white', 3); } for (const i of [2, 5, 7, 9, 12]) { const a = P(i); g.tube([-W / 2, a[0] * 1.006, a[1] * 1.006], [W / 2, a[0] * 1.006, a[1] * 1.006], .06, 'white', 3); } }
     g.face(ring.map(p => [W / 2, p[0], p[1]] as [number, number, number]), end); g.face(ring.slice().reverse().map(p => [-W / 2, p[0], p[1]] as [number, number, number]), end);
   });
 }
@@ -272,6 +275,56 @@ export function fence(g: Geo, pts: [number, number][], h = 1.1, key = 'wood_warm
 export function hedge(g: Geo, x0: number, y0: number, x1: number, y1: number, h = 1.1) {
   g.box(x0 + .06, y0 + .06, 0, x1 - .06, y1 - .06, h - .07, 'hedge'); const X = x1 - x0, Y = y1 - y0, along = X > Y, L = along ? X : Y, W = along ? Y : X, n = Math.max(1, Math.round(L / 1.5)); if (n > 60) return;
   for (let i = 0; i < n; i++) { const t = (i + .5) / n; g.prop('hedge', along ? x0 + X * t : (x0 + x1) / 2, along ? (y0 + y1) / 2 : y0 + Y * t, 0, (along ? 0 : 90) + (i % 2) * 180, [L / n, W / .7, h]); }
+}
+/** A small equipment cabin on its slab: corrugated walls, roof sheet, a door with handle and a row of louvres to the front. */
+export function cabin(g: Geo, x: number, y: number, w: number, d: number, h: number, wall = 'corrugated') {
+  const f = y - d / 2, k = Math.min(1, w / 4); g.cbox(x, y, 0, w + .4, d + .4, .28, 'concrete'); g.cbox(x, y, .28, w, d, h, wall); g.cbox(x, y, h + .26, w + .4, d + .4, .16, 'steel_dark'); g.box(x - w * .32, f - .09, .3, x - w * .32 + .95, f, 2.05, 'steel_dark'); g.box(x - w * .32 + .8, f - .15, 1.15, x - w * .32 + .88, f - .08, 1.27, 'steel');
+  for (let i = 0; i < 5; i++) g.box(x + w * .1, f - .1, 1.1 + i * .16, x + w * .1 + 1.2 * k, f, 1.2 + i * .16, 'steel');
+}
+/** A heap of coal, chips or gravel: lumpy, with loose pieces about its foot. */
+export function heap(g: Geo, x: number, y: number, r: number, h: number, key: string) {
+  const n = g.lod ? 9 : 20, R = g.lod ? 3 : 7, wob = Array.from({ length: 5 }, () => g.r() * 6.28), rim = (a: number) => 1 + .10 * Math.sin(a * 2 + wob[0]) + .07 * Math.sin(a * 3 + wob[1]) + .04 * Math.sin(a * 7 + wob[2]);
+  const P = Array.from({ length: R + 1 }, (_, j) => { const t = 1 - j / R, L = Array.from({ length: n }, (_, i): [number, number, number] => { const a = i * Math.PI * 2 / n, q = r * t * rim(a), k = j && j < R ? .07 * h * (g.r() - .5) : 0; return [x + q * Math.cos(a) + (1 - t) * r * .08, y + q * Math.sin(a), j ? h * (1 - Math.pow(t, 1.15)) * (.94 + .06 * Math.sin(a * 2 + wob[3])) + k : 0]; }); return [...L, L[0]]; });
+  P[R] = P[R].map(() => P[R][0]); g.skin(P, key); if (!g.lod) for (let i = 0; i < 9; i++) { const a = g.r() * 6.28, q = r * rim(a) * (1.02 + g.r() * .14), k = .12 + g.r() * .2; g.sphere(x + q * Math.cos(a), y + q * Math.sin(a), k * .4, k, key, .8, false, 6); }
+}
+/** A pressure sphere on its legs, with a band, a stair and a platform on top. */
+export function ball(g: Geo, x: number, y: number, r: number, key = 'white', band = 'paint_yellow') {
+  const z = r * 1.35; g.sphere(x, y, z, r, key, 1, false, 26); g.cyl(x, y, z - .12, z + .12, r + .05, band, r + .05, 26, null); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .26, c = Math.cos(a), s = Math.sin(a); g.tube([x + c * r * .98, y + s * r * .98, 0], [x + c * r * .98, y + s * r * .98, z], .14, 'steel', 8); g.cbox(x + c * r * .98, y + s * r * .98, 0, .6, .6, .2, 'concrete'); }
+  g.cyl(x, y, z + r - .06, z + r + .12, r * .34, 'steel_dark', r * .34, 14); g.tube([x, y, z + r], [x, y, z + r + .7], .12, 'steel', 6); if (g.lod) return; const W = Array.from({ length: 11 }, (_, i): [number, number, number] => { const t = i / 10, a = -2.2 + t * 2.4, q = (r + .4) * Math.cos(Math.max(0, t * 1.75 - .55)); return [x + q * Math.cos(a), y + q * Math.sin(a), .1 + t * (z + r)]; }); for (let i = 0; i < 10; i++) { g.tube(W[i], W[i + 1], .07, 'steel', 3); g.tube([W[i][0], W[i][1], W[i][2] + .95], [W[i + 1][0], W[i + 1][1], W[i + 1][2] + .95], .04, band, 3); g.tube(W[i], [W[i][0], W[i][1], W[i][2] + .95], .03, band, 3); }
+}
+/** What a plain industrial block needs to be believed: plinth, corner trims, roller gates and a door in front, louvres above, gutters, a ladder and plant on the roof. The block itself stands from (x - w/2, y - d/2) up to h. */
+export function works(g: Geo, x: number, y: number, w: number, d: number, h: number, gates = 1, trim = 'steel_dark') {
+  const X = w / 2, f = y - d / 2, b = y + d / 2; g.box(x - X - .12, f - .12, 0, x + X + .12, b + .12, .7, 'concrete'); for (const a of [-1, 1]) for (const c of [f, b]) g.cbox(x + a * X, c, .7, .34, .34, h - .7, trim); for (const [q, e] of [[f, -1], [b, 1]]) g.box(x - X - .15, q + (e < 0 ? -.2 : 0), h - .1, x + X + .15, q + (e < 0 ? 0 : .2), h + .55, trim); for (const a of [-1, 1]) g.box(x + a * X + (a < 0 ? -.2 : 0), f, h - .1, x + a * X + (a < 0 ? 0 : .2), b, h + .55, trim);
+  const s = (w - 3) / gates; for (let i = 0; i < gates; i++) { const q = x - X + 2.6 + s * i, k = Math.min(3.6, s - 1.2); g.box(q - .15, f - .2, 0, q + k + .15, f, 4.35, trim); for (let j = 0; j < 8; j++) g.box(q, f - .27, .05 + j * .52, q + k, f - .18, .05 + j * .52 + .46, 'steel'); g.box(q - .1, f - 1.1, 4.4, q + k + .1, f, 4.5, trim, ''); g.box(q, f - 1.6, 0, q + k, f, .06, 'concrete'); }
+  g.box(x - X + .7, f - .2, .05, x - X + 1.75, f, 2.3, trim); g.box(x - X + 1.5, f - .26, 1.15, x - X + 1.6, f - .18, 1.28, 'steel'); if (g.lod) return;
+  for (let i = 0, n = Math.max(2, Math.round(w / 4.2)); i < n; i++) { const q = x - X + (i + .5) * w / n; for (let j = 0; j < 5; j++) g.box(q - .95, f - .14, h - 2.6 + j * .3, q + .95, f, h - 2.42 + j * .3, 'steel'); } for (let i = 0, n = Math.max(2, Math.round(d / 5)); i < n; i++) { const q = f + (i + .5) * d / n; for (const a of [-1, 1]) for (let j = 0; j < 5; j++) g.box(x + a * X + (a < 0 ? -.14 : 0), q - .95, h - 2.6 + j * .3, x + a * X + (a < 0 ? 0 : .14), q + .95, h - 2.42 + j * .3, 'steel'); }
+  for (const a of [-.25, .25]) g.tube([x + X + .35, b - 1.4 + a, 0], [x + X + .35, b - 1.4 + a, h + 1.5], .05, 'paint_yellow', 5); for (let j = 1; j < (h + 1) / .45; j++) g.tube([x + X + .35, b - 1.65, j * .45], [x + X + .35, b - 1.15, j * .45], .03, 'paint_yellow', 3); g.tube([x - X - .2, f + 1.2, 0], [x - X - .2, f + 1.2, h], .11, trim, 6);
+}
+/** A round pavilion of glass between z0 and z1: panes with rooms behind them, mullions, a plinth, a cornice and a door to the front. */
+export function rotunda(g: Geo, x: number, y: number, z0: number, z1: number, r: number, top: string, frame = 'steel_dark', n = 18) {
+  const e = r * Math.cos(Math.PI / n), w = r * Math.sin(Math.PI / n); g.cyl(x, y, z0, z0 + .35, r + .18, 'concrete', r + .18, 28, 'concrete'); g.cyl(x, y, z1 - .45, z1 + .25, r + .3, frame, r + .3, 28, top); const mid = z0 + (z1 - z0) * .62;
+  for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / n; g.at(x + Math.cos(a) * e, y + Math.sin(a) * e, 0, a * 180 / Math.PI + 90, () => { g.pane(-w, w, z0 + .35, z1 - .45, 0, 2); if (g.lod) return; g.box(w - .07, -.1, z0 + .3, w + .07, .04, z1 - .4, frame); g.box(-w, -.07, mid - .05, w, .02, mid + .05, frame); if (!i) { g.box(-w - .1, -1.3, z0 + 2.75, w + .1, 0, z0 + 2.9, frame, ''); for (const q of [-w, 0, w]) g.box(q - .06, -.12, z0 + .05, q + .06, 0, z0 + 2.75, frame); for (const q of [-.16, .16]) g.box(q - .03, -.2, z0 + 1, q + .03, -.1, z0 + 1.7, 'steel'); g.box(-w - .3, -1.4, 0, w + .3, 0, z0 + .16, 'concrete'); } }); }
+}
+/** A draped figure in bronze or stone, `h` tall, facing the front; with wings it holds up a wreath. */
+export function statue(g: Geo, x: number, y: number, z: number, h: number, key: string, wings = false, rot = 0) {
+  g.at(x, y, z, rot, () => { type V = [number, number, number]; const n = g.lod ? 8 : 20, q = (a: number, b: number, c: number): V => [a * h, b * h, c * h];
+    const T: [number, number, number, number, number][] = [[0, .165, .145, .16, 0], [.05, .16, .14, .15, 0], [.18, .142, .122, .13, .004], [.34, .122, .104, .10, .010], [.48, .112, .092, .06, .012], [.56, .108, .086, .03, .010], [.65, .078, .064, .04, .004], [.73, .098, .074, .05, 0], [.79, .112, .068, .03, 0], [.825, .092, .052, 0, 0], [.845, .042, .038, 0, 0], [.885, .030, .032, 0, -.004]];
+    g.skin(T.map(([t, u, v, f, l]) => { const L = Array.from({ length: n }, (_, i): V => { const a = i * 2 * Math.PI / n, k = 1 + f * Math.sin(a * 7 + t * 5) * (g.lod ? 0 : 1); return q(l * 2 + u * k * Math.cos(a), v * k * Math.sin(a) - l, t); }); return [...L, L[0]]; }), key);
+    g.sphere(0, -.008 * h, .932 * h, .047 * h, key, 1.28, false, g.lod ? 6 : 14); if (!g.lod) { g.sphere(0, .022 * h, .948 * h, .046 * h, key, 1.1, false, 10); g.sphere(0, -.056 * h, .925 * h, .010 * h, key, 1.6, false, 6); }
+    const arm = (P: V[]) => { for (let i = 0; i + 1 < P.length; i++) { g.tube(q(...P[i]), q(...P[i + 1]), (.029 - i * .006) * h, key, 8); g.sphere(P[i + 1][0] * h, P[i + 1][1] * h, P[i + 1][2] * h, (.027 - i * .004) * h, key, 1, false, 8); } }; g.sphere(.1 * h, 0, .795 * h, .036 * h, key, 1, false, 8); g.sphere(-.1 * h, 0, .795 * h, .036 * h, key, 1, false, 8); arm([[-.105, 0, .795], [-.15, -.03, .65], [-.085, -.115, .60]]);
+    if (!wings) { arm([[.105, 0, .795], [.145, -.01, .64], [.13, -.06, .50]]); g.cbox(-.05 * h, -.135 * h, .57 * h, .10 * h, .035 * h, .13 * h, key, ''); return; }
+    arm([[.105, 0, .795], [.185, -.04, .90], [.165, -.10, 1.06]]); for (let i = 0; i < 10; i++) { const c = (k: number): V => q(.165 + .062 * Math.cos(k * Math.PI / 5), -.10, 1.13 + .062 * Math.sin(k * Math.PI / 5)); g.tube(c(i), c(i + 1), .014 * h, key, 6); }
+    for (const e of [-1, 1]) for (let i = 0; i < 8; i++) { const t = i / 7, a: V = q(e * (.03 + .15 * t), .07 + .05 * t, .78 + .16 * Math.sin(t * 2.2)), b: V = q(e * (.16 + .38 * t), .13 + .08 * t, .40 + .62 * t), w = (.052 - .012 * t) * h, F: V[] = [[a[0] - e * w * .4, a[1], a[2] - w], [a[0] + e * w * .4, a[1] + .01 * h, a[2] + w], [b[0] + e * w * .7, b[1] + .01 * h, b[2] + w * .5], [b[0] - e * w * .3, b[1], b[2] - w * .8]]; g.face(F, key); g.face([...F].reverse(), key); }
+  });
+}
+/** A cabin of a Ferris wheel hung at (x, y, z): coloured shell, windows all round, a roof and its hanger. */
+export function gondola(g: Geo, x: number, y: number, z: number, c: string) {
+  g.cbox(x, y, z - 2.1, 1.8, 1.6, .95, c, '', c); g.cbox(x, y, z - 1.15, 1.66, 1.46, .74, 'glass'); for (const a of [-1, 1]) for (const b of [-1, 1]) g.cbox(x + a * .84, y + b * .74, z - 1.15, .1, .1, .74, 'white'); g.cbox(x, y, z - .41, 2, 1.8, .1, c, '', 'white'); g.cbox(x, y, z - .31, 1.2, 1.1, .1, 'white'); g.cbox(x, y, z - .21, .1, .5, .3, 'steel');
+}
+/** A ticket booth: panelled front under the counter, glass above it, a striped awning. */
+export function booth(g: Geo, x: number, y: number, w: number, d: number, h: number) {
+  const f = y - d / 2; g.cbox(x, y, 0, w + .3, d + .3, .12, 'concrete'); g.cbox(x, y, .12, w, d, h, 'canvas_red'); g.box(x - w / 2 + .25, f - .05, 1.12, x + w / 2 - .25, f, h - .25, 'glass'); for (const s of [-1, 0, 1]) g.box(x + s * (w / 2 - .25) - .05, f - .09, 1.05, x + s * (w / 2 - .25) + .05, f, h - .2, 'white'); g.box(x - w / 2 + .1, f - .35, 1.02, x + w / 2 - .1, f, 1.12, 'white'); g.box(x - w / 2 + .2, f - .04, .25, x + w / 2 - .2, f, .9, 'white');
+  for (let i = 0; i < 6; i++) { const a = x - w / 2 - .1 + i * (w + .2) / 6; const q: [number, number, number][] = [[a, f - 1, h - .25], [a + (w + .2) / 6, f - 1, h - .25], [a + (w + .2) / 6, f, h + .18], [a, f, h + .18]], c = i % 2 ? 'white' : 'canvas_red'; g.face(q, c); g.face([...q].reverse(), c); } g.cbox(x, y, h + .12, w + .3, d + .3, .16, 'white');
 }
 export function lamp(g: Geo, x: number, y: number, h = 4.5) { const k = h / 4.05; g.prop('lampP', x, y, 0, 0, k); g.light(x, y, h, 10); }
 export function bench(g: Geo, x: number, y: number, rot = 0) { g.prop('bench', x, y, 0, rot); }

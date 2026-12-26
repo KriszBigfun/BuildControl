@@ -379,6 +379,8 @@ export class UI {
     const e = g.net.pickEdge(p.x, p.z, 0), id = w.city.pick(w.ray(p.mx, p.my)); if (id && !(e && e.d < g.net.type(e.e).width / 2 && Math.hypot(g.blds[id]!.x - p.x, g.blds[id]!.z - p.z) > 40)) { if (sim) { this.self.building(g.blds[id]!, p.mx, p.my); return; } this.sel = id; w.city.selected = id; this.openPanel('epulet'); return; }
     const n = g.net.crossing(p.x, p.z, p.y); if (n && !sim) { this.openJunction(n.id); return; } if (e && sim) { this.self.way(e.e.id, e.s, p.mx, p.my); return; } if (e) { this.edge = e.e.id; w.city.selected = 0; this.openPanel('ut'); return; } if (this.panel && ['epulet', 'ut', 'csomopont', 'szemely'].includes(this.panel)) this.closePanel();
   }
+  /** How far right a little menu may reach: up to an open panel, which gives way where `need` pixels are not free beside it and the boxes on the left. */
+  beside(need: number) { if (!this.panel) return innerWidth; const x = this.side.getBoundingClientRect().left; if (x >= need + (innerWidth > 720 ? 250 : 0)) return x; this.closePanel(); return innerWidth; }
   private escape() { if (this.self.opened) this.self.close(); else if (this.hall.on) this.hall.leave(); else if (this.life.on) this.life.close(); else if (this.tool) { if (!this.tool.cancel()) { this.setTool(null); this.tray = null; this.renderDock(); } } else if (this.panel) this.closePanel(); else if (this.tray) { this.setView(null); this.tray = null; this.renderDock(); } }
   private keyboard() {
     const typing = () => { const n = document.activeElement as HTMLInputElement | null; return !!n && (n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || (n.tagName === 'INPUT' && n.type !== 'range')); };

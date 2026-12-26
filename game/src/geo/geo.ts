@@ -164,6 +164,16 @@ export class Geo {
     if (cap && r1 > .01) this.face(Array.from({ length: n }, (_, i) => [x + r1 * Math.cos(2 * Math.PI * i / n), y + r1 * Math.sin(2 * Math.PI * i / n), z1] as P3), cap);
   }
 
+  /** A round skin through rows of points, each row a closed ring (first point = last), lit smoothly. `N` holds the normals; without them they follow from the neighbours. Rings run counter-clockwise seen from where the rows lead. */
+  skin(P: P3[][], key: string, N?: P3[][]) {
+    const [px, py, pz, c, s] = this.st[this.st.length - 1], m = mat(key), base = this.pos.length / 3, R = P.length, n = P[0].length, sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], len = (a: P3) => Math.hypot(a[0], a[1], a[2]);
+    let wide = 0; for (const q of P) { let l = 0; for (let i = 1; i < n; i++) l += len(sub(q[i], q[i - 1])); wide = Math.max(wide, l); }
+    let v = 0; for (let j = 0; j < R; j++) { if (j) v += Math.max(len(sub(P[j][0], P[j - 1][0])), 1e-4);
+      for (let i = 0; i < n; i++) { const q = P[j][i]; let k: P3; if (N) k = N[j][i]; else { const a = sub(P[j][i === n - 1 ? 1 : i + 1], P[j][i ? i - 1 : n - 2]), b = sub(P[Math.min(R - 1, j + 1)][i], P[Math.max(0, j - 1)][i]), x: P3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], l = len(x); k = l > 1e-7 ? [x[0] / l, x[1] / l, x[2] / l] : [0, 0, 1]; }
+        this.pos.push(px + q[0] * c - q[1] * s, pz + q[2], -(py + q[0] * s + q[1] * c)); this.nor.push((k[0] * c - k[1] * s) * 127, k[2] * 127, -(k[0] * s + k[1] * c) * 127, 0); this.uvs.push(wide * i / (n - 1) * m.s, v * m.s); this.col.push(m.c[0] * 255, m.c[1] * 255, m.c[2] * 255, m.a); this.aM.push(m.layer, m.r * 255, m.m * 255, m.g * 255);
+        if (i < n - 1 && j < R - 1) { const o = base + j * n + i; if (len(sub(P[j][i], P[j][i + 1])) > 1e-4) this.idx.push(o, o + 1, o + n + 1); if (len(sub(P[j + 1][i], P[j + 1][i + 1])) > 1e-4) this.idx.push(o, o + n + 1, o + n); } } }
+  }
+
   tube(a: P3, b: P3, r: number, key: string, n = 6) {
     if (this.lod) n = 3;
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]);
@@ -171,19 +181,19 @@ export class Geo {
     const u = d.map(v => v / l), h = Math.abs(u[2]) > .9 ? [1, 0, 0] : [0, 0, 1];
     let s = [u[1] * h[2] - u[2] * h[1], u[2] * h[0] - u[0] * h[2], u[0] * h[1] - u[1] * h[0]];
     const sl = Math.hypot(s[0], s[1], s[2]); s = s.map(v => v / sl);
-    const t = [u[1] * s[2] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - u[1] * s[0]];
-    const ring = (o: P3, i: number): P3 => { const q = 2 * Math.PI * i / n, ca = Math.cos(q) * r, sa = Math.sin(q) * r; return [o[0] + s[0] * ca + t[0] * sa, o[1] + s[1] * ca + t[1] * sa, o[2] + s[2] * ca + t[2] * sa]; };
-    for (let i = 0; i < n; i++) this.face([ring(a, i), ring(a, i + 1), ring(b, i + 1), ring(b, i)], key);
+    const t = [u[1] * s[2] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - u[1] * s[0]], dir = (i: number): P3 => { const q = 2 * Math.PI * i / n, ca = Math.cos(q), sa = Math.sin(q); return [s[0] * ca + t[0] * sa, s[1] * ca + t[1] * sa, s[2] * ca + t[2] * sa]; };
+    const ring = (o: P3, q: P3): P3 => [o[0] + q[0] * r, o[1] + q[1] * r, o[2] + q[2] * r];
+    if (n === 4) { for (let i = 0; i < n; i++) this.face([ring(a, dir(i)), ring(a, dir(i + 1)), ring(b, dir(i + 1)), ring(b, dir(i))], key); return; }   // a square bar keeps its edges
+    const N = Array.from({ length: n + 1 }, (_, i) => dir(i)); this.skin([N.map(q => ring(a, q)), N.map(q => ring(b, q))], key, [N, N]);
   }
 
+  /** Smooth, except in glass, where every pane is flat. */
   sphere(x: number, y: number, z: number, r: number, key: string, sz = 1, half = false, n = 16) {
     if (this.lod) n = 8;
-    const m = n >> 1, start = half ? m >> 1 : 0;
-    for (let j = start; j < m; j++) {
-      const t0 = Math.PI * j / m - Math.PI / 2, t1 = Math.PI * (j + 1) / m - Math.PI / 2;
-      const pt = (t: number, i: number): P3 => { const p = 2 * Math.PI * i / n; return [x + r * Math.cos(t) * Math.cos(p), y + r * Math.cos(t) * Math.sin(p), z + r * sz * Math.sin(t)]; };
-      for (let i = 0; i < n; i++) this.face(j === m - 1 ? [pt(t0, i), pt(t0, i + 1), pt(t1, i)] : j === 0 ? [pt(t0, i), pt(t1, i + 1), pt(t1, i)] : [pt(t0, i), pt(t0, i + 1), pt(t1, i + 1), pt(t1, i)], key);
-    }
+    const m = n >> 1, start = half ? m >> 1 : 0, at = (j: number, i: number): P3 => { const t = Math.PI * j / m - Math.PI / 2, p = 2 * Math.PI * i / n; return [Math.cos(t) * Math.cos(p), Math.cos(t) * Math.sin(p), Math.sin(t)]; }, out = (q: P3): P3 => [x + r * q[0], y + r * q[1], z + r * sz * q[2]];
+    if (key.startsWith('glass')) { for (let j = start; j < m; j++) for (let i = 0; i < n; i++) { const [a, b, c, d] = [out(at(j, i)), out(at(j, i + 1)), out(at(j + 1, i + 1)), out(at(j + 1, i))]; this.face(j === m - 1 ? [a, b, d] : j === 0 ? [a, c, d] : [a, b, c, d], key); } return; }
+    const J = Array.from({ length: m - start + 1 }, (_, j) => j + start), U = J.map(j => Array.from({ length: n + 1 }, (_, i) => at(j, i)));
+    this.skin(U.map(q => q.map(out)), key, U.map(q => q.map(([a, b, c]) => { const l = Math.hypot(a, b, c / sz); return [a / l, b / l, c / sz / l] as P3; })));
   }
 
   /** Window glass with a random room from the interior atlas. */
