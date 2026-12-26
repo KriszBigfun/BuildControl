@@ -27,10 +27,10 @@ async function boot() {
   // draws only as often as it is worth it: the chosen limit while playing, less in the menu, in a pause or in the background
   let last = performance.now(), used = last; const beat = new Beat(), awake = () => { used = performance.now(); }; for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchmove']) addEventListener(e, awake, { passive: true, capture: true });
   const loop = (now: number) => {
-    requestAnimationFrame(loop); const idle = (now - used) / 1000, r = rate(ui.cap, { playing: ui.playing, paused: ui.playing && !ui.speed, focus: document.hasFocus() || idle < 5, idle }); if (!beat.due(now, r)) return; world.aim(r, r !== ui.cap);
+    requestAnimationFrame(loop); const from = performance.now(); const idle = (now - used) / 1000, r = rate(ui.cap, { playing: ui.playing, paused: ui.playing && !ui.speed, focus: document.hasFocus() || idle < 5, idle }); if (!beat.due(now, r)) return; world.aim(r, r !== ui.cap);
     const wall = (now - last) / 1000, dt = Math.min(.1, wall); last = now;   // the clock keeps real time even where few frames are drawn
     if (ui.playing) ui.tick(Math.min(1, wall)); else { world.speed = 1; world.yawT += dt * .025; world.drain(() => { }); }
-    ui.snd.tick(dt, ui.playing ? ui.amb : null); world.frame(dt);
+    ui.snd.tick(dt, ui.playing ? ui.amb : null); world.frame(dt); { const ms = performance.now() - from; world.cpu += (Math.min(ms, 250) - world.cpu) * .05; }
   };
   addEventListener('resize', () => world.resize());
   Object.assign(window, { BC: { ui, world } });   // handy for tests and tinkering

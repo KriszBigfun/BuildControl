@@ -70,9 +70,9 @@ vec3 bcHex(float h) { return pow(vec3(mod(h, 256.), mod(floor(h / 256.), 256.), 
       { vec4 k = bT(${TINTS}); c0 = bcHex(k.x); c1 = bcHex(k.y); c2 = bcHex(k.z); c3 = bcHex(k.w); c4 = bcHex(bT(${TINTS + 1}).x); }
       { int k = int(aC.w * 255. + .5); vFar = k < 6 ? 1. : 0.; vC = k < 6 ? pow(aC.rgb, vec3(2.2)) / .2140 * (k == 0 ? vec3(.2140) : k == 1 ? c1 : k == 2 ? c2 : k == 3 ? c3 : k == 4 ? c4 : c0) : vec3(0.); }   // seen from afar: one colour for every point`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-precision highp sampler2DArray; uniform sampler2DArray tFig, tFigN, tFigT; uniform sampler2D tLamp; uniform float uNight, uTime, uSnow, uWet, uLite; varying vec3 vWp, vC; flat varying float vFar; varying vec2 vU; flat varying float vT; flat varying vec3 c0, c1, c2, c3, c4;`)
+precision highp sampler2DArray; uniform sampler2DArray tFig, tFigN, tFigT; uniform sampler2D tLamp; uniform float uNight, uTime, uSnow, uWet, uLite, uFoc; varying vec3 vWp, vC; flat varying float vFar; varying vec2 vU; flat varying float vT; flat varying vec3 c0, c1, c2, c3, c4;`)
     .replace('#include <map_fragment>', /* glsl */`
-vec3 uL = vec3(vU, vT), tw = vec3(0.), nr = vec3(.5, .5, .78), pc = vC; if (vFar < .5) { tw = smoothstep(.33, .67, texture(tFigT, uL).rgb); nr = texture(tFigN, uL).xyz; pc = texture(tFig, uL).rgb; } vec3 no = 1. - tw; float flesh = tw.r * no.g * no.b, fur = tw.r * no.g * tw.b;
+vec3 uL = vec3(vU, vT), tw = vec3(0.), nr = vec3(.5, .5, .78), pc = vC; if (vFar < .5) { tw = smoothstep(.33, .67, texture(tFigT, uL, log2(uFoc)).rgb); nr = texture(tFigN, uL, log2(uFoc)).xyz; pc = texture(tFig, uL, log2(uFoc)).rgb; } vec3 no = 1. - tw; float flesh = tw.r * no.g * no.b, fur = tw.r * no.g * tw.b;
 diffuseColor.rgb = pc * (vec3(no.r * no.g * no.b) + (c1 * flesh + c2 * fur + c3 * no.r * no.g * tw.b + c4 * tw.g * tw.b + c0 * tw.g * no.b) / .2140);
 
 #ifdef ROOM

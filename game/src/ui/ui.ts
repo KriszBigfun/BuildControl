@@ -88,15 +88,16 @@ export class UI {
   private get stop() { return this.life.k.news.length > 0 || this.hall.c.news.some(n => n.t !== 'result') || !this.life.guest || this.self.halt; }
 
   /** Called every frame before drawing. */
+  private played = 0;
   tick(dt: number) {
-    if (!this.playing) return; const busy = !this.dialog.hidden || !!this.film, run = busy ? 0 : this.haste ? HASTE : this.speed; this.w.speed = Math.min(run, 3); if (busy) this.hurry(false);
+    if (!this.playing) return; this.played += dt; const busy = !this.dialog.hidden || !!this.film, run = busy ? 0 : this.haste ? HASTE : this.speed; this.w.speed = Math.min(run, 3); if (busy) this.hurry(false);
     this.calm = this.life.k.news.length || this.hall.c.news.length ? 5 : Math.max(0, this.calm - dt); { const want = run && !this.haste && this.swift && !this.calm ? this.self.pace : 1; this.rush = want < this.rush ? Math.max(want, this.rush * Math.exp(-dt * 5)) : Math.min(want, this.rush * Math.exp(dt * 1.6)); if (this.rush < 1.05 && want === 1) this.rush = 1; }
     if (run && !this.g.over) { this.acc += dt * Math.max(SPEEDS[run], this.rush) * this.g.pace / HOUR; let n = 0; while (this.acc >= 1 && n++ < 8) { this.acc -= 1; this.g.step(); if (this.haste && this.stop) { this.hurry(false); this.acc = 0; break; } if (this.story?.queue.length) { this.acc = 0; break; } } if (this.acc > 1) this.acc = 0; }
     this.w.drain(e => this.event(e)); for (const n of this.g.folk.news.splice(0)) this.toast(`${n.c.name}: ${n.text}`, 'info', undefined, undefined, n.end ? '' : `folk:ki:${n.c.id}`); if (this.film) this.roll(dt); else if (this.story?.queue.length && !this.scene && !this.hall.on) this.nextScene(); else { this.hall.tick(); this.life.tick(); } this.self.tick(dt, !!this.film); if (this.g.over && this.dialog.hidden) this.gameOver();
     if (this.cellsDirty && this.w.terrain.cells.visible) { this.w.terrain.showCells(this.g, true); } this.cellsDirty = false;
     const k = this.keys, v = dt * Math.max(30, this.w.distT) * 1.1, s = Math.sin(this.w.yawT), c = Math.cos(this.w.yawT), mx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0), my = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0); if ((mx || my) && this.w.within) { const h = this.w.home!, v = dt * 5, s = Math.sin(h.yawT), c = Math.cos(h.yawT); h.pan((mx * c + my * s) * v, (-mx * s + my * c) * v); } else if (mx || my) { this.w.follow = 0; this.w.pT.x += (mx * c + my * s) * v; this.w.pT.z += (-mx * s + my * c) * v; } this.w.turn(((k.has('e') ? 1 : 0) - (k.has('q') ? 1 : 0)) * dt * 1.6, ((k.has('r') ? 1 : 0) - (k.has('f') ? 1 : 0)) * dt * .9); if (k.has('+') || k.has('x')) this.w.zoom(Math.exp(-1.6 * dt)); if (k.has('-') || k.has('y')) this.w.zoom(Math.exp(1.6 * dt)); this.cam.tick(dt);
     this.t.top += dt; this.t.live += dt; this.t.view += dt; if (this.w.autoTime && !this.film) this.w.hour = hourOf(this.g.clock + this.acc / this.g.pace); if (this.t.top > .25) { this.t.top = 0; this.renderTop(); this.updateGoals(); this.cam.place(this.dock); } if (this.t.live > .5) { this.t.live = 0; this.refresh(); } if (this.t.view > 2.5 && this.view) { this.t.view = 0; this.setView(this.view); }
-    this.t.tips += dt; if (this.t.tips > 2) { this.t.tips = 0; const was = this.worry.map(q => q.id).join(); this.worry = this.life.guest ? [] : needs(this.g).filter(q => q.urgent); this.advise(); if (was !== this.worry.map(q => q.id).join() || (this.tray === 'tanacs' && JSON.stringify(this.advice()) !== JSON.stringify(this.steps))) this.renderDock(); }
+    this.t.tips += dt; if (this.t.tips > 2) { this.t.tips = 0; if (this.g.clock > 0 && this.played > 25) this.weak(); const was = this.worry.map(q => q.id).join(); this.worry = this.life.guest ? [] : needs(this.g).filter(q => q.urgent); this.advise(); if (was !== this.worry.map(q => q.id).join() || (this.tray === 'tanacs' && JSON.stringify(this.advice()) !== JSON.stringify(this.steps))) this.renderDock(); }
     this.tool?.tick?.(dt); this.ambience(dt);
   }
   private event(e: Event) {
@@ -255,6 +256,9 @@ export class UI {
   // ---- main menu ----------------------------------------------------------------------------------------------------------
   private map: MapId = 'folyo'; private sandbox = false; demo: (() => Game) | null = null;
   /** Without the graphics chip everything runs on the processor: say so, because the player can usually fix it. */
+  readonly windows = /Windows/.test(navigator.userAgent);
+  /** Tells once that the browser draws with the weaker one of two graphics chips. */
+  private weak() { const w = this.w; if (!this.windows || !w.chip.shared || w.soft || w.fps >= 45 || w.easyGoing || w.cpu > 12 || store.get('bc-weak')) return; store.set('bc-weak', '1'); this.tab.beall = 'kep'; this.toast(`A böngésző a gyengébb, beépített videokártyát használja (${w.chip.name}). Megmutatom, hogyan válthatsz az erősebbre.`, 'baj', undefined, undefined, 'panel:beall'); }
   warn() { this.toast('A böngésző most videokártya nélkül rajzol, ezért lassú a játék. Kapcsold be a hardveres gyorsítást a böngésző beállításaiban.', 'baj'); }
   menu(sub = '') {
     this.playing = false; if (this.film) { this.film.el.remove(); this.film = null; } this.snd.quiet(); this.snd.scene('fotema'); this.subs.hidden = true; this.peek(null); this.root.classList.remove('on'); this.setTool(null); this.closePanel(); this.dialog.hidden = true; this.menuEl.hidden = false; this.toasts.replaceChildren(); this.w.hideGhost();

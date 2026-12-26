@@ -191,3 +191,4 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 13px; height:
 /* low screens: one short notice at a time */
 @media (max-height: 480px) { .toast:not(:last-child) { display: none; } .toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 #ui.on .cam.away { display: none; }
+.chip { font-style: normal; font-size: 11px; text-align: right; }

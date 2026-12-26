@@ -18,7 +18,7 @@ export const U = {
   /** The room the player is in (roomlight.ts): light from all sides, which lamp is seen from where, the lamps, and the people who stand in their light. */ tRoom: { value: null as THREE.Data3DTexture | null }, tVis: { value: null as THREE.Data3DTexture | null }, uRoomA: { value: new THREE.Vector3() }, uRoomB: { value: new THREE.Vector3(1, 1, 1) }, uRoomN: { value: new THREE.Vector3(2, 2, 2) }, uRoomE: { value: .3 }, uBox: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uLampP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLampC: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uDollA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -9, 0, 0)) }, uDollB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -9, 0, 0)) },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
   /** Whom the camera follows, and 1 while it does: crowns in between open up. */ uWatch: { value: new THREE.Vector4() },
-  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, /** Number of the picture, for noise that changes with each one. */ uTick: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
+  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** How much finer textures are looked up than the drawn picture would need: it is put together into a larger one (see post.ts). */ uFoc: { value: 1 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, /** Number of the picture, for noise that changes with each one. */ uTick: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
 };
 /** Soft shadows (PCSS): sharp where a thing touches the ground, wider the farther away it stands. `shadowRadius` holds the width per unit of depth. */
 {
@@ -35,8 +35,13 @@ float pcss(sampler2D m, vec2 size, float width, vec3 c) {
   // what throws the shadow? Two looks close by find thin things, four farther off find tall ones. Few of them do: every picture looks elsewhere, and pictures are joined over time
   for (int i = 0; i < 6; i++) { float a = float(i) * (i < 2 ? 3.1415927 : 2.3999632) + phi, r = i < 2 ? px * 1.7 : sqrt((float(i) - 1.6) / 4.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
   if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * 1.7, px * 40.), lit = 0.; if (hits > 5.5 && w <= reach) return 0.;
-  for (int i = 0; i < 6; i++) { float a = float(i) * 2.3999632 + phi * 1.7, r = sqrt((float(i) + .5) / 6.) * w; lit += step(c.z - r * lean, textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r); }
-  return lit / 6.;
+  #ifdef ROOM
+  const int LOOKS = 16;   // the edge of a patch of sun on a smooth floor shows every grain
+  #else
+  const int LOOKS = 6;
+  #endif
+  for (int i = 0; i < LOOKS; i++) { float a = float(i) * 2.3999632 + phi * 1.7, r = sqrt((float(i) + .5) / float(LOOKS)) * w; lit += step(c.z - r * lean, textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r); }
+  return lit / float(LOOKS);
 }
 ` + C[k].slice(at).replace(old, 'shadow = pcss( shadowMap, shadowMapSize, shadowRadius, shadowCoord.xyz );');
   // the two lighter settings let the graphics chip compare and smooth depths by itself: one look-up, or four
@@ -179,7 +184,11 @@ const PARS_F = /* glsl */`
 precision highp sampler2DArray;
 varying vec3 vOP, vOV; flat varying float vSeat;
 varying vec4 vC; varying vec2 vU; flat varying vec4 vM; varying vec3 vWp;
-uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade, uDeep, uLite; uniform vec3 uGrass, uOpen;
+uniform sampler2DArray tCol, tNr, tHgt; uniform sampler2D tSign, tLamp; uniform float uNight, uTime, uSnow, uWet, uFade, uDeep, uLite, uFoc; uniform vec3 uGrass, uOpen;
+#ifndef BC_FRAME
+#define BC_FRAME
+uniform float uTick;
+#endif
 float cbH(vec2 p); uniform sampler2DArray tFineC, tFineN; uniform float uFine, uSeat; uniform sampler2D tSeat; float bcN(vec2 p);
 /** Which close-up square belongs to a pattern, and how much finer it lies. */
 const vec2 FINE[${LAYERS.length}] = vec2[](${LAYERS.map(n => { const k = n === 'grass' || n === 'crops' ? [0, 1.3] : n === 'asphalt' ? [1, .8] : /^(brick|plaster|concrete|stone|slate|tile|pavers|cobble|panel)/.test(n) ? [2, .62] : /^(gravel|bark|sand)$/.test(n) ? [4, 1.1] : [0, 0]; return `vec2(${k[0].toFixed(1)}, ${(k[1] ? tileSize(n) / k[1] : 0).toFixed(3)})`; }).join(', ')});
@@ -266,10 +275,10 @@ else if (isCab) { diffuseColor.rgb = tint; float lt = 0.;
 #endif
   if (vM.w > 40. && lt < .01 && seen > 65.) gGlow += vec3(.5, .44, .32) * uNight * .55 * smoothstep(65., 95., seen); }
 else if (isLeafy) { // clipped hedges and beds: the face of the foliage, laid on from the side one looks at
-  vec3 wx = dFdx(vWp), wy = dFdy(vWp), gn = abs(normalize(cross(wx, wy))); L = 0.; diffuseColor.rgb = tint * (.82 + .36 * bcN(vWp.xz * .8 + vWp.y * .7));
+  vec3 wx = dFdx(vWp) * uFoc, wy = dFdy(vWp) * uFoc, gn = abs(normalize(cross(wx, wy))); L = 0.; diffuseColor.rgb = tint * (.82 + .36 * bcN(vWp.xz * .8 + vWp.y * .7));
   if (uFine > .5 && seen < 160.) { int ax = gn.y > .6 ? 1 : gn.x > gn.z ? 0 : 2; vec3 lx, ly, lq; if (ax == 1) { lq = vWp.xzy; lx = wx.xzy; ly = wy.xzy; } else if (ax == 0) { lq = vec3(vWp.z, -vWp.y, 0.); lx = vec3(wx.z, -wx.y, 0.); ly = vec3(wy.z, -wy.y, 0.); } else { lq = vec3(vWp.x, -vWp.y, 0.); lx = vec3(wx.x, -wx.y, 0.); ly = vec3(wy.x, -wy.y, 0.); }
     vec3 f = textureGrad(tFineC, vec3(lq.xy / 1.25, 3.), lx.xy / 1.25, ly.xy / 1.25).rgb; float fd = 1. - smoothstep(90., 160., seen); f = mix(vec3(1.), f * f * 4., fd); diffuseColor.rgb *= f * mix(vec3(1.), mix(vec3(.86, .95, 1.1), vec3(1.12, 1.04, .82), clamp(f.g * .5, 0., 1.)), fd); vec2 n = (textureGrad(tFineN, vec3(lq.xy / 1.25, 3.), lx.xy / 1.25, ly.xy / 1.25).rg * 2. - 1.) * fd * .85; leafN = ax == 1 ? vec3(n.x, 0., -n.y) : ax == 0 ? vec3(0., n.y, n.x) : vec3(n.x, n.y, 0.); } }
-else if (isSign) { vec3 s = texture2D(tSign, vU).rgb; diffuseColor.rgb = s; gGlow = s * uNight * 1.1; }
+else if (isSign) { vec3 s = texture2D(tSign, vU, log2(uFoc)).rgb; diffuseColor.rgb = s; gGlow = s * uNight * 1.1; }
 else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = dFdx(vU), g1 = dFdy(vU); vec2 uw = vU;
   float deep = DEPTH[int(L)] * (1. - smoothstep(.55 * uDeep, uDeep + .01, seen));
   if (deep > .002) { // parallax: walk the line of sight down into the pattern
@@ -277,7 +286,7 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
       vec3 T = (e0 * g1.y - e1 * g0.y) / det, B = (e1 * g0.x - e0 * g1.x) / det, V = (vWp - cameraPosition) / seen; float dn = dot(V, N); if (dn > 0.) { N = -N; dn = -dn; } vec2 go = vec2(dot(V, T) / dot(T, T), dot(V, B) / dot(B, B)) * deep / max(.22, -dn); float lod = max(0., .5 * log2(max(dot(g0, g0), dot(g1, g1)) * 262144.)), h0 = 0., q0 = 1., st = 1. / mix(9., 6., -dn), k = st * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uTick, vec2(.06711056, .00583715)))), t0 = 0.;
       for (int i = 0; i < 11; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
       uw = vU + go * k; cut = 1. - .45 * k * smoothstep(0., .02, deep); } }
-  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) { vec2 gq = vWp.xz; float gd = length(vViewPosition), gn = bcN(gq / 1.7) * .55 + bcN(gq.yx / .6 + 9.) * .45; diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .74) * vec3(.70, .54, .80) * (1. + (gn - .5) * .42 * (1. - smoothstep(90., 260., gd)) + .055 * sin((gq.x * .94 + gq.y * .34) * 3.6) * (1. - smoothstep(60., 200., gd))); } nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); if (L > 15.5 && L < 16.5) nrm.xy = mix(vec2(.5), nrm.xy, .4); if (L > 13.5 && L < 14.5) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.33))), diffuseColor.rgb, .6) * vec3(.92, .88, .83);
+  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y) * uFoc, h0y = vec2(g1.x, -g1.y) * uFoc; diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) { vec2 gq = vWp.xz; float gd = length(vViewPosition), gn = bcN(gq / 1.7) * .55 + bcN(gq.yx / .6 + 9.) * .45; diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .74) * vec3(.70, .54, .80) * (1. + (gn - .5) * .42 * (1. - smoothstep(90., 260., gd)) + .055 * sin((gq.x * .94 + gq.y * .34) * 3.6) * (1. - smoothstep(60., 200., gd))); } nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); if (L > 15.5 && L < 16.5) nrm.xy = mix(vec2(.5), nrm.xy, .4); if (L > 13.5 && L < 14.5) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.33))), diffuseColor.rgb, .6) * vec3(.92, .88, .83);
   vec2 F = FINE[int(L)]; if (uFine > .5 && F.y > 0. && seen < 36.) { float k = 1. - smoothstep(17., 36., seen); vec3 q = vec3(uw.x * F.y, -uw.y * F.y, F.x), f = textureGrad(tFineC, q, h0x * F.y, h0y * F.y).rgb; diffuseColor.rgb *= mix(vec3(1.), f * f * 4., k * (F.x > 1.5 && F.x < 2.5 ? .8 : F.x > .5 && F.x < 1.5 ? .42 : F.x < .5 ? .5 : 1.)); nrm.xy += (textureGrad(tFineN, q, h0x * F.y, h0y * F.y).rg - .5) * k * .8; } } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } 
 #ifdef ROOM
   gGlow = tint * vM.w / 255. * mix(.12, .62, uNight);
