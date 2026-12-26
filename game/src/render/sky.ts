@@ -1,10 +1,11 @@
 // Sky dome, sun and moon light, image-based light, clouds, stars and weather.
 import * as THREE from 'three';
+import { SANE } from './sane';
 import { U } from './material';
 
 const V = /* glsl */`varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }`;
 const F = /* glsl */`
-varying vec3 vD; uniform vec3 uSun, uTop, uHor, uGlow; uniform float uTime, uNight, uCloud, uEnv;
+varying vec3 vD; uniform vec3 uSun, uTop, uHor, uGlow; uniform float uTime, uNight, uCloud, uEnv;${SANE}
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 float fb(vec2 p) { float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + 11.3; a *= .5; } return s; }
@@ -18,7 +19,7 @@ void main() {
     c += vec3(1., .92, .78) * smoothstep(.99965, .9998, s) * 30. * (1. - uNight) * (1. - k * .95) * uEnv;
     float m = dot(d, normalize(vec3(-uSun.x, max(.35, -uSun.y), -uSun.z + .3))); c += vec3(.85, .9, 1.) * smoothstep(.99985, .9999, m) * uNight * 1.6 * (1. - k);
   } else c = mix(uHor * .55, uHor, smoothstep(-.25, 0., d.y));
-  gl_FragColor = vec4(c, 1.);
+  gl_FragColor = vec4(bcSane(c, 60.), 1.);
 }`;
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t), sm = (a: number, b: number, v: number) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
 
