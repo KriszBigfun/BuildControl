@@ -1,10 +1,11 @@
 // Everybody in the flat can walk to every piece of furniture, whatever has been bought: no way may be closed, or people would walk through the sofa.
 import { describe, it, expect } from 'vitest';
 import { HomeView } from '../src/render/home';
-import { THING_IDS, Sim, type Thing } from '../src/sim/sims';
+import { ACTS, THING_IDS, Sim, type Thing } from '../src/sim/sims';
 import { newLife, Career } from '../src/sim/career';
 import { Council } from '../src/sim/council';
 import { look } from '../src/render/looks';
+import { stepOf, tidy } from '../src/render/deeds';
 
 type Own = Record<Thing, number>;
 const h = Object.create(HomeView.prototype) as any; h.tall = 1;
@@ -29,4 +30,8 @@ describe('the flat', () => {
         const D = [...h.dolls.values()] as any[]; most = Math.max(most, D.length); for (let a = 0; a < D.length; a++) for (let b = 0; b < a; b++) { const p = D[a], q = D[b]; if ((p.way.length || q.way.length) && Math.hypot(p.x - q.x, p.z - q.z) < .4 && Math.abs(p.y - q.y) < .3) { const n = `${lvl}/${round} ${p.key.slice(0, 6)} × ${q.key.slice(0, 6)}`; bad[n] = (bad[n] ?? 0) + 1; } } } left += h.dolls.size - 1; }
     expect(most).toBe(4); expect(left).toBe(0); expect(sat).toBeGreaterThan(80); expect(bad).toEqual({});
   }, 60000);
+});
+it('there is time for the last steps too: drying off, washing up', () => {
+  const cut: string[] = []; for (const v of [1, 2]) for (const n of [1, 2, 3]) { const own = Object.fromEntries(THING_IDS.map(t => [t, n])) as Own; h.owned = own; for (const id of JOBS) { const B = h.steps(id, own), H = ACTS[id].hours, pace = v / 37.5; let i = 0, sec = -1, from = NaN, t = 0; for (; t * pace < H; t += .05) { sec += .05; if (sec < 0) continue; if (Number.isNaN(from)) from = t * pace; const q = stepOf(B, i, sec, (t * pace - from) / Math.max(.001, H - from - tidy(B, pace, H - from))); if (q.next) { i++; sec = -1; } } const b = B[i]; if (i < B.length - 1 || (b.sec && sec < b.sec * .8)) cut.push(`${id} ${n} x${v}: ${i + 1}/${B.length}`); } }
+  expect(cut.filter(q => !/x2/.test(q))).toEqual([]); expect(cut.length).toBeLessThan(12);
 });

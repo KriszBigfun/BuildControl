@@ -50,3 +50,5 @@ export function stepOf(B: Beat[], i: number, sec: number, gone: number): { next:
   const b = B[i]; if (!b) return { next: false, u: 0 }; if (b.sec) return { next: sec >= b.sec && i < B.length - 1, u: Math.min(1, sec / b.sec) };
   let a = 0, all = 0; B.forEach((q, k) => { if (k < i) a += q.w ?? 0; all += q.w ?? 0; }); const e = (a + b.w!) / all; a /= all; return { next: gone >= e && i < B.length - 1, u: Math.min(1, Math.max(0, (gone - a) / (e - a))) };
 }
+/** Time to keep for what comes after: drying off, putting the plate in the sink. In hours; `pace` is hours per second, `all` the time there is. */
+export function tidy(B: Beat[], pace: number, all: number): number { let i = B.length - 1, s = 0; for (; i >= 0 && B[i].sec; i--) s += B[i].sec! + 1.3; return i < 0 ? 0 : Math.min(s * pace, all * .45); }

@@ -10,7 +10,7 @@ import { person, ROWS } from './figures';
 import { features, look, type Look } from './looks';
 import { air, geometry, indoors, MEAN, NOISE, painted, solid as street, U } from './material';
 import type { Post } from './post';
-import { HINGE, script, stepOf, type Beat, type Rooms, type Spot } from './deeds';
+import { HINGE, script, stepOf, tidy, type Beat, type Rooms, type Spot } from './deeds';
 import { Vapour } from './vapour';
 import { DO } from './rig';
 import { RoomLight, type Lamp, type Pane } from './roomlight';
@@ -139,8 +139,10 @@ export class HomeView {
       q = { id, look: look(g.folk.who(c), 0), x: DOOR[0], y: 0, z: DOOR[1] - .1, dx: 0, dz: 1, v: 0, gait: { ph: i, amp: 0, pose: 0, take: 1 }, way: [], key: '', wait: 0, bored: 0 }; this.dolls.set(id, q); } const talk = j?.kind === 'beszel' && j.who === id, k = Math.max(1, own.kanape); this.send(q, i < (k === 1 ? 2 : 3) - 1 ? 'ul' : 'all', i < (k === 1 ? 2 : 3) - 1 ? this.seat(k, i ? 2 : 0, talk || i % 2 === 0 ? DO.ulbeszel : DO.ul) : this.stand(-3.95 + (i - 2) * .8, 1.15, .3, .95, DO.beszel)); if (q.spot && !q.way.length) q.spot.pose = q.spot.uy < 0 ? talk || (Math.sin(U.uTime.value * .4 + i * 2) > 0) ? DO.ulbeszel : DO.ul : DO.beszel; }); for (const [id, q] of this.dolls) if (id !== me.id && !G.includes(id) && !q.gone) { q.gone = true; this.send(q, 'el', this.away()); }
   }
   /** Goes through the steps of something: the next one begins when the time of this one is over. */
+  private pace = 1 / 37.5; private at0 = [0, 0];
   private act(d: Doll, key: string, B: Beat[], clock: number, end: number) {
-    if (!B.length) return; if (!d.key.startsWith(key + '#')) { d.no = 0; d.sec = 0; d.from = undefined; } let i = Math.min(d.no ?? 0, B.length - 1); if (!d.way.length && d.key === `${key}#${i}`) { d.from ??= clock; const q = stepOf(B, i, d.sec ?? 0, (clock - d.from) / Math.max(.001, end - d.from)); d.u = q.u; if (q.next) { i++; d.sec = 0; d.u = 0; } } d.no = i; d.beat = B[i]; this.send(d, `${key}#${i}`, B[i].spot);
+    const t = U.uTime.value, [c0, t0] = this.at0 ?? [0, 0]; if (t < t0 || t - t0 > .6) { if (t > t0 && clock > c0 && t - t0 < 3) this.pace = (clock - c0) / (t - t0); this.at0 = [clock, t]; }   // hours of the town per second of the player
+    if (!B.length) return; if (!d.key.startsWith(key + '#')) { d.no = 0; d.sec = 0; d.from = undefined; } let i = Math.min(d.no ?? 0, B.length - 1); if (!d.way.length && d.key === `${key}#${i}`) { d.from ??= clock; const q = stepOf(B, i, d.sec ?? 0, (clock - d.from) / Math.max(.001, end - d.from - tidy(B, this.pace ?? 1 / 37.5, end - d.from))); d.u = q.u; if (q.next) { i++; d.sec = 0; d.u = 0; } } d.no = i; d.beat = B[i]; this.send(d, `${key}#${i}`, B[i].spot);
   }
   /** Changing clothes: a turn on the spot, unseen under the blanket or behind the curtain. */
   private dress(d: Doll, want: Look, now: boolean) { if (now || (d.beat?.hidden && !d.way.length) || (!d.way.length && d.gait.pose === DO.alszik)) { d.look = want; d.want = undefined; d.spin = 0; } else if (d.want ? d.want !== want : d.look !== want) { d.want = want; if (!d.spin) d.spin = .001; } }

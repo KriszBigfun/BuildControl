@@ -100,7 +100,11 @@ const SHADE = `{ float bcL = 1.;
 #ifdef ROOM
 bcL = 0.;   // what looks away from the sun must not lend its light to the next pixel
 #endif
- if (receiveShadow && dot(geometryNormal, directLight.direction) > 0.) bcL = $1; vec2 bcO = mod(floor(gl_FragCoord.xy), 2.) - .5; bcL -= dFdx(bcL) * bcO.x; bcL -= dFdy(bcL) * bcO.y; directLight.color *= clamp(bcL, 0., 1.); }`;
+ if (receiveShadow && dot(geometryNormal, directLight.direction) > 0.) bcL = $1;
+#ifdef ROOM
+ vec2 bcO = mod(floor(gl_FragCoord.xy), 2.) - .5; bcL -= dFdx(bcL) * bcO.x; bcL -= dFdy(bcL) * bcO.y;
+#endif
+ directLight.color *= clamp(bcL, 0., 1.); }`;
 const INSIDE = /* glsl */`
 #ifdef ROOM
 float bcC = 1.; vec3 bcNw = (vec4(normal, 0.) * viewMatrix).xyz, bcV = normalize(cameraPosition - vWp), bcE, bcW; vec4 bcS; bcRoom(vWp, bcNw, bcE, bcW, bcS); float bcO1 = 1.; if (vWp.y > 2.63 || (vWp.y < .2 && max(abs(vWp.x) - 6.01, abs(vWp.z) - 4.21) > 0.)) { bcC = 0.; bcE = vec3(uRoomE * .7); bcS = vec4(0.); }   // where walls are cut open: no sun
