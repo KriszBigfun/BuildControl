@@ -31,10 +31,10 @@ uniform float uTick;
 #endif
 float bcTurn() { return 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uTick, vec2(.06711056, .00583715)))); }
 float pcss(sampler2D m, vec2 size, float width, vec3 c) {
-  float phi = bcTurn(), px = 1. / size.x, reach = clamp(width * .035, px * 1.5, px * 40.), z = 0., hits = 0., lean = .022 / max(width, 1e-5);
+  float phi = bcTurn(), px = 1. / size.x, reach = clamp(width * .035, px * 2.2, px * 40.), z = 0., hits = 0., lean = .022 / max(width, 1e-5);
   // what throws the shadow? Two looks close by find thin things, four farther off find tall ones. Few of them do: every picture looks elsewhere, and pictures are joined over time
-  for (int i = 0; i < 6; i++) { float a = float(i) * (i < 2 ? 3.1415927 : 2.3999632) + phi, r = i < 2 ? px * 1.1 : sqrt((float(i) - 1.6) / 4.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
-  if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * .9, px * 40.), lit = 0.; if (hits > 5.5 && w <= reach) return 0.;
+  for (int i = 0; i < 6; i++) { float a = float(i) * (i < 2 ? 3.1415927 : 2.3999632) + phi, r = i < 2 ? px * 1.7 : sqrt((float(i) - 1.6) / 4.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
+  if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * 1.7, px * 40.), lit = 0.; if (hits > 5.5 && w <= reach) return 0.;
   for (int i = 0; i < 6; i++) { float a = float(i) * 2.3999632 + phi * 1.7, r = sqrt((float(i) + .5) / 6.) * w; lit += step(c.z - r * lean, textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r); }
   return lit / 6.;
 }
