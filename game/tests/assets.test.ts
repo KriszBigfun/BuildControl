@@ -11,7 +11,7 @@ const size = (f: string) => { const b = readFileSync(new URL(f.includes('/') ? `
 describe('pictures made in Blender', () => {
   it.each(['col.webp', 'nr.webp', 'hgt.webp'])('%s holds one tile for every surface', f => { expect(size(f)).toEqual([512, 512 * LAYERS.length]); });
   it.each(['art/apro-szin.webp', 'art/apro-forma.webp'])('%s holds one close-up tile for every surface that has one', f => { const [w, h] = size(f); expect(MICRO.length).toBeGreaterThan(3); expect(h).toBe(w * MICRO.length); });
-  it('the undergrowth and the plants have the size the shaders expect', () => { expect(size('fu.webp')).toEqual([1024, 512]); expect(size('leaf.webp')).toEqual([768, 512]); expect(size('fak.webp')).toEqual([18 * 144, 16 * 144]); });
+  it('the undergrowth and the plants have the size the shaders expect', () => { expect(size('fu.webp')).toEqual([1024, 512]); expect(size('leaf.webp')).toEqual([1536, 1024]); expect(size('fak.webp')).toEqual([18 * 144, 16 * 144]); });
   it('the plant file lists every kind, with indices inside its vertices', () => {
     const b = gunzipSync(readFileSync(new URL('../src/assets/trees.bin.gz', import.meta.url))), n = b.readUInt32LE(0), h = JSON.parse(b.toString('utf8', 4, 4 + n)) as Record<string, number[]>, o = 4 + n;
     expect(Object.keys(h)).toEqual(expect.arrayContaining(['oak', 'lime', 'fir', 'bush', 'maple', 'birch', 'poplar', 'pine', 'willow', 'szikla', 'oszlop', 'tombok']));
