@@ -111,7 +111,7 @@ float bcC = 1.; vec3 bcNw = (vec4(normal, 0.) * viewMatrix).xyz, bcV = normalize
 #ifndef SELF
   { float l = length(bcW); if (l > 1e-4) bcO1 = mix(1., bcDoll(vWp + bcNw * .02, bcW / l, .55, 3.), clamp(1.5 * l / (dot(bcE, vec3(.4)) + 1e-3), .3, .85)); }
 #endif
-for (int i = 0; i < 4; i++) { if (uLampC[i].a <= 0. || bcS[i] <= .004) continue; vec3 to = uLampP[i].xyz - vWp; float d2 = dot(to, to), d = sqrt(d2); to /= d; float c = dot(bcNw, to); if (c <= 0.) continue; float e = bcS[i] * uLampC[i].a / max(d2, .04) * (uLampP[i].w > .5 ? clamp(to.y * 2.2 + .2, .06, 1.) : 1.);
+for (int i = 0; i < 4; i++) { if (uLampC[i].a <= 0. || bcS[i] <= .004) continue; vec3 to = uLampP[i].xyz - vWp; float d2 = dot(to, to), d = sqrt(d2); to /= d; float c = dot(bcNw, to); if (c <= 0.) continue; float e = bcS[i] * uLampC[i].a / (d2 + .42) * 1.12 * (uLampP[i].w > .5 ? clamp(to.y * 2.2 + .2, .06, 1.) : 1.);
   #ifndef SELF
     e *= bcDoll(vWp + bcNw * .02, to, .09, d);
   #endif
@@ -278,7 +278,13 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
       for (int i = 0; i < 11; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
       uw = vU + go * k; cut = 1. - .45 * k * smoothstep(0., .02, deep); } }
   uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) { vec2 gq = vWp.xz; float gd = length(vViewPosition), gn = bcN(gq / 1.7) * .55 + bcN(gq.yx / .6 + 9.) * .45; diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .74) * vec3(.70, .54, .80) * (1. + (gn - .5) * .42 * (1. - smoothstep(90., 260., gd)) + .055 * sin((gq.x * .94 + gq.y * .34) * 3.6) * (1. - smoothstep(60., 200., gd))); } nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); if (L > 15.5 && L < 16.5) nrm.xy = mix(vec2(.5), nrm.xy, .4); if (L > 13.5 && L < 14.5) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.33))), diffuseColor.rgb, .6) * vec3(.92, .88, .83);
-  vec2 F = FINE[int(L)]; if (uFine > .5 && F.y > 0. && seen < 36.) { float k = 1. - smoothstep(17., 36., seen); vec3 q = vec3(uw.x * F.y, -uw.y * F.y, F.x), f = textureGrad(tFineC, q, h0x * F.y, h0y * F.y).rgb; diffuseColor.rgb *= mix(vec3(1.), f * f * 4., k * (F.x > 1.5 && F.x < 2.5 ? .8 : F.x > .5 && F.x < 1.5 ? .42 : F.x < .5 ? .5 : 1.)); nrm.xy += (textureGrad(tFineN, q, h0x * F.y, h0y * F.y).rg - .5) * k * .8; } } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight);
+  vec2 F = FINE[int(L)]; if (uFine > .5 && F.y > 0. && seen < 36.) { float k = 1. - smoothstep(17., 36., seen); vec3 q = vec3(uw.x * F.y, -uw.y * F.y, F.x), f = textureGrad(tFineC, q, h0x * F.y, h0y * F.y).rgb; diffuseColor.rgb *= mix(vec3(1.), f * f * 4., k * (F.x > 1.5 && F.x < 2.5 ? .8 : F.x > .5 && F.x < 1.5 ? .42 : F.x < .5 ? .5 : 1.)); nrm.xy += (textureGrad(tFineN, q, h0x * F.y, h0y * F.y).rg - .5) * k * .8; } } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } 
+#ifdef ROOM
+  gGlow = tint * vM.w / 255. * mix(.12, .62, uNight);
+#else
+  gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight);
+#endif
+
 #ifdef PAINT
   if (L < .5 && uLite < .5 && seen < 190. && (isCab || (vM.y < 84. && vM.w < 1.))) { // lacquer: a clear, sharp mirror over the colour
     #ifdef USE_FOG

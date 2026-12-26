@@ -7,7 +7,7 @@ import { TALKS, THING_IDS, WALLS, type Sim, type Thing } from '../sim/sims';
 import { Held } from './held';
 import { Crowd, INDOORS, type Gait } from './crowd';
 import { person, ROWS } from './figures';
-import { features, look, type Look } from './looks';
+import { hex, features, look, type Look } from './looks';
 import { air, geometry, indoors, MEAN, NOISE, painted, solid as street, U } from './material';
 import type { Post } from './post';
 import { HINGE, script, stepOf, tidy, type Beat, type Rooms, type Spot } from './deeds';
@@ -57,7 +57,7 @@ const floorMat = (kind: number, c: string) => { const m = new THREE.MeshStandard
     vec3 ground(vec2 p) { float px = max(length(dFdx(p)), length(dFdy(p))); ${kind === 0 ? 'vec2 S = vec2(1.9, .165); float row = floor(p.y / S.y); p.x += flH(vec2(row, 3.)) * S.x; vec2 id = vec2(floor(p.x / S.x), row); return board(p - id * S, id, S, px);' : kind === 1 ? `float W = .10, L = 6.; vec2 u = p / W; float x = floor(u.x), y = floor(u.y), k = mod(x - y, 2. * L); vec2 id, q, S; if (k < L) { id = vec2(x - k, y); q = vec2(u.x - id.x, u.y - y); } else { float j = mod(y - x - 1., 2. * L); id = vec2(x + .5, y - j); q = vec2(u.y - id.y, u.x - x); } return board(q * W, id, vec2(L * W, W), px);` : kind === 2 ? 'float n = flN(p * 1.3) * .5 + flN(p * 4.1) * .3 + flN(p * 17.) * .2; flR = .24 + .2 * n; return uC * (.88 + .20 * n);' : 'float S = .60; vec2 id = floor(p / S), q = p - id * S, e = min(q, S - q); float n = flN(p * 2.2 + flH(id) * 40.) * .6 + flN(p * 11.) * .4, v = 1. - smoothstep(.0, .05, abs(flN(p * 1.1 + flH(id) * 9.) - .5)), gap = smoothstep(.0008, .0022 + px, min(e.x, e.y)); flR = mix(.7, .14 + .10 * n, gap); return mix(uC * .80, uC * (.95 + .05 * flH(id) + .05 * n) * (1. - .07 * v), gap);'} }`).replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = ground(vWp.xz);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = flR;'); air(s); }; m.customProgramCacheKey = () => `floor${kind}`; return m; };
 const FLOORS = [[0, '#b5916c'], [0, '#a39a8d'], [1, '#7d5638'], [2, '#a9a59e'], [3, '#cfc3b0'], [3, '#dfe5e6']], FLOOR = FLOORS.map(([k, c]) => floorMat(k as number, c as string));
 /** Lamps: the first four are drawn with their own shadows, the others only add to the light of the room. */
-const LAMPS: Lamp[] = [{ x: -3.9, y: 1.80, z: -.15, k: 2.3, c: [1, .82, .62], down: true }, { x: -2.05, y: 1.52, z: .82, k: 2.4, c: [1, .77, .54] }, { x: 5.70, y: .74, z: -.18, k: 1.0, c: [1, .76, .54] }, { x: 3.9, y: 2.42, z: -2.7, k: 3, c: [1, .92, .82], down: true },
+const LAMPS: Lamp[] = [{ x: -3.9, y: 1.80, z: -.15, k: 1.9, c: [1, .82, .62], down: true }, { x: -2.05, y: 1.52, z: .82, k: 2.4, c: [1, .77, .54] }, { x: 5.70, y: .74, z: -.18, k: 1.0, c: [1, .76, .54] }, { x: 3.9, y: 2.42, z: -2.7, k: 3, c: [1, .92, .82], down: true },
   { x: 3.7, y: 2.42, z: 1.5, k: 4.2, c: [1, .83, .65], down: true }, { x: .3, y: 2.42, z: -2.3, k: 3.4, c: [1, .83, .65], down: true }, { x: -4.75, y: .95, z: 2.55, k: .8, c: [.45, .66, 1] }, { x: 1.55, y: 1.0, z: 1.95, k: .25, c: [.6, .78, 1] }];
 const PANES: Pane[] = [{ side: 1, a: -Z + 6.45, b: -Z + 8.15, y0: .85, y1: 2.15 }, { side: 3, a: X - 3.1, b: X - 1.4, y0: .85, y1: 2.15 }, { side: 3, a: X - 9.3, b: X - 7.6, y0: .85, y1: 2.15 }, { side: 0, a: Z - 5.7, b: Z - 4.0, y0: .85, y1: 2.15 }];
 const WARM = new THREE.Color(), SUN = new THREE.Vector3(), DIM = new THREE.Color();
@@ -230,8 +230,10 @@ export class HomeView {
 }
 /** Beds: how deep a sleeper sinks in, on which side they lie and where the middle of the head is. The same numbers are in blender/modern/home.py. */
 export const SINK = .02, SIDE = [0, -.33, -.42], LIE = [-.81, -.79, -.80];
+/** Soft cottons: jacket and trousers of one colour. */
+const PYJAMAS = ['#7387a3', '#8c8198', '#7d958a', '#b3a48c', '#9a7674', '#5d6d82', '#c3b9ab', '#6f7f6b'];
 /** Dressed for the night: no hat and no glasses in bed. */
-const nights = new WeakMap<Look, Look>(), night = (l: Look): Look => { let q = nights.get(l); if (!q) { const f = features(l); nights.set(l, q = { ...l, m: l.m[0] === 'w' ? 'w_pizsi' : 'm_pizsi', face: f.face, girth: f.girth, specs: '', cut: /baseball|sapka|sisak/.test(f.cut) ? 'rovid' : f.cut }); } return q; };
+const nights = new WeakMap<Look, Look>(), night = (l: Look): Look => { let q = nights.get(l); if (!q) { const f = features(l), cloth = PYJAMAS[(l.bottom + hex(l.top) * 3 + l.hair) % PYJAMAS.length]; nights.set(l, q = { ...l, top: cloth, bottom: hex(cloth), accent: hex(cloth), m: l.m[0] === 'w' ? 'w_pizsi' : 'm_pizsi', face: f.face, girth: f.girth, specs: '', cut: /baseball|sapka|sisak/.test(f.cut) ? 'rovid' : f.cut }); } return q; };
 /** Bath robe. */
 const robes = new WeakMap<Look, Look>(), robe = (l: Look): Look => { let q = robes.get(l); if (!q) { const n = night(l); robes.set(l, q = { ...n, top: '#efece4', bottom: 0xe4ecef, accent: 0xe4ecef }); } return q; };
 const dark = new THREE.MeshStandardMaterial({ color: 0x07090c, roughness: .14, metalness: .3 });
