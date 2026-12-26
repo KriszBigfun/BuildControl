@@ -70,13 +70,14 @@ export class Post {
       gl_FragColor = vec4(un(max(rgb(mix(hc, cur, a)), 0.)), 1.); }`, { tC: v(null), tH: v(null), tD: v(null), tM: v(null), tA: v(null), tV: v(null), uIn: v(new THREE.Vector2()), uOut: v(new THREE.Vector2()), uJ: v(new THREE.Vector2()), uInv: v(new THREE.Matrix4()), uPrev: v(new THREE.Matrix4()), uNew: v(1), ao: v(1), vo: v(0), uMov: v(0), uGlowC: U.uGlowC, uSunD: U.uSunD, uEye: v(new THREE.Vector3()), uMistC: v(new THREE.Color()) });
   private mDown = mk(/* glsl */`uniform sampler2D t; uniform vec2 d; uniform float first, ex; void main() { vec3 c = vec3(0.); for (int i = 0; i < 4; i++) { vec3 s = min(texture2D(t, vUv + vec2(i < 2 ? -1. : 1., (i & 1) == 0 ? -1. : 1.) * d).rgb, vec3(12.)); if (first > .5) { float b = max(s.r, max(s.g, s.b)); s *= smoothstep(.95, 2.2, b * ex) * min(ex, 1.7); } c += s; } gl_FragColor = vec4(c / 4., 1.); }`, { t: v(null), d: v(new THREE.Vector2()), first: v(0), ex: v(1) });
   private mUp = mk(/* glsl */`uniform sampler2D t; uniform vec2 d; void main() { vec3 c = vec3(0.); for (int i = 0; i < 4; i++) c += texture2D(t, vUv + vec2(i < 2 ? -.5 : .5, (i & 1) == 0 ? -.5 : .5) * d).rgb; gl_FragColor = vec4(c / 4., 1.); }`, { t: v(null), d: v(new THREE.Vector2()) }, { blending: THREE.AdditiveBlending, transparent: true });
-  private mOut = mk(/* glsl */`uniform sampler2D t, tB; uniform float bl, ex, sh; uniform vec2 px;${TONE}
+  private mOut = mk(/* glsl */`uniform sampler2D t, tB; uniform float bl, ex, sh, nt; uniform vec2 px;${TONE}
     vec3 film(vec3 x) { mat3 a = mat3(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602); x = a * x; x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(b * x, 0., 1.); }
     void main() { // sharpened as far as the surroundings allow, so that no edge gets a halo
       vec3 m = sq(texture2D(t, vUv).rgb), a = sq(texture2D(t, vUv - vec2(px.x, 0.)).rgb), b = sq(texture2D(t, vUv + vec2(px.x, 0.)).rgb), d = sq(texture2D(t, vUv - vec2(0., px.y)).rgb), e = sq(texture2D(t, vUv + vec2(0., px.y)).rgb), lo = min(m, min(min(a, b), min(d, e))), hi = max(m, max(max(a, b), max(d, e)));
       vec3 am = sqrt(clamp(min(lo, 1. - hi) / max(hi, 1e-4), 0., 1.)); float w = -sh * min(am.r, min(am.g, am.b)); vec3 c = un(clamp((m + (a + b + d + e) * w) / (1. + 4. * w), lo * .85, hi * 1.08));
-      if (bl > .5) c += texture2D(tB, vUv).rgb * .10; c = film(c * ex); vec2 q = vUv - .5; c *= 1. - dot(q, q) * .12; float g = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(g), c, 1.12); c = mix(c, c * vec3(1.035, 1.005, .955), smoothstep(.25, .8, g)); c += vec3(.004, .0055, .009) * (1. - smoothstep(0., .22, g)); c = max(c, 0.); c = mix(c, c * c * (3. - 2. * c), .22);
-      gl_FragColor = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255., 1.); }`, { t: v(null), tB: v(null), bl: v(1), ex: v(1), sh: v(.16), px: v(new THREE.Vector2()) });
+      if (bl > .5) c += texture2D(tB, vUv).rgb * .10; c *= ex; if (nt > 0.) { float m = dot(c, vec3(.15, .6, .25)); c = mix(c, m * vec3(.62, .88, 1.42), nt * .62 * (1. - smoothstep(.015, .30, m))); }   // in the dark the eye sees blue and grey
+      c = film(c); vec2 q = vUv - .5; c *= 1. - dot(q, q) * .12; float g = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(g), c, 1.06); c = mix(c, c * vec3(1.035, 1.005, .955), smoothstep(.25, .8, g)); c += vec3(.004, .0055, .009) * (1. - smoothstep(0., .22, g)); c = max(c, 0.); c = mix(c, c * c * (3. - 2. * c), .22);
+      gl_FragColor = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255., 1.); }`, { t: v(null), tB: v(null), bl: v(1), ex: v(1), nt: v(0), sh: v(.16), px: v(new THREE.Vector2()) });
   private fmt: ReturnType<typeof hdr>;
   constructor(private gl: THREE.WebGLRenderer) { this.fmt = hdr(gl); this.sc.add(this.quad); this.quad.frustumCulled = false; }
   /** w, h: how the town is drawn; W, H: the finished picture. */
@@ -87,7 +88,7 @@ export class Post {
   }
   private pass(m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.quad.material = m; this.gl.setRenderTarget(to); this.gl.render(this.sc, this.cam); }
   /** Haze per metre near the ground. */
-  haze = .0008; /** Shortest reach of the contact shade in metres. */ reach = 1.8; mist = 0; mistC = new THREE.Color();
+  haze = .0008; /** How far night has fallen, for the eye's sense of colour. */ night = 0; /** Shortest reach of the contact shade in metres. */ reach = 1.8; mist = 0; mistC = new THREE.Color();
   /** Forgets the pictures before: another place, another town. */
   cut() { this.fresh = true; }
   /** `moving` holds copies of all that moves by itself, which write how far they have come (see motion.ts). */
@@ -103,7 +104,7 @@ export class Post {
     E[8] = x8; E[9] = x9; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     const old = this.his[this.hk], now = this.his[this.hk ^= 1]; o.tC.value = this.rt.texture; o.tH.value = old.texture; o.tD.value = this.rt.depthTexture; o.tM.value = this.mv.texture; o.uMov.value = moving ? 1 : 0; o.tA.value = this.ao2.texture; o.ao.value = this.aoOn ? 1 : 0; o.uIn.value.set(this.w, this.h); o.uOut.value.set(this.W, this.H); o.uJ.value.set(jx, jy); o.uInv.value.copy(inv); o.uPrev.value.copy(this.last); o.uNew.value = this.fresh ? 1 : 0; this.pass(this.mJoin, now); this.last.copy(this.pv); this.fresh = false;
     if (this.bloomOn) { let src: THREE.Texture = now.texture, sw = this.W, sh = this.H; this.mips.forEach((m, i) => { const u = this.mDown.uniforms; u.t.value = src; u.d.value.set(1 / sw, 1 / sh); u.first.value = i ? 0 : 1; u.ex.value = this.exposure / 1.2; this.pass(this.mDown, m); src = m.texture; sw = m.width; sh = m.height; }); g.autoClear = false; for (let i = this.mips.length - 1; i > 0; i--) { const u = this.mUp.uniforms; u.t.value = this.mips[i].texture; u.d.value.set(1 / this.mips[i].width, 1 / this.mips[i].height); this.pass(this.mUp, this.mips[i - 1]); } g.autoClear = keep; }
-    const q = this.mOut.uniforms; q.t.value = now.texture; q.tB.value = this.mips[0]?.texture ?? null; q.bl.value = this.bloomOn ? 1 : 0; q.ex.value = this.exposure; q.px.value.set(1 / this.W, 1 / this.H); this.pass(this.mOut, null);
+    const q = this.mOut.uniforms; q.t.value = now.texture; q.tB.value = this.mips[0]?.texture ?? null; q.bl.value = this.bloomOn ? 1 : 0; q.ex.value = this.exposure; q.nt.value = this.night; q.px.value.set(1 / this.W, 1 / this.H); this.pass(this.mOut, null);
   }
   /** Every pixel starts as "nothing here moves by itself". */
   private nine() { const c = this.gl.getContext() as WebGL2RenderingContext; c.clearBufferfv(c.COLOR, 0, NINE); }

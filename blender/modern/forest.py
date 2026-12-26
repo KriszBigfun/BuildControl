@@ -26,27 +26,35 @@ def spray(kind):
     """Returns the leaves and the wood of a spray as two meshes."""
     r = random.Random(SPRAYS.index(kind) + 3); L, W = bmesh.new(), bmesh.new(); v = lambda x, y, z=0.: Vector((x, y, z))
     if kind in ('broad', 'fine', 'small'):
-        n, l, w, k = {'broad': (11, .33, .115, 5), 'fine': (13, .20, .078, 8), 'small': (12, .24, .075, 6)}[kind]; stick(W, v(0, 0), v(0, 1.7), .022, .008)
+        # a bough's end: a main twig, side twigs off it and shorter ones off those, all of them full of leaves the size of a hand or less
+        n, l, w, step, fork = {'broad': (15, .138, .052, .064, .62), 'fine': (17, .094, .036, .048, .55), 'small': (15, .100, .032, .048, .5)}[kind]; stick(W, v(0, 0), v(0, 1.62), .020, .006)
+        def twig(b, e, q, lv):
+            m = max(2, int(q / step)); bend = (r.random() - .5) * .5; p = b
+            for j in range(m):
+                u = (j + 1) / m; f = Matrix.Rotation(bend * u, 3, 'Z') @ e; c = p + f * q / m; stick(W, p, c, .008 * (1.2 - u), .007 * (1.2 - u), 3); p = c
+                for o in (1, -1):
+                    if r.random() < .30: continue
+                    g = Matrix.Rotation(o * (1.05 - .45 * u) + r.gauss(0, .28), 3, 'Z') @ f; k = .72 + .5 * r.random(); leaf(L, c + v(0, 0, r.gauss(0, .035)), g, l * k, w * k, r, .7, .13)
+                if lv and j in (m // 3, 2 * m // 3): o = 1 if j == m // 3 else -1; twig(c, Matrix.Rotation(o * .85, 3, 'Z') @ f, q * .42, 0)
+            leaf(L, p, Matrix.Rotation(r.gauss(0, .2), 3, 'Z') @ f, l, w, r, .5, .12)
         for i in range(n):
-            t = i / (n - 1); y = .12 + 1.5 * t; s = 1 if i % 2 else -1; a = 1.05 - .55 * t; q = (.86 - .42 * abs(t - .38) * 1.6) * (.85 + .3 * r.random()); e = v(math.sin(a) * s, math.cos(a), (r.random() - .5) * .3); b = v(0, y, 0); stick(W, b, b + e * q * .8, .010, .004, 3)
-            for j in range(k): u = (j + .6) / k; o = 1 if j % 2 else -1; f = Matrix.Rotation(o * (.75 - .3 * u) + (r.random() - .5) * .5, 3, 'Z') @ e; leaf(L, b + e * q * .82 * u + v(0, 0, r.random() * .05), f, l * (.8 + .4 * r.random()), w * (.85 + .3 * r.random()), r)
-            leaf(L, b + e * q * .8, e, l, w, r)
-        for a in (-.4, 0, .4): leaf(L, v(0, 1.62), v(math.sin(a), math.cos(a)), l, w, r)
+            t = i / (n - 1); s = 1 if i % 2 else -1; a = 1.20 - .75 * t + r.gauss(0, .07); q = (.90 * (1 - abs(t - .36) * fork * 1.5)) * (.72 + .36 * r.random()); twig(v(0, .10 + 1.42 * t), v(math.sin(a) * s, math.cos(a), r.gauss(0, .12)).normalized(), q * .92, 1)
+        for a in (-.45, 0, .4): twig(v(0, 1.52), v(math.sin(a), math.cos(a)), .26, 0)
     elif kind == 'needle':
         stick(W, v(0, 0), v(0, 1.85), .03, .01)
-        for i in range(17):
-            t = i / 16; s = 1 if i % 2 else -1; y = .10 + 1.62 * t; q = (.92 - .74 * t) * (.88 + .2 * r.random()); e = v(math.sin(1.0) * s, math.cos(1.0), -.05); b = v(0, y); stick(W, b, b + e * q, .012, .005, 3); m = int(11 + 34 * q)
-            for j in range(m): u = (j + .5) / m; o = 1 if j % 2 else -1; f = Matrix.Rotation(o * 1.0, 3, 'Z') @ e; leaf(L, b + e * q * u, f, .15 * (1 - .35 * u), .017, r, .5, .02)
-        for j in range(80): u = j / 80; o = 1 if j % 2 else -1; leaf(L, v(0, .1 + 1.75 * u), v(math.sin(.9) * o, math.cos(.9)), .15, .017, r, .5, .02)
+        for i in range(25):
+            t = i / 24; s = 1 if i % 2 else -1; y = .08 + 1.66 * t; q = (.92 - .76 * t) * (.88 + .2 * r.random()); e = v(math.sin(1.0) * s, math.cos(1.0), -.05); b = v(0, y); stick(W, b, b + e * q, .012, .005, 3); m = int(16 + 60 * q)
+            for j in range(m): u = (j + .5) / m; o = 1 if j % 2 else -1; f = Matrix.Rotation(o * 1.0, 3, 'Z') @ e; leaf(L, b + e * q * u, f, .105 * (1 - .3 * u), .0105, r, .9, .02)
+        for j in range(150): u = j / 150; o = 1 if j % 2 else -1; leaf(L, v(0, .1 + 1.75 * u), v(math.sin(.9) * o, math.cos(.9)), .105, .0105, r, .9, .02)
     elif kind == 'tuft':
         for i in range(9):
             t = i / 8; s = (1 if i % 2 else -1) * (i > 0); q = .62 - .2 * t; b = v(0, .25 + 1.0 * t); e = v(math.sin(.95) * s, math.cos(.95) if s else 1, 0).normalized(); stick(W, b, b + e * q, .02, .012); c = b + e * q
             for j in range(95): a = r.gauss(0, 1.05); f = Matrix.Rotation(a, 3, 'Z') @ e; leaf(L, c + e * (r.random() - .7) * .25, f + v(0, 0, r.gauss(0, .5)), .40 * (.75 + .4 * r.random()), .014, r, .3, .02)
         stick(W, v(0, 0), v(0, 1.3), .03, .015)
     else:                                                                        # hanging strands of a willow
-        for i in range(9):
-            x = -.78 + 1.56 * i / 8 + (r.random() - .5) * .08; q = 1.35 + .55 * r.random(); p = v(x * .55, 0); 
-            for j in range(20): u = (j + .5) / 20; c = v(x * (.55 + .45 * min(1, u * 2)), q * u, (r.random() - .5) * .08); stick(W, p, c, .008, .006, 3); o = 1 if j % 2 else -1; leaf(L, c, v(o * .45, 1), .24, .028, r, .4, .03); p = c
+        for i in range(12):
+            x = -.80 + 1.60 * i / 11 + (r.random() - .5) * .08; q = 1.35 + .55 * r.random(); p = v(x * .55, 0); 
+            for j in range(34): u = (j + .5) / 34; c = v(x * (.55 + .45 * min(1, u * 2)), q * u, (r.random() - .5) * .08); stick(W, p, c, .008, .006, 3); o = 1 if j % 2 else -1; leaf(L, c, v(o * (.35 + .3 * r.random()), 1), .155, .017, r, .8, .03); p = c
     return L, W
 
 
@@ -123,8 +131,8 @@ def weather(bm, fine):
 
 
 SPEC = {  # name: (maker, bark tone, height of the crown's middle, photographed radius, middle)
-    'oak': lambda: tree(11, 11, .22, 11, 4.2, 1.15, .10, 5, 3, 'broad', 1.02, .30), 'lime': lambda: tree(21, 8.2, .20, 10, 2.5, .95, .14, 4, 3, 'fine', .86, .17), 'fir': fir, 'bush': bush, 'maple': lambda: tree(31, 10, .20, 12, 4.4, 1.25, .08, 5, 3, 'broad', 1.0, .32, wander=.13),
-    'birch': lambda: tree(41, 12, .16, 15, 2.5, .85, .06, 4, 3, 'fine', .82, .15, droop=.10, crown=lambda t: math.sin(math.pi * min(1, .2 + t * .82)) ** .8), 'poplar': lambda: tree(51, 16, .08, 21, 2.2, .42, .16, 4, 3, 'fine', .84, .24, crown=lambda t: .55 + .45 * math.sin(math.pi * (.1 + t * .85))), 'pine': pine, 'willow': willow, 'szikla': None, 'oszlop': None, 'tombok': None}
+    'oak': lambda: tree(11, 11, .22, 11, 4.2, 1.15, .10, 6, 4, 'broad', .78, .30), 'lime': lambda: tree(21, 8.2, .20, 11, 2.5, .95, .14, 5, 4, 'fine', .64, .17), 'fir': fir, 'bush': bush, 'maple': lambda: tree(31, 10, .20, 12, 4.4, 1.25, .08, 6, 4, 'broad', .78, .32, wander=.13),
+    'birch': lambda: tree(41, 12, .16, 16, 2.5, .85, .06, 5, 4, 'fine', .62, .15, droop=.10, crown=lambda t: math.sin(math.pi * min(1, .2 + t * .82)) ** .8), 'poplar': lambda: tree(51, 16, .08, 22, 2.2, .42, .16, 5, 4, 'fine', .64, .24, crown=lambda t: .55 + .45 * math.sin(math.pi * (.1 + t * .85))), 'pine': pine, 'willow': willow, 'szikla': None, 'oszlop': None, 'tombok': None}
 NAMES = list(SPEC); ROCKS = NAMES[9:]; TONE = {'birch': 1., 'pine': .5, 'poplar': .7}
 def frame(name, q=None, bm=None):
     P = [v.co for v in bm.verts] if bm else [p for b in q.br for p in b[0]] + [s[1] + s[2] * s[4] * 1.9 for s in q.sp]; lo, hi = min(p.z for p in P), max(p.z for p in P); w = max(math.hypot(p.x, p.y) for p in P); z = max(0, lo) * .5 + hi * .5; return z, max(math.hypot(p.x, p.y, p.z - z) for p in P) * 1.03, max(.01, lo), hi, w
@@ -151,7 +159,7 @@ def mesh(name):
     for kind, p, d, roll, s in q.sp:
         i = SPRAYS.index(kind); u0, v0 = (i % 3) / 3, (i // 3) / 2; x = d.cross(UP) if abs(d.z) < .97 else Vector((1, 0, 0)); x.normalize(); x = Matrix.Rotation(roll if kind in ('broad', 'fine', 'small', 'hang', 'tuft') else roll, 3, d) @ x; n = x.cross(d); m = p + d * s; o = m - c; f = min(1, o.length / R); rad = Vector((o.x, o.y, o.z * .8)).normalized(); sh = (.34 + .66 * min(1, max(0, (math.hypot(o.x, o.y) / wide * .55 + max(0, (m.z - lo) / (hi - lo)) * .62)) ** .9)); b = len(V)
         for j, y in enumerate((0, 1, 2)):                                            # the card bends down towards its tip
-            for i2 in (-1, 1): V.append((p + d * s * y * .97 + x * s * i2 - UP * (s * .13 * y * y if kind != 'hang' else 0) * (abs(d.z) < .9))[:]); N.append((rad * .8 + n * .25 * (1 if n.dot(rad) > 0 else -1) + UP * .15).normalized()[:]); S.append(min(1, sh * (.80 + .13 * y))); UV.append((u0 + (i2 + 1) / 6, v0 + .5 - y / 4)); K.append(2)
+            for i2 in (-1, 1): V.append((p + d * s * y * .97 + x * s * i2 - UP * (s * .13 * y * y if kind != 'hang' else 0) * (abs(d.z) < .9))[:]); N.append((rad * .8 + n * .25 * (1 if n.dot(rad) > 0 else -1) + UP * .15).normalized()[:]); S.append(min(1, sh * (.56 + .25 * y))); UV.append((u0 + (i2 + 1) / 6, v0 + .5 - y / 4)); K.append(2)
         T += [[b, b + 1, b + 3], [b, b + 3, b + 2], [b + 2, b + 3, b + 5], [b + 2, b + 5, b + 4]]
     return V, N, S, UV, K, T
 
@@ -182,8 +190,8 @@ def bleed(a, n=8):
     return np.dstack([np.where(w > 0, c, .5), a[..., 3]])
 def tone(sh, wood): return np.where(wood, .02 + .19 * np.clip(sh, 0, 1), .26 + .74 * np.clip(sh, 0, 1))
 def add(s, bm, m, name='o'): me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.materials.append(m); o = bpy.data.objects.new(name, me); s.collection.objects.link(o); return o
-def spray_photo(i, S=256):
-    s, cam = stage(S, S, 48); L, W = spray(SPRAYS[i]); lm, wm = skin('l', 1.), skin('w', .5); add(s, L, lm); add(s, W, wm); cam.data.ortho_scale = 2.02; cam.location = (0, 1, 5); a = shoot(s, [lm, wm]); on = a[..., 3] > .5; g = a[..., 0]; g = np.clip((g - g[on].mean()) / (g[on].std() + 1e-6) * .17 + .64, .05, 1); return i, bleed(np.dstack([tone(g, False), a[..., 1:]]))
+def spray_photo(i, S=512):
+    s, cam = stage(S, S, 48); L, W = spray(SPRAYS[i]); lm, wm = skin('l', 1.), skin('w', .5); add(s, L, lm); add(s, W, wm); cam.data.ortho_scale = 2.02; cam.location = (0, 1, 5); a = shoot(s, [lm, wm]); on = a[..., 3] > .5; g = a[..., 0]; g = np.clip((g - g[on].mean()) / (g[on].std() + 1e-6) * .27 + .58, .04, 1); return i, bleed(np.dstack([tone(g, False), a[..., 1:]]))
 def photos(name):
     """24 views of one plant."""
     s, cam = stage(TILE, TILE, 18)
@@ -220,8 +228,8 @@ if __name__ == '__main__':
     with ProcessPoolExecutor(4) as ex:
         save = lambda a, p, q: (Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(os.path.join(OUT, p), quality=q, method=6, exact=True), print(p, a.shape, os.path.getsize(os.path.join(OUT, p)) // 1024, 'KB', flush=True))
         if 'leaf' in want:
-            A = np.zeros((512, 768, 4), np.float32)
-            for i, a in ex.map(spray_photo, range(6)): A[(i // 3) * 256:(i // 3 + 1) * 256, (i % 3) * 256:(i % 3 + 1) * 256] = a
+            A = np.zeros((1024, 1536, 4), np.float32)
+            for i, a in ex.map(spray_photo, range(6)): A[(i // 3) * 512:(i // 3 + 1) * 512, (i % 3) * 512:(i % 3 + 1) * 512] = a
             save(A, 'leaf.webp', 88)
         if 'foto' in want:
             n = len(NAMES) * AZ * len(EL); A = np.zeros((-(-n // COLS) * TILE, COLS * TILE, 4), np.float32)

@@ -12,8 +12,8 @@ void main() {
   vec3 d = normalize(vD); float y = max(d.y, 0.), s = max(dot(d, uSun), 0.);
   vec3 c = mix(uHor, uTop, pow(y, .46)); c += uGlow * (pow(s, 5.) * .32 + pow(s, 40.) * .5) * (1. - y * .4);
   if (d.y > 0.) {
-    vec2 q = d.xz / (d.y + .16); float a = fb(q * 1.25 + uTime * .004), b = fb(q * 1.25 + uSun.xz * .16 + uTime * .004), cov = mix(.5, .2, uCloud), k = smoothstep(cov, cov + .2, a) * smoothstep(.0, .16, d.y);
-    vec3 lit = mix(uHor * 1.12 + uGlow * .5, vec3(1.) * dot(uHor, vec3(.33)) * 1.5 + uGlow * .3, .6); float sh = clamp((a - b) * 3.4 + .68 - .3 * smoothstep(cov + .12, cov + .45, a), .34, 1.25); c = mix(c, lit * mix(sh, .62, uCloud * .7), k * mix(.82, .97, uCloud));
+    vec2 q = d.xz / (d.y + .16); float a = fb(q * 1.25 + uTime * .004), b = fb(q * 1.25 + uSun.xz * .16 + uTime * .004), cov = mix(.5, .2, uCloud), k = smoothstep(cov, cov + .15, a) * smoothstep(.0, .16, d.y);
+    vec3 lit = mix(uHor * 1.12 + uGlow * .5, vec3(1.) * dot(uHor, vec3(.33)) * 2.0 + uGlow * .3, .66); float sh = clamp((a - b) * 3.4 + .68 - .3 * smoothstep(cov + .12, cov + .45, a), .34, 1.25); c = mix(c, lit * mix(sh, .62, uCloud * .7), k * mix(.82, .97, uCloud));
     vec2 st = d.xz / (1. + d.y) * 190.; vec2 g = floor(st); float r = h(g); c += step(.988, r) * smoothstep(.42, .0, length(fract(st) - .5)) * uNight * (1. - k) * (.5 + .5 * sin(uTime * 2. + r * 90.)) * .9 * smoothstep(.02, .2, d.y);
     c += vec3(1., .92, .78) * smoothstep(.99965, .9998, s) * 30. * (1. - uNight) * (1. - k * .95) * uEnv;
     float m = dot(d, normalize(vec3(-uSun.x, max(.35, -uSun.y), -uSun.z + .3))); c += vec3(.85, .9, 1.) * smoothstep(.99985, .9999, m) * uNight * 1.6 * (1. - k);
@@ -36,15 +36,15 @@ export class Sky {
   update(hour: number, focus: THREE.Vector3, reach: number, ahead = new THREE.Vector3()) {
     const a = (hour - 6) / 12 * Math.PI, el = Math.sin(a) * .95 + .02; this.dir.set(-Math.cos(a) * .95, el, .26).normalize();
     const day = sm(-.06, .28, el), dusk = sm(-.24, .04, el) * (1 - sm(.06, .42, el)), nt = 1 - sm(-.16, .1, el), c = this.cloud; this.night = nt; U.uNight.value = nt;
-    const low = sm(-.1, .5, el); this.day = low; let top = mix([.018, .034, .085], [.115, .30, .66], day), hor = mix([.045, .066, .125], [.62, .77, .90], day); top = mix(top, [.16, .22, .46], dusk * .7); hor = mix(hor, [1.0, .60, .36], dusk * .85);
+    const low = sm(-.1, .5, el); this.day = low; let top = mix([.010, .021, .058], [.095, .255, .62], day), hor = mix([.026, .042, .088], [.55, .70, .86], day); top = mix(top, [.16, .22, .46], dusk * .7); hor = mix(hor, [1.0, .60, .36], dusk * .85);
     const grey = (v: number[], k: number) => { const g = v[0] * .3 + v[1] * .5 + v[2] * .2; return mix(v, [g * .95, g, g * 1.06], k); }; top = grey(top, c * .8).map((v, i) => v + (hor[i] - v) * c * .5); hor = grey(hor, c * .75);
     const S = this.mat.uniforms; S.uTop.value.setRGB(top[0], top[1], top[2]); S.uHor.value.setRGB(hor[0], hor[1], hor[2]); const gl = mix([1, .78, .5], [1, .42, .16], dusk).map(v => v * (day * .55 + dusk * .9) * (1 - c * .7)); S.uGlow.value.setRGB(gl[0], gl[1], gl[2]); S.uNight.value = nt; S.uCloud.value = c;
     const fg = mix(hor, top, .3 - .08 * dusk); this.fog.color.setRGB(fg[0] * .95, fg[1] * .97, fg[2]); this.fog.near = 1100 - 700 * c; this.fog.far = 10500 - 5600 * c; U.uSunD.value.copy(this.dir); U.uGlowC.value.setRGB(gl[0], gl[1], gl[2]); U.uHaze.value = .000135 + .0003 * sm(.35, .9, c) + .00002 * dusk; U.uCloudS.value = .5 * day * (1 - sm(.35, .7, c));
-    const moon = el < -.02, L = this.sun, d = moon ? new THREE.Vector3(-this.dir.x, Math.max(.45, -el), -this.dir.z + .3).normalize() : this.dir; const sc = mix([1, .93, .82], [1, .52, .25], dusk); if (moon) L.color.setRGB(.5, .64, 1); else L.color.setRGB(sc[0], sc[1], sc[2]);
-    L.intensity = moon ? 1.5 * sm(.02, .2, -el) * (1 - c * .6) : 5.2 * sm(-.03, .2, el) * (1 - c * .75); this.hemi.intensity = .3 + .75 * nt + .35 * dusk; this.hemi.color.setRGB(hor[0] * .5 + .15, hor[1] * .5 + .2, hor[2] * .5 + .3);
+    const moon = el < -.02, L = this.sun, d = moon ? new THREE.Vector3(-this.dir.x, Math.max(.45, -el), -this.dir.z + .3).normalize() : this.dir; const sc = mix([1, .915, .78], [1, .50, .22], dusk); if (moon) L.color.setRGB(.5, .64, 1); else L.color.setRGB(sc[0], sc[1], sc[2]);
+    L.intensity = moon ? .62 * sm(.02, .2, -el) * (1 - c * .6) : 7.6 * sm(-.03, .2, el) * (1 - c * .78); this.hemi.intensity = .16 + .16 * nt + .22 * dusk + .25 * c * day; this.hemi.color.setRGB(hor[0] * .5 + .15, hor[1] * .5 + .2, hor[2] * .5 + .3);
     const step = reach / 512, ax = focus.x + ahead.x * reach * .34, az = focus.z + ahead.z * reach * .34, f = new THREE.Vector3(Math.round(ax / step) * step, 0, Math.round(az / step) * step); L.target.position.copy(f); L.position.copy(f).addScaledVector(d, 1400); L.target.updateMatrixWorld();
     L.shadow.intensity = 1 - .45 * this.night; const C = L.shadow.camera; if (Math.abs(C.right - reach) > 1) { C.left = C.bottom = -reach; C.right = C.top = reach; C.near = 200; C.far = 2600; C.updateProjectionMatrix(); L.shadow.normalBias = reach / 1200; L.shadow.radius = 2400 * .034 / (2 * reach); }
-    if (Math.abs(hour - this.lastEnv) > .3 || Math.abs(c - this.lastCloud) > .06) { this.lastEnv = hour; this.lastCloud = c; S.uEnv.value = 0; this.envScene.add(this.dome); const old = this.rt; this.rt = this.pm.fromScene(this.envScene, 0, .1, 200); this.scene.add(this.dome); S.uEnv.value = 1; this.scene.environment = this.rt.texture; this.scene.environmentIntensity = 1; old?.dispose(); }
+    if (Math.abs(hour - this.lastEnv) > .3 || Math.abs(c - this.lastCloud) > .06) { this.lastEnv = hour; this.lastCloud = c; S.uEnv.value = 0; this.envScene.add(this.dome); const old = this.rt; this.rt = this.pm.fromScene(this.envScene, 0, .1, 200); this.scene.add(this.dome); S.uEnv.value = 1; this.scene.environment = this.rt.texture; this.scene.environmentIntensity = .86; old?.dispose(); }
     void this.gl;
   }
 }

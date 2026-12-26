@@ -272,8 +272,8 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
       vec3 T = (e0 * g1.y - e1 * g0.y) / det, B = (e1 * g0.x - e0 * g1.x) / det, V = (vWp - cameraPosition) / seen; float dn = dot(V, N); if (dn > 0.) { N = -N; dn = -dn; } vec2 go = vec2(dot(V, T) / dot(T, T), dot(V, B) / dot(B, B)) * deep / max(.22, -dn); float lod = max(0., .5 * log2(max(dot(g0, g0), dot(g1, g1)) * 262144.)), h0 = 0., q0 = 1., st = 1. / mix(9., 6., -dn), k = st * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uTick, vec2(.06711056, .00583715)))), t0 = 0.;
       for (int i = 0; i < 11; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
       uw = vU + go * k; cut = 1. - .45 * k * smoothstep(0., .02, deep); } }
-  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .62) * vec3(.80, .62, .92); nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); if (L > 13.5 && L < 14.5) diffuseColor.rgb *= vec3(1.10, 1., .87);
-  vec2 F = FINE[int(L)]; if (uFine > .5 && F.y > 0. && seen < 36.) { float k = 1. - smoothstep(17., 36., seen); vec3 q = vec3(uw.x * F.y, -uw.y * F.y, F.x), f = textureGrad(tFineC, q, h0x * F.y, h0y * F.y).rgb; diffuseColor.rgb *= mix(vec3(1.), f * f * 4., k * (F.x > 1.5 && F.x < 2.5 ? .8 : 1.)); nrm.xy += (textureGrad(tFineN, q, h0x * F.y, h0y * F.y).rg - .5) * k * .8; } } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight);
+  uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .45) * vec3(.70, .52, .84); nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); if (L > 13.5 && L < 14.5) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.33))), diffuseColor.rgb, .6) * vec3(.92, .88, .83);
+  vec2 F = FINE[int(L)]; if (uFine > .5 && F.y > 0. && seen < 36.) { float k = 1. - smoothstep(17., 36., seen); vec3 q = vec3(uw.x * F.y, -uw.y * F.y, F.x), f = textureGrad(tFineC, q, h0x * F.y, h0y * F.y).rgb; diffuseColor.rgb *= mix(vec3(1.), f * f * 4., k * (F.x > 1.5 && F.x < 2.5 ? .8 : F.x > .5 && F.x < 1.5 ? .42 : 1.)); nrm.xy += (textureGrad(tFineN, q, h0x * F.y, h0y * F.y).rg - .5) * k * .8; } } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight);
 #ifdef PAINT
   if (L < .5 && uLite < .5 && seen < 190. && (isCab || (vM.y < 84. && vM.w < 1.))) { // lacquer: a clear, sharp mirror over the colour
     #ifdef USE_FOG
@@ -284,6 +284,9 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
 }
 #ifdef USE_BATCHING_COLOR
   diffuseColor.rgb *= vColor.rgb;
+#endif
+#if !defined(PAINT) && !defined(ROOM)
+if (L < 99.) { float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .55, .15))), diffuseColor.rgb, mix(.86, .60, smoothstep(.45, .95, (hi - lo) / max(hi, .01)))) * .94; }   // paint and brick as daylight shows them, not as a paint chart does
 #endif
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .55, .15))) * .5 + .32, uFade);`;
 const NORMAL = /* glsl */`
