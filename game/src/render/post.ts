@@ -15,6 +15,8 @@ export function hdr(gl: THREE.WebGLRenderer): { type: THREE.TextureDataType; for
 }
 /** Offsets of the picture within a pixel, evenly spread however many of them are used. */
 const halton = (i: number, b: number) => { let f = 1, r = 0; for (i++; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
+/** Contact shade looks at least this many dots away. Any closer and a far-off dot is measured against itself: nought divided by nought, which graphics chips round to a number that jumps with every picture (dark blots dancing over distant meadows). */
+export const OWN = '1.3';
 const TONE = /* glsl */`
     vec3 sq(vec3 c) { return c / (1. + max(c.r, max(c.g, c.b))); } vec3 un(vec3 c) { return c / max(1. - max(c.r, max(c.g, c.b)), .002); }
     vec3 yc(vec3 c) { return vec3(dot(c, vec3(.25, .5, .25)), dot(c, vec3(.5, 0., -.5)), dot(c, vec3(-.25, .5, -.25))); } vec3 rgb(vec3 y) { float t = y.x - y.z; return vec3(t + y.y, y.x + y.z, t - y.y); }`;
@@ -34,7 +36,7 @@ export class Post {
       float R = clamp(-p.z * .035, uR, 11.), s = R * uP[1][1] / -p.z * .5, rnd = ign(gl_FragCoord.xy + 5.588238 * uTick), jit = fract(rnd * 7.13 + .37), o = 0.;
       for (int k = 0; k < SLICES; k++) {
         float a = (float(k) + rnd) * 3.1415927 / float(SLICES); vec2 w = vec2(cos(a), sin(a)); vec3 dir = vec3(w, 0.), ort = dir - dot(dir, V) * V, ax = normalize(cross(dir, V)), pn = n - ax * dot(n, ax); float pl = max(length(pn), 1e-4), g = sign(dot(ort, pn)) * acos(clamp(dot(pn, V) / pl, 0., 1.)); vec2 h = vec2(-1.);
-        for (int i = 0; i < 4; i++) { float f = (float(i) + jit) / 4.; f = f * f + .015; vec2 q = vec2(w.x * uP[0][0] / uP[1][1], w.y) * s * f; vec3 e0 = pos(vv + q) - p, e1 = pos(vv - q) - p; float m0 = length(e0), m1 = length(e1); h.x = max(h.x, mix(-1., dot(e0, V) / m0, smoothstep(R * 1.5, R * .4, m0))); h.y = max(h.y, mix(-1., dot(e1, V) / m1, smoothstep(R * 1.5, R * .4, m1))); }
+        for (int i = 0; i < 4; i++) { float f = (float(i) + jit) / 4.; f = f * f + .015; vec2 q = vec2(w.x * uP[0][0] / uP[1][1], w.y) * s * f; q *= max(1., ${OWN} / length(q / uPx)); vec3 e0 = pos(vv + q) - p, e1 = pos(vv - q) - p; float m0 = max(length(e0), 1e-4), m1 = max(length(e1), 1e-4); h.x = max(h.x, mix(-1., dot(e0, V) / m0, smoothstep(R * 1.5, R * .4, m0))); h.y = max(h.y, mix(-1., dot(e1, V) / m1, smoothstep(R * 1.5, R * .4, m1))); }
         float h0 = -acos(clamp(h.y, -1., 1.)), h1 = acos(clamp(h.x, -1., 1.)); h0 = g + max(h0 - g, -1.5707963); h1 = g + min(h1 - g, 1.5707963); float sg = sin(g), cg = cos(g); o += pl * .5 / float(SLICES) * ((cg + 2. * h0 * sg - cos(2. * h0 - g)) + (cg + 2. * h1 * sg - cos(2. * h1 - g))); }
       gl_FragColor = vec4(pow(clamp(o * .5, 0., 1.), 1.25), 0., 0., 1.); }`, { tD: v(null), uPx: v(new THREE.Vector2()), uP: v(new THREE.Matrix4()), uR: v(1.8), uTick: U.uTick }, { defines: { SLICES: 1 } });
   /** Sunlight caught by haze: every pixel's line of sight is walked and asked whether the sun reaches it. */
