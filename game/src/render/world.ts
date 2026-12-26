@@ -18,6 +18,7 @@ import { Traffic } from './traffic';
 import { figureReady, link, loadFigures } from './figures';
 import { hasKit, loadKit } from '../geo/kit';
 import { HomeView } from './home';
+import { Backdrop } from './backdrop';
 import type { Sim } from '../sim/sims';
 import kitUrl from '../assets/kit.bin.gz?url';
 import { Metro } from './metro';
@@ -93,8 +94,14 @@ export class World {
   /** Direction and tilt of the camera in use. */
   get eye(): { yaw: number; tilt: number } { return this.within ? this.home! : this; }
   async furnish() { if (!hasKit('agy1')) await loadKit('art/otthon.bin', true); this.home ??= new HomeView(); this.home.reset(); }
+  private behind: Backdrop | null = null; private wide = new THREE.PerspectiveCamera(150, 1, 1, 3000);
+  /** The street around the home, for the background of the rooms: the town goes on being built up, and one side of the picture is taken with every frame. */
+  private outside(dt: number) {
+    const b = this.g.blds[this.sim!.home], B = this.behind ??= new Backdrop(this.gl); if (!b) return; const D = DEF[b.def], d = D.lot[1] * 4 + 3, x = b.x + Math.sin(b.rot) * d, z = b.z + Math.cos(b.rot) * d, y = Math.max(0, b.y) + 5.5, at = this.wide; at.position.set(x, y, z); at.lookAt(b.x + Math.sin(b.rot) * d * 3, y - 1.5, b.z + Math.cos(b.rot) * d * 3); at.updateMatrixWorld(); this.terrain.update(at.position); this.city.update(dt, this.now, at.position, 6); this.trees.update(at, this.now); this.props.update(at, this.now); if (this.city.loading > 3 && B.map) return;
+    B.want(x, y, z, this.hour, `${b.id}|${this.city.loading > 3}`); const S = this.scene, n = [this.drops, this.ghost, this.routes, this.motes.mesh, this.city.icons, this.terrain.cells] as THREE.Object3D[], v = n.map(o => o.visible); n.forEach(o => { o.visible = false; }); const sm = this.gl.shadowMap, nu = sm.needsUpdate; sm.needsUpdate = false; U.uLite.value = 1; if (B.step(S)) this.home!.back = B.map; U.uLite.value = QUALITY[this.quality].lite; sm.needsUpdate = nu; n.forEach((o, i) => { o.visible = v[i]; });
+  }
   private indoors(dt: number) {
-    const h = this.home!, d = Math.min(1, Math.max(0, (this.hour - 5.2) / 2.2)) * Math.min(1, Math.max(0, (20.4 - this.hour) / 2.4)), day = d * d * (3 - 2 * d); this.now += dt; U.uTime.value = this.now; this.sky.update(this.hour, this.p, 120, new THREE.Vector3(0, 0, -1)); h.update(this.sim!, dt, this.hour, day, this.sky.fog.color, innerWidth / innerHeight, this.scene.environment, this.speed); this.gl.info.reset(); this.clock.begin(); h.render(this.gl, this.post, day); this.clock.end(); this.sn = 99; this.frames++; this.ft += dt; if (this.ft > 1.5) { this.fps = this.frames / this.ft; this.frames = 0; this.ft = 0; }
+    const h = this.home!, d = Math.min(1, Math.max(0, (this.hour - 5.2) / 2.2)) * Math.min(1, Math.max(0, (20.4 - this.hour) / 2.4)), day = d * d * (3 - 2 * d); this.now += dt; U.uTime.value = this.now; this.sky.update(this.hour, this.p, 120, new THREE.Vector3(0, 0, -1)); this.outside(dt); h.update(this.sim!, dt, this.hour, day, this.sky.fog.color, innerWidth / innerHeight, this.scene.environment, this.speed); this.gl.info.reset(); this.clock.begin(); h.render(this.gl, this.post, day); this.clock.end(); this.sn = 99; this.frames++; this.ft += dt; if (this.ft > 1.5) { this.fps = this.frames / this.ft; this.frames = 0; this.ft = 0; }
   }
   // ---- what is in the picture: nobody may come or go there -----------------------------------
   private blind = 0; private fr = new THREE.Frustum(); private pv = new THREE.Matrix4(); private ball = new THREE.Sphere(new THREE.Vector3(), 9); private last = new THREE.Vector3(1e9, 0, 0);

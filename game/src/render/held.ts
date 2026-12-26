@@ -20,7 +20,7 @@ export function grip(m: Mover, k: Look, right: boolean, x: number, y: number, z:
 function lips(m: Mover, k: Look, x: number, y: number, z: number, dx: number, dz: number, size: number, out: THREE.Vector3) { const B = m.m, o = 4 * 12, c = k.k * size, v = (i: number) => (B[o + i * 4 + 1] * 1.538 + B[o + i * 4 + 2] * .118 + B[o + i * 4 + 3]) * c, X = v(0), Y = v(1), Z = v(2); return out.set(x + dz * X + dx * Z, y + Y, z - dx * X + dz * Z); }
 export class Held {
   group = new THREE.Group(); private I: Record<string, THREE.InstancedMesh> = {};
-  constructor(private cap: number) {}
+  constructor(private cap: number, private mat: THREE.Material = painted) {}
   begin() { for (const k in this.I) this.I[k].count = 0; }
   /** `pose` is what they do, `n` a number of their own that picks the colour. */
   put(pose: number, m: Mover & { s?: number }, k: Look, x: number, y: number, z: number, dx: number, dz: number, size: number, n: number, what = THINGS[pose]) {
@@ -32,7 +32,7 @@ export class Held {
     else { N.copy(X); if (pose === DO.eszik) { const l = lips(m, k, x, y, z, dx, dz, size, Q).sub(P), d = l.length(), w = Math.min(1, Math.max(0, (.40 - d) / .14)); A.lerp(l.divideScalar(d), w).normalize(); } P.addScaledVector(A, pose === DO.foz ? .07 : .055); }
     A.normalize(); N.addScaledVector(A, -N.dot(A)).normalize(); X.crossVectors(A, N); M.makeBasis(X, A, N).setPosition(P); I.setMatrixAt(i, M); I.setColorAt(i, COLS[Math.abs(n) % COLS.length]); I.count = i + 1;
   }
-  private lot(what: string) { let I = this.I[what]; if (!I) { I = this.I[what] = new THREE.InstancedMesh(geometry(kit(what)), painted, this.cap); I.count = 0; I.frustumCulled = false; I.castShadow = I.receiveShadow = true; I.setColorAt(0, COLS[0]); this.group.add(I); } return I; }
+  private lot(what: string) { let I = this.I[what]; if (!I) { I = this.I[what] = new THREE.InstancedMesh(geometry(kit(what)), this.mat, this.cap); I.count = 0; I.frustumCulled = false; I.castShadow = I.receiveShadow = true; I.setColorAt(0, COLS[0]); this.group.add(I); } return I; }
   /** Something that lies on a table in front of somebody. */
   lay(what: string, x: number, y: number, z: number, dx: number, dz: number, n: number) { const I = this.lot(what), i = I.count; if (i >= this.cap) return; M.set(-dz, 0, -dx, x, 0, 1, 0, y, dx, 0, -dz, z, 0, 0, 0, 1); I.setMatrixAt(i, M); I.setColorAt(i, COLS[Math.abs(n) % COLS.length]); I.count = i + 1; }
   end() { for (const k in this.I) { const I = this.I[k]; I.visible = I.count > 0; if (I.count) { I.instanceMatrix.needsUpdate = true; I.instanceColor!.needsUpdate = true; } } }

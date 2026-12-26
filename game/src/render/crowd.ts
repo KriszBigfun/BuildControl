@@ -9,7 +9,7 @@ import { DO, Mover } from './rig';
 /** How somebody moves: turn of the step, length of the step, what they are doing (see `DO`) and how far that is taken up. */
 export interface Gait { ph: number; amp: number; pose: number; take: number }
 const wayOf = mover(SKIN, `P = position; vec3 n = vec3(0., 1., 0.); bcSkin(P, n); D = bT(${TINTS + 1}).yzw;`, { tWho: { value: who } });
-interface Lot { way?: THREE.Mesh; mesh: THREE.Mesh<THREE.InstancedBufferGeometry>; row: THREE.InstancedBufferAttribute; n: number; low?: THREE.InstancedBufferGeometry }
+interface Lot { way?: THREE.Mesh; mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>; row: THREE.InstancedBufferAttribute; n: number; low?: THREE.InstancedBufferGeometry }
 const movers = new WeakMap<Gait, Mover & { s?: number; k?: number; /** where they stood in the last picture */ x?: number; y?: number; z?: number; f?: number }>(); let count = 0;
 /** Rows of the table are shared by the town and the photo studio: the studio takes the last one. */
 const near = 170, mid = 2300;
@@ -20,10 +20,10 @@ export const INDOORS = 8;
 
 export class Crowd {
   group = new THREE.Group(); /** The same people, writing how far they have come. */ ways = new THREE.Group(); private lots = new Map<string, Lot>(); private n = 0; private frame = 0; private now = 0; /** how far details reach, 1 is normal */ fine = 1;
-  constructor(private from = 0, private cap = ROWS - 1 - INDOORS) {}
+  constructor(private from = 0, private cap = ROWS - 1 - INDOORS, private mat: THREE.Material = person) {}
   private lot(id: string): Lot | null {
     let l = this.lots.get(id); if (l) return l; const [name, L] = [id.slice(0, -1), +id[id.length - 1]], p = piece(name); if (!p) return null; const cap = L === 2 ? this.cap : Math.min(this.cap, L ? 220 : 64), row = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute, body = /^[mwk]_/.test(name), head = piece(name[0] === 'k' ? 'k1' : name[0] === 'w' ? 'w1' : 'm1') as Piece;
-    const far = () => shape([[p.lod[p.lod.length - 1], p.tile], [head.lod[2], 255]], row), g = body && L === 2 ? far() : shape([[p.lod[Math.min(L, p.lod.length - 1)], p.tile]], row), mesh = new THREE.Mesh(g, person); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = body || (L < 2 && p.lod[0].n > 900); mesh.customDepthMaterial = personShade; mesh.visible = false; l = { mesh, row, n: 0 };
+    const far = () => shape([[p.lod[p.lod.length - 1], p.tile], [head.lod[2], 255]], row), g = body && L === 2 ? far() : shape([[p.lod[Math.min(L, p.lod.length - 1)], p.tile]], row), mesh = new THREE.Mesh(g, this.mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = body || (L < 2 && p.lod[0].n > 900); mesh.customDepthMaterial = personShade; mesh.visible = false; l = { mesh, row, n: 0 };
     if (L < 2 && mesh.castShadow) mesh.userData.low = l.low = body ? far() : shape([[p.lod[2], p.tile]], row); this.group.add(mesh); if (L < 2) { const w = l.way = new THREE.Mesh(g, wayOf); w.frustumCulled = false; this.ways.add(w); } this.lots.set(id, l); return l;
   }
   private add(id: string, row: number) { const l = this.lot(id); if (!l || l.n >= l.row.count) return; (l.row.array as Float32Array)[l.n++] = row; }

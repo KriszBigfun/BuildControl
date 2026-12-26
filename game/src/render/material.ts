@@ -15,6 +15,7 @@ function noiseMap(): THREE.DataTexture {
 export const NOISE = 'vec2 i = floor(p), f = p - i; return textureLod(tNoise, (i + f * f * (3. - 2. * f) + .5) / 256., 0.).r;';
 export const U = {
   tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null }, /** light of headlights seen from above, and where that picture lies: middle, 1 / size, strength */ tBeam: { value: null as THREE.Texture | null }, uBeam: { value: new THREE.Vector4() },
+  /** The room the player is in (roomlight.ts): light from all sides, which lamp is seen from where, the lamps, and the people who stand in their light. */ tRoom: { value: null as THREE.Data3DTexture | null }, tVis: { value: null as THREE.Data3DTexture | null }, uRoomA: { value: new THREE.Vector3() }, uRoomB: { value: new THREE.Vector3(1, 1, 1) }, uRoomN: { value: new THREE.Vector3(2, 2, 2) }, uRoomE: { value: .3 }, uBox: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uLampP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLampC: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uDollA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -9, 0, 0)) }, uDollB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -9, 0, 0)) },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
   /** Whom the camera follows, and 1 while it does: crowns in between open up. */ uWatch: { value: new THREE.Vector4() },
   uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, /** Number of the picture, for noise that changes with each one. */ uTick: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
@@ -62,8 +63,23 @@ uniform sampler2D tNoise;
 float bcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float bcN(vec2 p) { ${NOISE} }
 float bcCloud(vec2 p) { return 1. - uCloudS * smoothstep(.46, .72, bcN(p / 520. + uTime * .009) * .64 + bcN(p / 190. - uTime * .007) * .36); }`;
+/** Indoors: light from the room's own volume, four lamps with soft shadows, and people who take light away from what is behind them. */
+const ROOM = /* glsl */`
+#ifdef ROOM
+uniform highp sampler3D tRoom, tVis; uniform vec3 uRoomA, uRoomB, uRoomN, uBox[3]; uniform float uRoomE; uniform vec4 uLampP[4], uLampC[4], uDollA[4], uDollB[4];
+void bcRoom(vec3 p, vec3 n, out vec3 E, out vec3 way, out vec4 vis) {
+  vec3 h = .5 / uRoomN, q = clamp((p + n * .15 - uRoomA) * uRoomB, h, 1. - h); vis = texture(tVis, q); q.y /= 3.; vec4 r = texture(tRoom, q), g = texture(tRoom, q + vec3(0., 1. / 3., 0.)), b = texture(tRoom, q + vec3(0., 2. / 3., 0.));
+  vec3 a = vec3(r.x, g.x, b.x); E = max(a + vec3(dot(r.yzw, n), dot(g.yzw, n), dot(b.yzw, n)), a * .16) * .94 + uRoomE * .22; way = r.yzw * .3 + g.yzw * .55 + b.yzw * .15; }
+/** How much of a cone of light towards d (its width grows by k with every metre) the people leave. */
+float bcDoll(vec3 p, vec3 d, float k, float far) { float s = 1.;
+  for (int i = 0; i < 4; i++) { vec3 a = uDollA[i].xyz - p, ab = uDollB[i].xyz - uDollA[i].xyz; float R = uDollB[i].w; if (R <= 0. || dot(a + ab * .5, a + ab * .5) > 9.) continue;
+    float e = dot(ab, d), f = dot(ab, ab), g = dot(a, d), h = dot(a, ab), den = max(f - e * e, 1e-4), u = clamp((e * g - h) / den, 0., 1.), t = clamp(g + u * e, 0., far); u = clamp((t * e - h) / f, 0., 1.); t = clamp(g + u * e, 0., far); if (t <= .01) continue;
+    float w = t * k + .02, c = length(a + ab * u - d * t); s *= 1. - uDollA[i].w * clamp((R + w - c) / (2. * w), 0., 1.) * min(1., R * R * 1.6 / (w * w)) * smoothstep(3., 2., length(a + ab * u)); } return s; }
+/** Mirror picture of the room, bent as if the walls stood where they are. */
+vec3 bcMirror(vec3 p, vec3 v, vec3 n, float rough) { vec3 r = normalize(mix(reflect(-v, n), n, rough * rough * rough * rough)), t = max((uBox[0] - p) / r, (uBox[1] - p) / r); float d = min(min(t.x, t.y), t.z); vec3 q = p + r * max(d, .1) - uBox[2]; return textureLod(envMap, normalize(q), roughnessToMip(rough)).rgb; }
+#endif`;
 const HAZE = /* glsl */`
-#ifdef USE_FOG
+#if defined(USE_FOG) && !defined(ROOM)
   { vec3 vd = vWp - cameraPosition; float dl = length(vd), f = 1. - exp(-pow(dl * uHaze, 1.55)); vd /= dl; f *= 1. - .4 * clamp(vWp.y / 420., 0., 1.); float s = max(dot(vd, uSunD), 0.);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + uGlowC * (pow(s, 5.) * .3 + pow(s, 26.) * .3) * (1. - .7 * uShaft), clamp(f, 0., 1.)); }
 #endif`;
@@ -80,14 +96,35 @@ void bcSpecular(const in vec3 radiance, const in vec3 clearcoatRadiance, ${args}
 #define RE_IndirectDiffuse bcDiffuse
 ${matte ? '' : '#define RE_IndirectSpecular bcSpecular'}`; };
 /** Every pixel turns its shadow samples another way; the mean of each block of four hides the grain. The differences are taken outside of loops and branches, as Windows drivers demand. */
-const SHADE = `{ float bcL = 1.; if (receiveShadow && dot(geometryNormal, directLight.direction) > 0.) bcL = $1; vec2 bcO = mod(floor(gl_FragCoord.xy), 2.) - .5; bcL -= dFdx(bcL) * bcO.x; bcL -= dFdy(bcL) * bcO.y; directLight.color *= clamp(bcL, 0., 1.); }`;
+const SHADE = `{ float bcL = 1.;
+#ifdef ROOM
+bcL = 0.;   // what looks away from the sun must not lend its light to the next pixel
+#endif
+ if (receiveShadow && dot(geometryNormal, directLight.direction) > 0.) bcL = $1; vec2 bcO = mod(floor(gl_FragCoord.xy), 2.) - .5; bcL -= dFdx(bcL) * bcO.x; bcL -= dFdy(bcL) * bcO.y; directLight.color *= clamp(bcL, 0., 1.); }`;
+const INSIDE = /* glsl */`
+#ifdef ROOM
+float bcC = 1.; vec3 bcNw = (vec4(normal, 0.) * viewMatrix).xyz, bcV = normalize(cameraPosition - vWp), bcE, bcW; vec4 bcS; bcRoom(vWp, bcNw, bcE, bcW, bcS); float bcO1 = 1.; if (vWp.y > 2.63 || (vWp.y < .2 && max(abs(vWp.x) - 6.01, abs(vWp.z) - 4.21) > 0.)) { bcC = 0.; bcE = vec3(uRoomE * .7); bcS = vec4(0.); }   // where walls are cut open: no sun
+#ifndef SELF
+  { float l = length(bcW); if (l > 1e-4) bcO1 = mix(1., bcDoll(vWp + bcNw * .02, bcW / l, .55, 3.), clamp(1.5 * l / (dot(bcE, vec3(.4)) + 1e-3), .3, .85)); }
+#endif
+for (int i = 0; i < 4; i++) { if (uLampC[i].a <= 0. || bcS[i] <= .004) continue; vec3 to = uLampP[i].xyz - vWp; float d2 = dot(to, to), d = sqrt(d2); to /= d; float c = dot(bcNw, to); if (c <= 0.) continue; float e = bcS[i] * uLampC[i].a / max(d2, .04) * (uLampP[i].w > .5 ? clamp(to.y * 2.2 + .2, .06, 1.) : 1.);
+  #ifndef SELF
+    e *= bcDoll(vWp + bcNw * .02, to, .09, d);
+  #endif
+  vec3 irr = c * e * uLampC[i].rgb; reflectedLight.directDiffuse += irr * BRDF_Lambert(material.diffuseContribution); vec3 lv = normalize((viewMatrix * vec4(to, 0.)).xyz); reflectedLight.directSpecular += irr * BRDF_GGX(lv, normalize(vViewPosition), normal, material); }
+#else
+float bcC = bcCloud(vWp.xz); if (uBeam.w > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * bcBeam(vWp, (vec4(normal, 0.) * viewMatrix).xyz);
+#endif
+`;
 /** Adds cloud shadows and haze to a lit material that has `varying vec3 vWp` and `uTime`. */
 export function air(s: { fragmentShader: string }, matte = false) {
   const sun = 'getDirectionalLightInfo( directionalLight, directLight );', sh = /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/, L = THREE.ShaderChunk.lights_fragment_begin, maps = THREE.ShaderChunk.lights_fragment_maps, rad = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', irr = 'irradiance += getIBLIrradiance( geometryNormal );'; if (!L.includes(sun) || !sh.test(L) || !maps.includes(rad) || !maps.includes(irr)) throw new Error('light chunk changed');
   // surfaces turned away from the sun do not look up its shadow
-  s.fragmentShader = s.fragmentShader.replace('void main() {', AIR + '\nvoid main() {').replace('#include <lights_fragment_begin>', 'float bcC = bcCloud(vWp.xz);\nif (uBeam.w > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * bcBeam(vWp, (vec4(normal, 0.) * viewMatrix).xyz);\n' + L.replace(sun, `${sun} directLight.color *= bcC;`).replace(sh, SHADE)).replace('#include <lights_fragment_maps>', maps.replace(irr, `vec3 bcI = ${irr.slice(14)} irradiance += bcI;`).replace(rad, `vec3 iblRadiance = bcI * RECIPROCAL_PI; if (material.roughness < .5) iblRadiance = ${rad.slice(19)}`)).replace('#include <fog_fragment>', HAZE).replace('#include <lights_physical_pars_fragment>', LIGHT(matte));
+  s.fragmentShader = s.fragmentShader.replace('void main() {', AIR + ROOM + '\nvoid main() {').replace('#include <lights_fragment_begin>', INSIDE + L.replace(sun, `${sun} directLight.color *= bcC;`).replace(sh, SHADE)).replace('#include <lights_fragment_maps>', maps.replace(irr, `\n#ifdef ROOM\nvec3 bcI = bcE * bcO1;\n#else\nvec3 bcI = ${irr.slice(14)}\n#endif\nirradiance += bcI;`).replace(rad, `vec3 iblRadiance = bcI * RECIPROCAL_PI;\n#ifdef ROOM\nif (material.roughness < .62) iblRadiance = mix(bcMirror(vWp, bcV, bcNw, material.roughness) * clamp(dot(bcI, vec3(.4)) / uRoomE, .25, 1.6) * bcO1, iblRadiance, smoothstep(.45, .62, material.roughness));\n#else\nif (material.roughness < .5) iblRadiance = ${rad.slice(19)}\n#endif\n`)).replace('#include <fog_fragment>', HAZE).replace('#include <lights_physical_pars_fragment>', LIGHT(matte));
 }
 export const LAMPN = 1024;
+/** The mean colour of every surface, for the light it hands on. */
+export const MEAN: number[][] = [];
 export const lampMap = new Uint8Array(LAMPN * LAMPN);
 
 async function bitmap(url: string): Promise<{ d: Uint8ClampedArray; w: number; h: number }> {
@@ -112,6 +149,7 @@ export async function loadTextures(aniso: number) {
   const arr = (url: string, srgb: boolean, one = false) => strip(url, LAYERS.length, srgb, one, aniso);
   const [c, n, h] = await Promise.all([arr(colUrl, true), arr(nrUrl, false), arr(hgtUrl, false, true)]); U.tCol.value = c; U.tNr.value = n; U.tHgt.value = h;
   { const d = c.image.data as Uint8Array, w = c.image.width * c.image.height * 4, o = LAYERS.indexOf('grass') * w, s = [0, 0, 0]; let k = 0; for (let i = 0; i < w; i += 28) { for (let j = 0; j < 3; j++) s[j] += (d[o + i + j] / 255) ** 2.2; k++; } U.uGrass.value.setRGB(s[0] / k, s[1] / k, s[2] / k); }   // the mean colour of the lawn, for grass seen from afar
+  { const d = c.image.data as Uint8Array, w = c.image.width * c.image.height * 4; for (let l = 0; l < LAYERS.length; l++) { const q = [0, 0, 0]; let k = 0; for (let i = 0; i < w; i += 412) { for (let j = 0; j < 3; j++) q[j] += (d[l * w + i + j] / 255) ** 2.2; k++; } MEAN[l] = q.map(v => v / k); } }
   const L = new THREE.DataTexture(lampMap, LAMPN, LAMPN, THREE.RedFormat); L.minFilter = L.magFilter = THREE.LinearFilter; L.needsUpdate = true; U.tLamp.value = L;
   signAtlas();
 }
@@ -266,7 +304,12 @@ if (L > .5 && L < 99. && uLite < .5 && seen < 900.) { // weathering: broad tone 
 #endif`;
 const ROUGH = /* glsl */`float roughnessFactor = isCab ? .045 : vM.y / 255.; if (L > .5 && L < 99.) roughnessFactor = nrm.z; if (isWin) roughnessFactor = .06; roughnessFactor = mix(roughnessFactor, roughnessFactor * .35, uWet * clamp(wUp, 0., 1.)); if (uSnow > .01 && !isCab) roughnessFactor = mix(roughnessFactor, .9, uSnow * step(.6, wUp));`;
 const METAL = /* glsl */`float metalnessFactor = isCab ? .12 : isWin ? 0. : vM.z / 255.;`;
-const GLOW = /* glsl */`{ vec3 bcA = diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2. * (.74 + .26 * dot(normal, viewMatrix[1].xyz)); totalEmissiveRadiance += gGlow + bcA / (1. + 1.1 * max(bcA.r, bcA.g)); }`;
+const GLOW = /* glsl */`
+#ifdef ROOM
+totalEmissiveRadiance += gGlow;
+#else
+{ vec3 bcA = diffuseColor.rgb * vec3(1., .67, .36) * lampAt(vWp) * uNight * 2. * (.74 + .26 * dot(normal, viewMatrix[1].xyz)); totalEmissiveRadiance += gGlow + bcA / (1. + 1.1 * max(bcA.r, bcA.g)); }
+#endif`;
 
 export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean } = {}): THREE.MeshStandardMaterial {
   if (o.paint) m.defines = { ...m.defines, PAINT: 1 };
@@ -297,6 +340,8 @@ export function patch(m: THREE.MeshStandardMaterial, o: { paint?: boolean } = {}
 }
 export const solid = patch(new THREE.MeshStandardMaterial({ envMapIntensity: 1 }));
 export const painted = patch(new THREE.MeshStandardMaterial(), { paint: true });
+/** The same material as it looks in a room: `own` for people, who do not stand in their own light. */
+export function indoors<M extends THREE.MeshStandardMaterial>(m: M, own = false): M { const k = m.clone() as M; k.onBeforeCompile = m.onBeforeCompile; const key = m.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? m.onBeforeCompile.toString() : m.customProgramCacheKey(); k.customProgramCacheKey = () => key + (own ? 'R' : 'r'); k.defines = { ...m.defines, ROOM: 1, ...(own ? { SELF: 1 } : {}) }; return k; }
 
 export function geometry(p: Packed): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();

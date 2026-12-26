@@ -74,15 +74,23 @@ precision highp sampler2DArray; uniform sampler2DArray tFig, tFigN, tFigT; unifo
     .replace('#include <map_fragment>', /* glsl */`
 vec3 uL = vec3(vU, vT), tw = vec3(0.), nr = vec3(.5, .5, .78), pc = vC; if (vFar < .5) { tw = smoothstep(.33, .67, texture(tFigT, uL).rgb); nr = texture(tFigN, uL).xyz; pc = texture(tFig, uL).rgb; } vec3 no = 1. - tw; float flesh = tw.r * no.g * no.b, fur = tw.r * no.g * tw.b;
 diffuseColor.rgb = pc * (vec3(no.r * no.g * no.b) + (c1 * flesh + c2 * fur + c3 * no.r * no.g * tw.b + c4 * tw.g * tw.b + c0 * tw.g * no.b) / .2140);
-diffuseColor.rgb = min(diffuseColor.rgb, vec3(.92)) * (1. - .22 * uWet);`)
+
+#ifdef ROOM
+diffuseColor.rgb = min(diffuseColor.rgb, vec3(.92)) * .82;
+#else
+diffuseColor.rgb = min(diffuseColor.rgb, vec3(.92)) * (1. - .22 * uWet);
+#endif
+`)
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(nr.z - .12 * uWet, .06, 1.);')
     .replace('#include <normal_fragment_maps>', /* glsl */`
 if (vFar < .5) { vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vU), s1 = dFdy(vU); vec3 a = cross(q1, normal), b = cross(normal, q0), T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float t = dot(T, T), u = dot(B, B);
   if (t > 0. && u > 0.) { vec2 n = nr.xy * 2. - 1.; normal = normalize(T * inversesqrt(t) * n.x - B * inversesqrt(u) * n.y + normal * sqrt(max(.05, 1. - dot(n, n)))); } }`)
     .replace('#include <emissivemap_fragment>', /* glsl */`
+#ifndef ROOM
 { float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .42, .26) * flesh * rim * .16 * (1. - uNight);   // light that has wandered through the skin
   if (uNight > .01) { vec2 q = vWp.xz / LAMPS + .5; float l = texture2D(tLamp, q).r; if (l > .004) { vec3 to = normalize(vec3((texture2D(tLamp, q + vec2(1.5 / LAMPS, 0.)).r - l) * 9., .75, (texture2D(tLamp, q + vec2(0., 1.5 / LAMPS)).r - l) * 9.)), k = diffuseColor.rgb * vec3(1., .67, .36) * l * exp(-max(0., vWp.y) * .16) * uNight * 2.3 * (.24 + .76 * clamp(dot(normal, (viewMatrix * vec4(to, 0.)).xyz) * .75 + .25, 0., 1.));   // the lamp stands where the pool of light grows
-    totalEmissiveRadiance += k / (1. + 1.1 * max(k.r, k.g)); } } }`.replaceAll('LAMPS', (HALF * 2).toFixed(1)));
+    totalEmissiveRadiance += k / (1. + 1.1 * max(k.r, k.g)); } } }
+#endif`.replaceAll('LAMPS', (HALF * 2).toFixed(1)));
   air(s);
 };
 export const personShade = new THREE.MeshDepthMaterial(); personShade.onBeforeCompile = s => { Object.assign(s.uniforms, { tWho: F.tWho }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + SKIN).replace('#include <begin_vertex>', 'vec3 transformed = position, bN = vec3(0., 1., 0.); bcSkin(transformed, bN);'); };
