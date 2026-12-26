@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Flow } from '../src/render/flow';
 import { onCurve, type Conn, type Control } from '../src/sim/junction';
 import { SAMPLE, town } from '../src/sim/demo';
+import { MODELS } from '../src/render/vehicles';
 import { Game } from '../src/sim/game';
 import { lay, rng, show, touch, watch } from './traffic';
 
@@ -26,4 +27,13 @@ it('cars that turn into the same lane from two sides wait for each other where t
     n++; const s = Math.max(J.merge(c, d, r), J.hit(c, d)!.a0 - .3); if (s < 1) continue; const box = (q: Conn, at: number) => { const [x, , z, dx, dz] = onCurve(q, at); return { x, z, dx, dz, f: 1.9, r: 1.9, w: .78 }; };
     const a = box(c, Math.max(0, s - 2.1)), b = box(d, Math.min(d.len, r + 2.1)); if (touch(a, b)) bad.push(`${J.n.id} ${c.from}>${c.to} × ${d.from}, r ${r.toFixed(1)} s ${s.toFixed(1)}`); } }
   expect(n).toBeGreaterThan(100); expect(bad).toEqual([]);
+}, 60000);
+
+it.each([['lakoutca', 'lakoutca', 'szolo'], ['lakoutca', 'lakoutca', 'csuklos'], ['gyujto', 'lakoutca', 'szolo'], ['negy', 'gyujto', 'csuklos']])('buses that turn, or turn back, leave the people on the pavement alone (%s, %s, %s)', (A, B, id) => {
+  const g = grid(A, B), r = rng(11), N = g.net; N.settle(); const E = [...N.all()].filter(e => e.len > 60);
+  const feed = (F: Flow) => {
+    if (F.people.L.length < 160) { const e = E[Math.floor(r() * E.length)], path: [number, boolean][] = [[e.id, r() < .5]]; for (let k = 0; k < 4; k++) { const [i, f] = path[path.length - 1], n = N.nodes[f ? N.edges[i]!.b : N.edges[i]!.a]!, X = n.e.filter(q => q !== i); if (!X.length) break; const q = X[Math.floor(r() * X.length)]; path.push([q, N.edges[q]!.a === n.id]); } F.people.add(path, e.len * r(), 30, false); }
+    if (F.veh.length < 22) { const e = E[Math.floor(r() * E.length)], path: [number, boolean][] = [[e.id, r() < .5]]; F.wander(path, 1); const l = path[path.length - 1]; path.push([l[0], !l[1]]); F.wander(path, 1); const n = F.veh.length, z = path[path.length - 1]; F.spawn({ mode: 'teher', path, s0: e.len * .4, s1: N.edges[z[0]]!.len * .5 }); const v = F.veh[n]; if (v) v.m = MODELS[id]; }
+  };
+  const w = watch(g, 90, 3, { feed }); expect([...w.crash.values()].filter(c => c.includes('ember'))).toEqual([]); expect(w.stuck).toBe(0); expect(w.moving).toBeGreaterThan(.4);
 }, 60000);

@@ -24,7 +24,7 @@ export interface Bay { /** Kerbside space that has to be empty for driving out. 
 const zone = (c: Curve, back: number, on: number): [number, number][] => { const o: [number, number][] = []; for (let s = -back; s <= c.len + on; s += .9) { const p = onCurve(c, s), d = s < 0 ? s : s > c.len ? s - c.len : 0; o.push([p[0] + p[3] * d, p[2] + p[4] * d]); } return o; };
 export interface Veh {
   /** The rider of a bicycle and the turn of the pedals. */ look?: Look; ph?: number; gait?: { ph: number; amp: number; pose: number; take: number };  /** Why it waits at a junction. */ why?: 'lámpa' | 'stop' | 'tele' | 'más' | 'elsőbbség' | 'gyalogos'; id: number; m: Model; col: number; kind: string; path: [number, boolean][]; o: number; v: number; T: Track[]; G: Track[]; next?: Plan; goal: number; age: number; wait: number; hold: number; halt: boolean; full: boolean; lat: number; grow: number; dead?: boolean; out?: boolean; fade?: boolean;
-  lc?: { x0: number; o0: number; o1: number }; bay?: Bay; pull?: 'ki' | 'be' | 'all'; since: number; calm: number; line?: number; leg: number; bus?: boolean; /** What it is waiting for: another vehicle, or 0 for people and rules. */ by: number; flip?: boolean; u: number; end: number;
+  lc?: { x0: number; o0: number; o1: number }; bay?: Bay; /** Places on the pavement a long vehicle reaches while it turns, and until when people have to keep out of them. */ sweep?: { Z: [number, number][]; till: number }; pull?: 'ki' | 'be' | 'all'; since: number; calm: number; line?: number; leg: number; bus?: boolean; /** What it is waiting for: another vehicle, or 0 for people and rules. */ by: number; flip?: boolean; u: number; end: number;
   X: number; Y: number; Z: number; dx: number; dz: number; pitch: number;
 }
 type Pose = [number, number, number, number, number];
@@ -52,7 +52,7 @@ export class Flow {
   rear(t: Track) { return t.fix ? t.fix[0] : t.v.o - t.z - t.v.m.rear; }
   front(t: Track) { return t.fix ? t.fix[1] : t.v.o - t.z + t.v.m.front; }
   private put(t: Track) { const L = this.lanes.get(t.key); t.in = true; if (!L) { this.lanes.set(t.key, [t]); return; } const r = this.rear(t); let i = L.length; while (i > 0 && this.rear(L[i - 1]) < r) i--; L.splice(i, 0, t); }
-  private drop(t: Track) { if (t.conn) { const B = this.box.get(t.node), i = B ? B.indexOf(t) : -1; if (i >= 0) B!.splice(i, 1); if (B && !B.length) this.box.delete(t.node); } else if (t.in) { const L = this.lanes.get(t.key), i = L ? L.indexOf(t) : -1; if (i >= 0) L!.splice(i, 1); if (L && !L.length) this.lanes.delete(t.key); t.in = false; } }
+  private drop(t: Track) { if (t.conn) { t.v.sweep = undefined; const B = this.box.get(t.node), i = B ? B.indexOf(t) : -1; if (i >= 0) B!.splice(i, 1); if (B && !B.length) this.box.delete(t.node); } else if (t.in) { const L = this.lanes.get(t.key), i = L ? L.indexOf(t) : -1; if (i >= 0) L!.splice(i, 1); if (L && !L.length) this.lanes.delete(t.key); t.in = false; } }
   /** Gives the space at the kerb back, and the one in front that was kept clear. */
   /** Gives the parking space back, once: by the second time somebody else may have it. */
   private unbay(v: Veh) { const b = v.bay; if (!b) return; if (b.slot) this.taken.delete(b.slot); if (b.held) this.taken.delete(b.held); b.slot = b.held = undefined; }
@@ -107,8 +107,20 @@ export class Flow {
     }
     // people on foot
     v.why = 'gyalogos'; if (v.kind !== 'bringa' || D > -.4) { const body = (m.front + m.rear) / spd, arr = (D + A.hold) / spd + body, off = arr + c.len / spd; if (A.cross && this.people.near(this.zkey(t.e, t.f, 1), t.l!.x, m.half, arr + .6)) return false; if (B.cross && this.people.near(this.zkey(e2, f2, 0), p.l.x, m.half, off + .4)) return false; if (!lamp && !train && v.kind !== 'villamos' && v.hold < 9 && stop < D + .5 && ((A.cross && this.people.wants(this.zkey(t.e, t.f, 1))) || (B.cross && this.people.wants(this.zkey(e2, f2, 0))))) return false; }
+    const over = this.over(c, J, m); if (over.length) { if (v.hold > 3 || !this.people.coming(over)) v.sweep = { Z: over, till: this.now + .5 }; if (this.people.coming(over) && v.hold < 45) return false; v.sweep = { Z: over, till: 1e9 }; }   // those who stand there may go on, nobody new steps in
     const ct: Track = { v, z: t.z + t.b, a: 0, b: c.len, out: c.len, key: -1, e: -1, f: true, k: t.k, c, conn: c, node: J.n.id, J, seq: this.seq++, in: true }; nt.z = ct.z + c.len - nt.a; v.T.push(ct, nt); if (In.length) In.push(ct); else this.box.set(J.n.id, [ct]); v.next = undefined; v.hold = 0; v.halt = false; v.why = undefined; return true;
   }
+  private reach = new Map<string, [number, number][]>(); private bare = new WeakMap<Junction, [number, number, number][]>();
+  /** Where the body of a long vehicle comes over the kerb on its way across a junction: the nose swings out, the middle cuts the corner. On the crossings of its own two roads the lane itself is looked after elsewhere, unless it turns back and sweeps right across. */
+  private over(c: Conn, J: Junction, m: Model): [number, number][] {
+    if (m.len < 7 || c.kind === 'k' || c.kind === 't' || J.arms.length < 2) return []; const id = `${c.id}|${m.id}`, got = this.reach.get(id); if (got) return got; let W = this.bare.get(J); if (!W) this.bare.set(J, W = this.people.kerbs(J));
+    const at = (s: number) => { const p = onCurve(c, Math.min(c.len, Math.max(0, s))), o = s < 0 ? s : s > c.len ? s - c.len : 0; return [p[0] + p[3] * o, p[2] + p[4] * o]; }, on = new Set<[number, number, number]>(), G = m.gap.length ? m.gap : [0], Q = c.n * 6, P = c.P, own = (w: [number, number, number]) => c.a !== c.b && (w[2] === c.a ? Math.abs((w[0] - P[0]) * P[4] - (w[1] - P[2]) * P[3]) : w[2] === c.b ? Math.abs((w[0] - P[Q]) * P[Q + 4] - (w[1] - P[Q + 2]) * P[Q + 3]) : 9) < m.half + .6;
+    for (let s = -m.front; s < c.len + m.rear; s += .5) G.forEach((g, i) => { const a = at(s - g + 3), b = at(s - g - 3), l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, dx = (a[0] - b[0]) / l, dz = (a[1] - b[1]) / l, X = (a[0] + b[0]) / 2, Z = (a[1] + b[1]) / 2, f = i ? 3.6 : m.front, r = i < G.length - 1 ? 3.6 : m.rear - g; for (const w of W) { if (own(w)) continue; const x = w[0] - X, z = w[1] - Z, u = x * dx + z * dz; if (u < f + .3 && u > -r - .3 && Math.abs(x * dz - z * dx) < m.half + .3) on.add(w); } });
+    const Z = [...on].map(([x, z]): [number, number] => [x, z]); this.reach.set(id, Z); return Z;
+  }
+  /** Vehicles whose way leads over the pavement just now, with the places people keep out of, their half width, and whether they are still waiting for them to be free. */
+  *wide(): Generator<[Veh, [number, number][], number, boolean]> { for (const v of this.yards) if (v.T.length && v.bay?.zone.length) yield [v, v.bay.zone, v.m.half, false]; for (const v of this.sweeps) yield [v, v.sweep!.Z, .1, v.sweep!.till < 1e8]; }
+  private sweeps: Veh[] = [];
   /** A roundabout takes in only as many as can keep moving round. */
   private crowded(e: number): boolean { const r = this.g.net.ring(e); if (!r) return false; const T = this.type(e), L = this.lanesFor('auto', T, true), S = new Set<number>(); for (const id of r.edges) { for (const l of L) for (const t of this.lanes.get(laneKey(id, l.strip, true)) ?? []) S.add(t.v.id); for (const t of this.box.get(this.g.net.edges[id]!.a) ?? []) S.add(t.v.id); } return S.size >= Math.max(3, Math.floor(r.r * 2 * Math.PI / 11) * L.length); }
   /** Crossing at the beginning (0) or the end (1) of a road as it is driven along. */
@@ -267,7 +279,7 @@ export class Flow {
   netChanged() {
     const N = this.g.net, sig = new Map<number, string>(); this.L.clear(); for (const e of N.all()) sig.set(e.id, `${e.t}|${e.len.toFixed(1)}|${e.cutA.toFixed(1)}|${e.cutB.toFixed(1)}|${N.type(e).spec}|${e.a}`); const bad = (id: number) => id >= 0 && this.sig.get(id) !== sig.get(id);
     for (const v of this.veh) { v.next = undefined; if (v.T.some(t => bad(t.e) || (t.conn && !N.nodes[t.node])) || (v.pull && v.path[0] && bad(v.path[0][0]))) { this.strip(v); v.dead = true; continue; } if (v.path.some(([id]) => !N.edges[id])) { if (v.line !== undefined || !v.T.length) { this.strip(v); v.dead = true; continue; } const t = [...v.T].reverse().find(q => q.l); if (!t) { this.strip(v); v.dead = true; continue; } v.path = [[t.e, t.f]]; t.k = 0; this.wander(v.path, 6, v.kind); const [e, f] = v.path[v.path.length - 1]; v.goal = N.edges[e]!.len * (f ? .7 : .3); } }
-    this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); this.people.netChanged(bad); this.sig = sig; this.block.clear(); const seen = new Set<number>(); let b = 0; const one = (e: Edge) => N.type(e).strips.some(s => s.k === 'k' && !s.dir); for (const e of N.all()) if (one(e) && !seen.has(e.id)) { const Q = [e]; seen.add(e.id); b++; while (Q.length) { const q = Q.pop()!; this.block.set(q.id, b); for (const n of [q.a, q.b]) for (const i of N.nodes[n]!.e) { const w = N.edges[i]!; if (!seen.has(i) && one(w)) { seen.add(i); Q.push(w); } } } }
+    this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); this.people.netChanged(bad); this.reach.clear(); this.sig = sig; this.block.clear(); const seen = new Set<number>(); let b = 0; const one = (e: Edge) => N.type(e).strips.some(s => s.k === 'k' && !s.dir); for (const e of N.all()) if (one(e) && !seen.has(e.id)) { const Q = [e]; seen.add(e.id); b++; while (Q.length) { const q = Q.pop()!; this.block.set(q.id, b); for (const n of [q.a, q.b]) for (const i of N.nodes[n]!.e) { const w = N.edges[i]!; if (!seen.has(i) && one(w)) { seen.add(i); Q.push(w); } } } }
   }
   /** Is the crossing at the end of a road clear, and will it stay so for someone starting now? */
   mayCross(id: number, atB: boolean, zc: number): boolean {
@@ -300,7 +312,7 @@ export class Flow {
   }
 
   step(dt: number) {
-    this.now += dt; this.thin(); this.fill(); this.people.step(dt); for (const v of this.veh) if (v.line !== undefined && !v.path.length) this.glide(v, dt); else this.drive(v, dt); if (this.veh.some(v => v.dead)) { for (const v of this.veh) if (v.dead) { this.strip(v); this.unbay(v); } this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); }
+    this.now += dt; this.thin(); this.fill(); this.sweeps = this.veh.filter(v => v.sweep && !v.dead && !v.out && (v.sweep.till > this.now || (v.sweep = undefined))); this.people.step(dt); for (const v of this.veh) if (v.line !== undefined && !v.path.length) this.glide(v, dt); else this.drive(v, dt); if (this.veh.some(v => v.dead)) { for (const v of this.veh) if (v.dead) { this.strip(v); this.unbay(v); } this.veh = this.veh.filter(v => !v.dead); this.yards = this.yards.filter(v => !v.dead); }
   }
 }
 const hash = (n: number) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
