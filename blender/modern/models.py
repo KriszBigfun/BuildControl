@@ -100,7 +100,33 @@ def solar(p):
 def dish(p): p.cyl((0, 0, 0), (0, 0, .9), .035, 'steel_dark', n=8); p.at(0, -.1, .95, rx=60, fn=lambda: (p.loft([[(r * math.cos(2 * PI * k / 16), r * math.sin(2 * PI * k / 16), z) for k in range(16)] for r, z in ((.05, 0), (.28, .05), (.45, .16), (.46, .17), (.28, .075), (.05, .03))], 'roofwhite', angle=60), p.cyl((0, 0, .02), (0, 0, .4), .012, 'steel', n=5)))
 @model('door')
 def door(p):
-    p.box(-.56, -.03, 0, .56, .05, 2.28, 'roofwhite', .015); p.box(-.47, -.05, .02, .47, .0, 2.16, 'paint', .012); [p.box(-.33, -.062, z0, .33, -.045, z1, 'paint', .02) for z0, z1 in ((.18, .85), (.98, 1.4))]; p.box(-.33, -.058, 1.52, .33, -.045, 2.0, 'carglass', .01); p.cyl((.36, -.05, 1.04), (.36, -.12, 1.04), .018, 'chrome', n=8); p.box(.24, -.13, 1.025, .375, -.11, 1.055, 'chrome', .008); p.box(-.75, -.62, -.12, .75, .02, 0, 'concrete#d9d5cc', .025)
+    """Frame and step of a house door; the leaf is a piece of its own and swings on its hinge."""
+    for s in (-1, 1): p.box(s * .515 - .045, -.03, 0, s * .515 + .045, .14, 2.28, 'roofwhite', .012)
+    p.box(-.56, -.03, 2.17, .56, .14, 2.28, 'roofwhite', .012); p.box(-.47, -.02, -.01, .47, .14, .02, 'steel', 0); p.box(-.75, -.62, -.12, .75, .02, 0, 'concrete#d9d5cc', .025)
+@model('leaf')
+def leaf(p):
+    """Hinge at x = 0, .94 wide; handles on both sides."""
+    p.box(.005, -.05, .02, .935, .0, 2.165, 'paint', .012); [p.box(.14, y, z0, .80, y + .017, z1, 'paint', .02) for z0, z1 in ((.18, .85), (.98, 1.4)) for y in (-.062, -.005)]; [p.box(.14, y, 1.52, .80, y + .013, 2.0, 'carglass', .01) for y in (-.058, -.005)]
+    for s, y in ((-1, -.05), (1, 0)): p.cyl((.83, y, 1.04), (.83, y + s * .07, 1.04), .018, 'chrome', n=8); p.box(.71, y + s * .07 - .01, 1.025, .845, y + s * .07 + .01, 1.055, 'chrome', .008)
+def hallway(p, w, h, floor, wall, back, lamp):
+    """A room seen through an opening of half width w, drawn as a flat picture: floor, walls and ceiling run to a smaller far wall."""
+    a, b, c = w * .52, h * .20, h * .80; y = -.008
+    p.quad([(-w, y, .01), (w, y, .01), (a, y, b), (-a, y, b)], floor); p.quad([(-a, y, c), (a, y, c), (w, y, h), (-w, y, h)], '#d8d5cd'); p.quad([(-w, y, .01), (-a, y, b), (-a, y, c), (-w, y, h)], wall); p.quad([(a, y, b), (w, y, .01), (w, y, h), (a, y, c)], wall); p.quad([(-a, y, b), (a, y, b), (a, y, c), (-a, y, c)], back)
+    for k in (0, 1): t = .25 + k * .42; q = w * (1 - .48 * t); z = h - (h - c) * t; p.quad([(-q * .42, y - .003, z - h * .022), (q * .42, y - .003, z - h * .022), (q * .45, y - .003, z + h * .012), (-q * .45, y - .003, z + h * .012)], lamp)
+@model('hall')
+def hall(p): hallway(p, .47, 2.17, 'wood', '#8d8577', '#5e5a55', 'glow_warm')
+@model('gdoor')
+def gdoor(p):
+    """Glass entrance 2.4 wide with two leaves that slide apart; stands proud of the wall and closes whatever is behind it."""
+    for s in (-1, 1): p.box(s * 1.17 - .04, -.14, 0, s * 1.17 + .04, .5, 2.46, 'graphite', .008); p.box(s * .60 - .025, -.13, 0, s * .60 + .025, .0, 2.24, 'graphite', .006); q = sorted((s * .625, s * 1.13)); p.box(q[0], -.09, .04, q[1], -.07, 2.22, 'glass', 0); p.box(q[0], -.10, 0, q[1], -.06, .05, 'graphite', 0)
+    p.box(-1.21, -.16, 2.24, 1.21, .5, 2.48, 'graphite', .012); p.box(-1.16, -.165, 2.30, 1.16, -.155, 2.33, 'strip', 0); p.box(-1.13, -.42, -.10, 1.13, .1, .012, 'rubber', 0); p.at(0, 0, 0, fn=lambda: hallway(p, 1.13, 2.24, '#a9a49a', '#8f959a', '#6b7378', 'glow_warm'))
+@model('gleaf')
+def gleaf(p):
+    """One sliding leaf, .60 wide, its middle at x = 0."""
+    p.box(-.30, -.055, .03, .30, -.035, 2.22, 'glass', 0)
+    for x in (-.285, .285): p.box(x - .018, -.065, .02, x + .018, -.025, 2.23, 'steel', .004)
+    for z in (.02, 2.17): p.box(-.30, -.065, z, .30, -.025, z + .06, 'steel', .004)
+    if not p.lod: p.box(-.27, -.068, 1.02, .27, -.062, 1.06, 'roofwhite', 0)
 @model('chimney')
 def chimney(p): p.box(-.38, -.38, 0, .38, .38, 1.0, 'brick_red', .02); p.box(-.46, -.46, 1.0, .46, .46, 1.12, 'concrete#d9d5cc', .025); [p.cyl((x, 0, 1.1), (x, 0, 1.45), .10, '#b5613f', r1=.115, n=10) for x in (-.18, .18)]
 @model('hedge')

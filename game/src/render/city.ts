@@ -1,7 +1,7 @@
 // Buildings and roads on the map: variant cache, level of detail, construction, lights, smoke, warning icons.
 import * as THREE from 'three';
 import { construct, DEF, type Params } from '../data/buildings';
-import { LAYERS, srgb, type Geo, type Light, type Packed, type Prop, type Spot } from '../geo/geo';
+import { srgb, type Geo, type Light, type Packed, type Prop, type Spot } from '../geo/geo';
 import type { Bld, Game, Problem } from '../sim/game';
 import { HALF } from '../sim/map';
 import type { Rect } from '../sim/land';
@@ -10,16 +10,16 @@ import { Batch, LAMPN, lampMap, U } from './material';
 import { Props } from './props';
 import { edgeMesh, foundation, nodeMesh } from './roadmesh';
 import type { Trees } from './trees';
+import { chartOf, Doors, type Chart, type Entry, type Layout } from './ways';
 
-interface Var { key: string; geo: [number, number]; refs: number; lights: Light[]; trees: Spot[]; props: Prop[]; done?: boolean; smoke: [number, number, number][]; top: number; roof?: { w: number; h: number; y: Float32Array; in: Uint8Array } }
+interface Var { key: string; geo: [number, number]; refs: number; lights: Light[]; trees: Spot[]; props: Prop[]; done?: boolean; smoke: [number, number, number][]; top: number; plan?: Layout }
 interface View { id: number; key: string; def: string; look: Partial<Params>; seed: number; inst: number; lod: number; x: number; y: number; z: number; rot: number; rise: number; owned: boolean; dim: number; bare?: boolean }
 const SEEDS = 4;
 
 const C1 = new THREE.Color(), hash = (a: number, b: number) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
 /** Sun and rain leave no two houses quite the same colour. */
 const weather = (x: number, z: number) => { const x0 = Math.round(x), z0 = Math.round(z), l = .93 + hash(x0, z0) * .13, w = (hash(z0, x0) - .5) * .05; return C1.setRGB(l + w, l, l - w); };
-/** Ground that is no paving. */
-const SOFT = new Set(['grass', 'crops', 'bark', 'sand'].map(n => LAYERS.indexOf(n)));
+const CAR = new Set(['hatch', 'sedan', 'suv', 'city', 'kombi', 'mpv', 'coupe', 'pickup', 'oldie', 'van']);
 export class City {
   private fresh = false; group = new THREE.Group(); private bat = new Batch(1200, 900_000, 1_400_000); private road = new Batch(900, 500_000, 700_000); private vars = new Map<string, Var>(); private views = new Map<number, View>(); private queue = new Set<number>(); private roads = new Map<string, { geo: number; inst: number; lights: Light[] }>(); private lampDirty = true; private lampT = 0; private lodT = 0;
   near = 330; g!: Game; selected = 0; private smoke: THREE.Points; private smokeDirty = true; icons: THREE.Points; private iconT = 0; private ident = new THREE.Matrix4(); rotors!: THREE.InstancedMesh; private outer: THREE.Mesh | null = null; loading = 0; private netQ = new Set<string>();
@@ -31,7 +31,7 @@ export class City {
     this.icons.frustumCulled = false; this.icons.renderOrder = 9; this.group.add(this.smoke, this.icons);
   }
   setGame(g: Game) {
-    this.g = g; this.fresh = true; this.props.clear(); for (const v of this.views.values()) this.drop(v); this.views.clear(); this.queue.clear(); for (const [k, r] of this.roads) { this.road.drop(r.geo); this.trees.set(k, null); } this.roads.clear(); this.netQ.clear();
+    this.g = g; this.fresh = true; this.props.clear(); this.doors.clear(); this.posed.clear(); for (const v of this.views.values()) this.drop(v); this.views.clear(); this.queue.clear(); for (const [k, r] of this.roads) { this.road.drop(r.geo); this.trees.set(k, null); } this.roads.clear(); this.netQ.clear();
     this.emitters(); this.selected = 0; for (const b of g.all()) this.see(b, true); for (const e of g.net.all()) this.netQ.add('e' + e.id); for (const n of g.net.allNodes()) this.netQ.add('n' + n.id); this.extend(); this.lampDirty = true;
   }
   /** Motorway and railway running on beyond the edge of the map. */
@@ -66,20 +66,24 @@ export class City {
   private unref(key: string) { const v = this.vars.get(key); if (v && --v.refs <= 0) { for (const g of v.geo) if (g >= 0) this.bat.drop(g); this.vars.delete(key); } }
   private swap(o: View, key: string) { const old = o.key; o.key = key; this.ref(key).refs++; o.lod = -1; this.old.push([old, o.id]); }
   private old: [string, number][] = [];
-  gone(id: number) { const v = this.views.get(id); if (!v) return; this.drop(v); this.views.delete(id); this.netQ.add('f' + id); this.queue.delete(id); this.trees.touch(v.x, v.z, 30); this.lampDirty = this.smokeDirty = true; if (this.selected === id) this.selected = 0; }
+  gone(id: number) { const v = this.views.get(id); if (!v) return; this.drop(v); this.views.delete(id); this.doors.forget(id); this.netQ.add('f' + id); this.queue.delete(id); this.trees.touch(v.x, v.z, 30); this.lampDirty = this.smokeDirty = true; if (this.selected === id) this.selected = 0; }
   private drop(v: View) { if (v.inst >= 0) this.bat.mesh.deleteInstance(v.inst); v.inst = -1; this.trees.set('b' + v.id, null); this.props.set('b' + v.id, null); for (const [k, id] of this.old) if (id === v.id) this.unref(k); this.old = this.old.filter(q => q[1] !== v.id); this.unref(v.key); }
   private make(v: View, lod: number): Var {
     const r = this.ref(v.key); if (r.geo[lod] < 0) { const g = construct(DEF[v.def], v.look, v.seed, lod), p = g.finish(); r.geo[lod] = this.bat.add(p); if (!r.done) { r.done = true; r.props = g.props; r.trees = g.trees; r.lights = g.lights; r.smoke = g.smoke; } let t = 4; for (let i = 1; i < p.pos.length; i += 3) if (p.pos[i] > t) t = p.pos[i]; r.top = t; } return r;
   }
   /** The building on a plot seen from above in half metre squares: how high it reaches, and where its walls and rooms are. */
-  private chart(x: number, z: number): [NonNullable<Var['roof']>, number, View] | null {
+  private chart(x: number, z: number): [Chart, number, View] | null {
     const id = this.g.net.houseAt(x, z), v = id ? this.views.get(id) : undefined; if (!v) return null; const r = this.vars.get(v.key); if (!r) return null;
-    if (!r.roof) { const P = construct(DEF[v.def], v.look, v.seed, 1).finish(), l = DEF[v.def].lot, w = l[0] * 16 + 8, h = l[1] * 16 + 8, R = r.roof = { w, h, y: new Float32Array(w * h), in: new Uint8Array(w * h) };
-      for (let i = 0; i < P.idx.length; i += 3) { const [a, b, c] = [P.idx[i] * 3, P.idx[i + 1] * 3, P.idx[i + 2] * 3], q = P.pos, top = Math.max(q[a + 1], q[b + 1], q[c + 1]), slab = top < .4 && top > .004 && P.nor[a + 1] > 100 && !SOFT.has(P.aM[a / 3 * 4]); if (top < .5 && !slab) continue; const n = Math.min(160, Math.ceil(Math.max(Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1], q[b + 2] - q[a + 2]), Math.hypot(q[c] - q[a], q[c + 1] - q[a + 1], q[c + 2] - q[a + 2]), Math.hypot(q[c] - q[b], q[c + 1] - q[b + 1], q[c + 2] - q[b + 2])) / .45) + 1);
-        for (let s = 0; s <= n; s++) for (let t = 0; t <= n - s; t++) { const u = s / n, k = t / n, o = 1 - u - k, X = Math.floor((q[a] * o + q[b] * u + q[c] * k) * 2 + w / 2), Z = Math.floor((q[a + 2] * o + q[b + 2] * u + q[c + 2] * k) * 2 + h / 2), y = q[a + 1] * o + q[b + 1] * u + q[c + 1] * k, m = Z * w + X; if (X < 0 || Z < 0 || X >= w || Z >= h) continue; if (slab) { if (!R.in[m]) R.in[m] = 3; continue; } if (y > 1.9 && y > R.y[m]) R.y[m] = y; if (y > .45 && y < 1.9) R.in[m] = 1; } }
-      const seen = new Uint8Array(w * h), Q: number[] = []; for (let i = 0; i < w; i++) Q.push(i, (h - 1) * w + i); for (let i = 0; i < h; i++) Q.push(i * w, i * w + w - 1); while (Q.length) { const m = Q.pop()!; if (seen[m] || R.in[m] === 1) continue; seen[m] = 1; const X = m % w; if (X) Q.push(m - 1); if (X < w - 1) Q.push(m + 1); if (m >= w) Q.push(m - w); if (m < w * (h - 1)) Q.push(m + w); } for (let m = 0; m < seen.length; m++) if (!seen[m] && R.in[m] !== 1) R.in[m] = 2; }
-    const R = r.roof, c = Math.cos(v.rot), s = Math.sin(v.rot), dx = x - v.x, dz = z - v.z, X = Math.floor((dx * c - dz * s) * 2 + R.w / 2), Z = Math.floor((dx * s + dz * c) * 2 + R.h / 2); return X < 0 || Z < 0 || X >= R.w || Z >= R.h ? null : [R, Z * R.w + X, v];
+    const R = this.plan(v, r).chart, c = Math.cos(v.rot), s = Math.sin(v.rot), dx = x - v.x, dz = z - v.z, X = Math.floor((dx * c - dz * s) * 2 + R.w / 2), Z = Math.floor((dx * s + dz * c) * 2 + R.h / 2); return X < 0 || Z < 0 || X >= R.w || Z >= R.h ? null : [R, Z * R.w + X, v];
   }
+  /** The furniture of a plot. Cars get a name, because they may drive off. */
+  private lay(v: View, r: Var) { const L = Props.move(r.props, v.x, v.y, v.z, v.rot); L.forEach((p, i) => { if (CAR.has(p.n)) p.id = `b${v.id}:${i}`; }); return L; }
+  private plan(v: View, r: Var): Layout { if (!r.plan) { const g = construct(DEF[v.def], v.look, v.seed, 1); r.plan = { chart: chartOf(g.finish(), DEF[v.def].lot), props: r.done ? r.props : g.props, trees: r.done ? r.trees : g.trees }; } return r.plan; }
+  // ---- doors --------------------------------------------------------------------------
+  doors = new Doors(() => this.g, id => { const v = this.views.get(id), b = this.g.blds[id]; return v && b && b.built >= 1 && v.rise >= 1 && !b.dead && this.vars.get(v.key)?.done ? v : null; }, p => this.plan(p as View, this.vars.get(p.key)!));
+  /** Moves the leaves of the doors that are being used. */
+  swing(G: Iterable<Entry>) { const on = new Set<string>(); for (const e of G) { const v = this.views.get(e.b), d = v && this.vars.get(v.key)?.plan?.doors?.[e.n]; if (!d) continue; on.add(e.id); const P = this.props.of('b' + e.b), a = e.open * e.open * (3 - 2 * e.open); d.parts.forEach((i, k) => { if (P[i]) this.props.pose(P[i], d.kind === 'leaf' ? { r: d.in ? a * 1.72 : -a * 1.85, x: 0, up: 0 } : d.kind === 'slide' ? { r: 0, x: (k ? 1 : -1) * a * .53, up: 0 } : { r: 0, x: 0, up: a * .94 }); }); } for (const [id, L] of this.posed) if (!on.has(id)) { for (const p of L) this.props.pose(p, null); this.posed.delete(id); } for (const e of G) { const d = this.vars.get(this.views.get(e.b)?.key ?? '')?.plan?.doors?.[e.n], P = this.props.of('b' + e.b); if (d && on.has(e.id)) this.posed.set(e.id, d.parts.map(i => P[i]).filter(Boolean)); } }
+  private posed = new Map<string, Prop[]>();
   /** How high the building over a point reaches there, 0 outside: gardens and yards stay open to the camera. */
   roofAt(x: number, z: number): number { const q = this.chart(x, z); return q && q[0].y[q[1]] ? q[2].y + q[0].y[q[1]] * Math.max(.04, q[2].rise) : 0; }
   /** What is at a point: 0 nothing, 1 a wall or fence, 2 the inside of a house, 3 paving. */
@@ -89,7 +93,7 @@ export class City {
   private apply(v: View, lod: number) {
     const r = this.make(v, lod); if (v.inst < 0) { v.inst = this.bat.instance(r.geo[lod], this.matrix(v)); } else this.bat.mesh.setGeometryIdAt(v.inst, r.geo[lod]);
     v.lod = lod; if (this.old.length) { for (const [k, id] of this.old) if (id === v.id) this.unref(k); this.old = this.old.filter(q => q[1] !== v.id); }
-    const c = Math.cos(v.rot), s = Math.sin(v.rot); this.trees.set('b' + v.id, r.trees.map(t => ({ ...t, y: v.y, x: v.x + t.x * c + t.z * s, z: v.z - t.x * s + t.z * c }))); if (v.rise >= 1) this.props.set('b' + v.id, Props.move(r.props, v.x, v.y, v.z, v.rot)); else v.bare = true; this.lampDirty = this.smokeDirty = true;
+    const c = Math.cos(v.rot), s = Math.sin(v.rot); this.trees.set('b' + v.id, r.trees.map(t => ({ ...t, y: v.y, x: v.x + t.x * c + t.z * s, z: v.z - t.x * s + t.z * c }))); if (v.rise >= 1) this.props.set('b' + v.id, this.lay(v, r)); else v.bare = true; this.lampDirty = this.smokeDirty = true;
   }
   /** Per-frame work: stream geometry within a time budget, raise new buildings. */
   update(dt: number, now: number, cam: THREE.Vector3, budget: number) {
@@ -97,7 +101,7 @@ export class City {
     if (now - this.lodT > .3) { this.lodT = now; for (const v of this.views.values()) { const want = Math.hypot(v.x - cam.x, v.z - cam.z, cam.y) < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want) this.queue.add(v.id); } }
     if (this.queue.size) { const L = [...this.queue].map(i => this.views.get(i)!).filter(Boolean).map(v => [Math.hypot(v.x - cam.x, v.z - cam.z, cam.y), v] as const).sort((a, b) => (a[1].inst < 0 ? 0 : 1) - (b[1].inst < 0 ? 0 : 1) || a[0] - b[0]); for (const [d, v] of L) { this.queue.delete(v.id); const want = d < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want || v.inst < 0) this.apply(v, v.inst < 0 && L.length > 60 ? 1 : want); if (performance.now() - t0 > budget) break; } }
     this.loading = this.queue.size + this.netQ.size; if (this.loading < 5) this.fresh = false; const C = new THREE.Color();
-    for (const v of this.views.values()) { if (v.inst < 0) continue; const b = this.g.blds[v.id]; if (!b) continue; if (v.rise < b.built) { v.rise = Math.min(b.built, v.rise + dt * .55); B.setMatrixAt(v.inst, this.matrix(v)); } if (v.bare && v.rise >= 1) { v.bare = false; const r = this.vars.get(v.key); if (r) this.props.set('b' + v.id, Props.move(r.props, v.x, v.y, v.z, v.rot)); } const d = b.dead ? .34 : b.fire ? .55 : b.off ? .6 : v.id === this.selected ? 1.5 : 1; if (d !== v.dim) { v.dim = d; B.setColorAt(v.inst, b.dead ? C.setRGB(.42, .39, .35) : v.id === this.selected ? C.setRGB(1.35, 1.5, 1.7) : d === 1 ? weather(v.x, v.z) : C.setRGB(d, d, d)); } }
+    for (const v of this.views.values()) { if (v.inst < 0) continue; const b = this.g.blds[v.id]; if (!b) continue; if (v.rise < b.built) { v.rise = Math.min(b.built, v.rise + dt * .55); B.setMatrixAt(v.inst, this.matrix(v)); } if (v.bare && v.rise >= 1) { v.bare = false; const r = this.vars.get(v.key); if (r) this.props.set('b' + v.id, this.lay(v, r)); } const d = b.dead ? .34 : b.fire ? .55 : b.off ? .6 : v.id === this.selected ? 1.5 : 1; if (d !== v.dim) { v.dim = d; B.setColorAt(v.inst, b.dead ? C.setRGB(.42, .39, .35) : v.id === this.selected ? C.setRGB(1.35, 1.5, 1.7) : d === 1 ? weather(v.x, v.z) : C.setRGB(d, d, d)); } }
     if (this.lampDirty && now - this.lampT > .5) { this.lampT = now; this.lampDirty = false; this.lamps(); } if ((this.smokeDirty || this.fires !== this.countFires()) && now - this.smT > .6) { this.smT = now; this.smokeDirty = false; this.emitters(); } if (now - this.iconT > .7) { this.iconT = now; this.warn(); } this.turn(now);
   }
   private smT = 0; private fires = 0; private countFires() { let n = 0; for (const b of this.g.all()) if (b.fire) n += b.id; return n; }

@@ -66,7 +66,7 @@ export interface Packed { pos: Float32Array; nor: Int8Array; uv: Float32Array; c
 /** A tree or bush; without `y` it stands on the ground. */
 export interface Spot { x: number; z: number; y?: number; kind: number; s: number }
 /** A model from the Blender kit standing in the world: three.js coordinates, turned about the vertical axis. `c` is the paint. */
-export interface Prop { n: string; x: number; y: number; z: number; r: number; s: [number, number, number]; c: [number, number, number] }
+export interface Prop { n: string; x: number; y: number; z: number; r: number; s: [number, number, number]; c: [number, number, number]; /** a name for what may be taken away: a parking space */ id?: string }
 export interface Light { x: number; y: number; z: number; r: number }
 type P3 = [number, number, number];
 

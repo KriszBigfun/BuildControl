@@ -64,6 +64,8 @@ export function params(def: Def, custom: Partial<Params> = {}): Params {
 }
 
 /** Build a complete lot: building, installed modules and level extras. */
+/** Places without a door of their own: one walks about in them. */
+const OPEN = new Set(['szelturbina', 'jatszoter', 'kutyafuttato', 'kispark', 'varosipark', 'emlekmu', 'naperomu']);
 export function construct(def: Def, custom: Partial<Params>, seed: number, lod: number): Geo {
   const g = new Geo(seed, lod), p = params(def, custom), W = def.lot[0] * 8, D = def.lot[1] * 8;
   def.build(g, p, W, D);
@@ -83,7 +85,7 @@ export function construct(def: Def, custom: Partial<Params>, seed: number, lod: 
   }
   if (p.level >= 3 && def.zone) { P.bed(g, -W / 2 + .5, -D / 2 + .3, -W / 2 + 2.6, -D / 2 + .9); g.tree(-W / 2 + 1.5, -D / 2 + 1.5, 1, .5); }
   if (p.level >= 5) for (const s of [-1, 1]) P.lamp(g, s * (W / 2 - .7), -D / 2 + .7, 3.4);
-  return g;
+  if (!OPEN.has(def.id)) P.portal(g, W, D, /ipar|kozmu|mezo|energia/.test(def.cat) || (def.cat === 'lako' && (def.stats.homes ?? 0) < 9)); return g;
 }
 
 const st = (p: Params, o: Partial<Style> = {}): Style => ({ wall: p.wall, trim: p.trim, frame: p.frame, accent: p.accent, balcony: p.balcony as Style['balcony'], signs: p.sign ? p.sign.split('|') : undefined, ...o });
@@ -100,7 +102,7 @@ const house = (o: { w: number; d: number; pitch: number; hip?: boolean; turn?: b
   if (!o.hip && !o.turn) for (let i = 0; i < (o.dorm ?? 0); i++) P.dormer(g, x + (i - ((o.dorm ?? 0) - 1) / 2) * w * .46, y - o.d / 2 + .9, t + .9 * Math.tan(o.pitch * Math.PI / 180) + .1, 1.6, 1.45, Math.tan(o.pitch * Math.PI / 180), p.wall, p.roof);
   P.chimney(g, x - w * .24, y + o.d * .14, t + .8, Math.max(1.4, r - t - .1));
   if (o.porch) { g.box(x - 1.4, y - o.d / 2 - 1.5, 0, x + 1.4, y - o.d / 2, .36, 'stone'); for (const s of [-1.2, 1.2]) g.cbox(x + s, y - o.d / 2 - 1.35, .36, .14, .14, 2.5, 'white'); P.pitched(g, x, y - o.d / 2 - .75, 2.9, 1.7, 2.9, 28, p.roof, { turn: true, over: .12, gable: 'white' }); }
-  if (o.garage) { const gx = x + w / 2 + 1.75; P.vol(g, gx, y + .8, 3.4, 5.8, 0, 1, 2.7, st(p, { ground: 'garage', groundH: 2.7, accent: 'white', trim: p.trim })); P.flatRoof(g, gx, y + .8, 3.6, 6, 2.7, { parapet: .2, wall: 'white' }); P.drive(g, gx - 1.5, -D / 2 + .1, gx + 1.5, y - 2.1); }
+  if (o.garage) { const gx = x + w / 2 + 1.75; P.vol(g, gx, y + .8, 3.4, 5.8, 0, 1, 2.7, st(p, { ground: 'garage', groundH: 2.7, accent: 'white', trim: p.trim })); P.flatRoof(g, gx, y + .8, 3.6, 6, 2.7, { parapet: .2, wall: 'white' }); P.drive(g, gx - 1.5, -D / 2 + .1, gx + 1.5, y - 2.1, 0); }
   else if (W / 2 - x - w / 2 > 3) P.drive(g, W / 2 - 2.95, -D / 2 + .1, W / 2 - .65, y + 1);
   const X = W / 2 - .3, Y = D / 2 - .3;
   P.fence(g, [[-X, -Y], [x - .8, -Y]], 1, 'white'); P.hedge(g, -X, Y - .6, X, Y); P.hedge(g, -X - .1, -Y + 1, -X + .4, Y); P.hedge(g, X - .4, -Y + 1, X + .1, Y); P.garden(g, -X + .8, y + o.d / 2 + .3, X - .8, Y - 1);
@@ -113,7 +115,7 @@ add('parasztház'.replace('á', 'a'), 'Tornácos parasztház', 'lako', [2, 4], 3
   const t = P.vol(g, x, 1, w, d, .4, 1, 2.8, st(p, { win: [.34, .46, .3], rows: 2, shutters: p.accent })); g.cbox(x, 1, 0, w + .1, d + .1, .4, 'stone');
   P.pitched(g, x + 1, 1, w + 2, d, t, 38, p.roof, { turn: true, gable: p.wall, over: .3 }); g.box(x + w / 2, -7.4, 0, x + w / 2 + 2, 9.4, .35, 'pavers');
   for (let i = 0; i < 7; i++) g.cyl(x + w / 2 + 1.8, -7.2 + i * 2.75, .35, 3.1, .17, 'white', .15, 8); P.chimney(g, x, 3, t + 1.6, 2.6, 'plaster');
-  P.fence(g, [[-W / 2 + .4, -D / 2 + .4], [W / 2 - .4, -D / 2 + .4]], 1.1); P.bed(g, W / 2 - 3, -D / 2 + 2, W / 2 - 1, -D / 2 + 7, '#d9486b'); P.garden(g, -W / 2 + .8, 10.1, W / 2 - 4, D / 2 - .7); g.tree(W / 2 - 2, D / 2 - 3, 0, .7);
+  P.fence(g, [[-W / 2 + .4, -D / 2 + .4], [x - .8, -D / 2 + .4]], 1.1); P.fence(g, [[x + .8, -D / 2 + .4], [W / 2 - .4, -D / 2 + .4]], 1.1); P.path(g, x - .7, -D / 2, x + .7, -7.5); P.bed(g, W / 2 - 3, -D / 2 + 2, W / 2 - 1, -D / 2 + 7, '#d9486b'); P.garden(g, -W / 2 + .8, 10.1, W / 2 - 4, D / 2 - .7); g.tree(W / 2 - 2, D / 2 - 3, 0, .7);
 }, 'Hosszú, oszlopos tornácú falusi ház.', { zone: 'RL' });
 add('minihaz', 'Mini ház', 'lako', [2, 2], 16, 0, 0, [1, 1, 2], { wall: 'wood_warm', roof: 'seam#4a5157', accent: 'frame_dark', frame: 'frame_dark' }, { homes: 1 }, HOME, (g, p, W, D) => {
   yard(g, W, D); const t = P.vol(g, 0, 1, 7 * p.sx, 4.4, .5, p.floors, 2.9, st(p, { bay: 2.4, win: [.6, .6, .2], cols: 1 })); P.pitched(g, 0, 1, 7 * p.sx, 4.4, t, 40, p.roof, { gable: p.wall, over: .2, fascia: 'frame_dark' });

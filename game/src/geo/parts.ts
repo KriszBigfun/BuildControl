@@ -48,6 +48,30 @@ export function win(g: Geo, a: number, b: number, z0: number, z1: number, o: [nu
   g.pane(x0, x1, w0, w1, dp, office, s.tint);
 }
 
+/** Wall cell with an opening one can walk or drive through, and what is seen of the room behind it. */
+export function hole(g: Geo, a: number, b: number, z0: number, z1: number, o: [number, number, number, number], wall: string, deep: number, floor: string, inner: string) {
+  const [x0, x1, w0, w1] = o; if (g.lod) { g.quad(a, b, z0, z1, 0, wall); return; }
+  g.quad(a, x0, z0, z1, 0, wall); g.quad(x1, b, z0, z1, 0, wall); g.quad(x0, x1, z0, w0, 0, wall); g.quad(x0, x1, w1, z1, 0, wall);
+  g.face([[x0, 0, w0], [x0, deep, w0], [x0, deep, w1], [x0, 0, w1]], inner); g.face([[x1, deep, w0], [x1, 0, w0], [x1, 0, w1], [x1, deep, w1]], inner);
+  g.face([[x0, 0, w1], [x0, deep, w1], [x1, deep, w1], [x1, 0, w1]], '#d8d5cd'); g.face([[x0, deep, w0], [x0, 0, w0], [x1, 0, w0], [x1, deep, w0]], floor); g.quad(x0, x1, w0, w1, deep, inner);
+  const m = (x0 + x1) / 2, q = Math.min(.5, deep * .2); g.face([[m - q, deep * .45, w1 - .02], [m - q, deep * .45 + q * 1.4, w1 - .02], [m + q, deep * .45 + q * 1.4, w1 - .02], [m + q, deep * .45, w1 - .02]], 'glow_warm');
+}
+
+/** A house door in a wall that runs along x: frame, step and a leaf on its hinge. */
+export function entry(g: Geo, x: number, y: number, z: number, c: string) { g.prop('door', x, y, z); g.prop('leaf', x - .47, y, z, 0, 1, c); }
+
+/** Gives a building an entrance if it has none, or none that is not built over: where the wall is flat for long enough, near the middle and near the street. */
+export function portal(g: Geo, W: number, D: number, house: boolean) {
+  const cuts = new Map<number, [number, number, number, number][]>(), idx = g.idx, pos = g.pos, top: [number, number, number][] = []; for (let i = 0; i < idx.length; i += 3) { const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3, hi = Math.max(pos[a + 1], pos[b + 1], pos[c + 1]); if (hi < 1.75 && hi > .03 && g.nor[a / 3 * 4 + 1] > 100) top.push([a, b, c]); }
+  const cut = (h: number) => { let o = cuts.get(h); if (o) return o; cuts.set(h, o = []); for (let i = 0; i < idx.length; i += 3) { const t = [idx[i] * 3, idx[i + 1] * 3, idx[i + 2] * 3], P: number[] = []; for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3], u = pos[a + 1], v = pos[b + 1]; if ((u - h) * (v - h) < 0) { const q = (h - u) / (v - u); P.push(pos[a] + (pos[b] - pos[a]) * q, pos[a + 2] + (pos[b + 2] - pos[a + 2]) * q); } } if (P.length === 4) o.push(P[0] < P[2] ? [P[0], P[1], P[2], P[3]] : [P[2], P[3], P[0], P[1]]); } return o; };
+  const at = (h: number, x: number) => { let z = -1e9; for (const [x0, z0, x1, z1] of cut(h)) if (x >= x0 && x <= x1) z = Math.max(z, x1 - x0 < 1e-6 ? Math.max(z0, z1) : z0 + (z1 - z0) * (x - x0) / (x1 - x0)); return z; };
+  const floor = (X: number, Z: number) => { let y = .02; for (const [a, b, c] of top) { const d = (p: number, q: number) => (pos[q] - pos[p]) * (Z - pos[p + 2]) - (pos[q + 2] - pos[p + 2]) * (X - pos[p]), u = d(a, b), v = d(b, c), w = d(c, a); if ((u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0)) y = Math.max(y, Math.min(pos[a + 1], pos[b + 1], pos[c + 1])); } return y; };
+  if (g.props.some(p => (p.n === 'leaf' || p.n === 'gleaf') && p.y < 1.75 && at(p.y + 1.3, p.x + .47) < p.z + .35)) return;
+  const half = house ? .62 : 1.24; let best = 0, bs = 1e9, bz = 0, by = 0;
+  for (const base of [0, .4, .8, 1.2]) for (let j = 0; j <= W * 2; j++) { const x = (j % 2 ? 1 : -1) * Math.ceil(j / 2) * .25; if (Math.abs(x) > W / 2 - half - .4) break; if (Math.abs(x) * .16 >= bs) break; let lo = 1e9, hi = -1e9; for (const k of [.5, 1.25, 1.95]) for (const f of [-1, -.5, 0, .5, 1]) { const z = at(base + k, x + f * half); lo = Math.min(lo, z); hi = Math.max(hi, z); if (hi - lo > .6) break; } if (lo < -D / 2 + .5 || hi - lo > (house ? .12 : .42) || hi > D / 2 - .9) continue; const y = floor(x, hi + .6); if (Math.abs(y - base) > .25) continue; const s = Math.abs(x) * .16 + (D / 2 - hi) * .3 + (hi - lo) * 2; if (s < bs) { bs = s; best = x; bz = hi; by = y; } }
+  if (bs > 1e8) return; if (house) { g.prop('hall', best, -bz, by); entry(g, best, -bz, by, ['#3d6b73', '#7a4a33', '#4a5560', '#2f4a6d'][Math.floor(spot(best, bz) * 4)]); } else { g.prop('gdoor', best, -bz - .02, by); for (const s of [-1, 1]) g.prop('gleaf', best + s * .295, -bz - .02, by); } g.light(best, -bz - 1, by + 2.6, 5);
+}
+
 export function railing(g: Geo, pts: [number, number][], z: number, h = 1.05, key = 'steel_dark', glass = false) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [a, b] = [pts[i], pts[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -93,7 +117,7 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
       for (let j = 0; j < n; j++) {
         const a = j * bw, b = a + bw, wall = s.groundWall ?? s.wall;
         if (s.ground === 'shop' && (front || (i & 1 && L > 9))) shop(g, a, b, gh, s, shopN++);
-        else if (s.ground === 'garage' && front) { const o: [number, number, number, number] = [a + bw * .12, b - bw * .12, .02, gh * .78]; win(g, a, b, 0, gh, o, { ...s, depth: .35 }, wall, 1); if (g.lod) g.quad(o[0], o[1], o[2], o[3], -.07, s.accent ?? 'steel'); g.prop('garage', (o[0] + o[1]) / 2, .3, o[2], 0, [(o[1] - o[0]) / 2.6, 1, (o[3] - o[2]) / 2.3], tone(s.accent ?? 'steel')); }
+        else if (s.ground === 'garage' && front) { const o: [number, number, number, number] = [a + bw * .12, b - bw * .12, .02, gh * .78]; hole(g, a, b, 0, gh, o, wall, Math.min(5.4, (Math.max(...poly.map(q => q[1])) - Math.min(...poly.map(q => q[1]))) - .3), 'concrete', 'plaster#b9b7b0'); if (g.lod) g.quad(o[0], o[1], o[2], o[3], -.07, s.accent ?? 'steel'); g.prop('garage', (o[0] + o[1]) / 2, .16, o[2], 0, [(o[1] - o[0]) / 2.6, 1, (o[3] - o[2]) / 2.3], tone(s.accent ?? 'steel')); }
         else if (s.ground === 'arcade' && front) { g.at(0, 1.8, 0, 0, () => win(g, a, b, 0, gh, [a + bw * .1, b - bw * .1, .1, gh - .95], { ...s, office: true, balcony: undefined, surround: false, pediment: false }, wall, 3)); g.box(a - .3, -.05, 0, a + .3, .6, gh, wall, 'bt'); if (j === n - 1) g.box(b - .3, -.05, 0, b + .3, .6, gh, wall, 'bt'); g.quad(a, b, gh - .7, gh, -.01, wall); }
         else if (s.ground === 'lobby' || (s.ground !== 'blank' && !front)) win(g, a, b, 0, gh, [a + bw * .12, b - bw * .12, s.ground === 'lobby' && front ? .05 : 1.1, gh - .7], { ...s, office: true }, wall, 3);
         else g.quad(a, b, 0, gh, 0, wall);
@@ -107,8 +131,8 @@ export function vol(g: Geo, x: number, y: number, w: number, d: number, z: numbe
         const a = j * bw, b = a + bw, m = (a + b) / 2, acc = s.accent && s.checker && (j * 7 + f * 3 + i) % 4 === 0 ? s.accent : s.wall;
         if (f === 0 && front && s.door !== false && j === n >> 1) {      // entrance
           const base = f0 === 0 ? 0 : 0, sw = (bw - 1.5) / 2;
-          if (sw > .75) { g.quad(m - .75, m + .75, zz, zz + fh, 0, s.wall); for (const q of [-1, 1]) win(g, q < 0 ? a : m + .75, q < 0 ? m - .75 : b, zz, zz + fh, [q < 0 ? a + sw * .22 : m + .75 + sw * .22, q < 0 ? m - .75 - sw * .22 : b - sw * .22, zz + fh * .3, zz + Math.min(fh - .3, 2.3)], s, s.wall, 1, 1); } else g.quad(a, b, zz, zz + fh, 0, s.wall);
-          g.prop('door', m, base, zz + .02, 0, 1, DOORS[s.shutters ?? ''] ?? DOORS[s.frame ?? ''] ?? ['#3d6b73', '#b5533c', '#4a6b4f', '#2f4a6d', '#d9a441'][spot(sd, 3) * 5 | 0]); g.light(m, -1, zz + 2.6, 5); if (sw > .3) g.prop('lantern', m + .8, 0, zz + 1.95); if (z < .5 && spot(sd, 8) < .7) for (const q of spot(sd, 9) < .5 ? [-1] : [-1, 1]) g.prop('pot', m + q * .98, -.42, Math.max(.08, zz + .02), 40 * q, .8 + spot(sd, q) * .35, POTS[spot(sd, 4) * 4 | 0]);
+          if (sw > .75) { hole(g, m - .75, m + .75, zz, zz + fh, [m - .5, m + .5, zz + .02, zz + 2.2], s.wall, 2.1, 'wood_warm', 'plaster#a59c8c'); for (const q of [-1, 1]) win(g, q < 0 ? a : m + .75, q < 0 ? m - .75 : b, zz, zz + fh, [q < 0 ? a + sw * .22 : m + .75 + sw * .22, q < 0 ? m - .75 - sw * .22 : b - sw * .22, zz + fh * .3, zz + Math.min(fh - .3, 2.3)], s, s.wall, 1, 1); } else hole(g, a, b, zz, zz + fh, [m - .5, m + .5, zz + .02, zz + 2.2], s.wall, 2.1, 'wood_warm', 'plaster#a59c8c');
+          entry(g, m, base, zz + .02, DOORS[s.shutters ?? ''] ?? DOORS[s.frame ?? ''] ?? ['#3d6b73', '#b5533c', '#4a6b4f', '#2f4a6d', '#d9a441'][spot(sd, 3) * 5 | 0]); g.light(m, -1, zz + 2.6, 5); if (sw > .3) g.prop('lantern', m + .8, 0, zz + 1.95); if (z < .5 && spot(sd, 8) < .7) for (const q of spot(sd, 9) < .5 ? [-1] : [-1, 1]) g.prop('pot', m + q * .98, -.42, Math.max(.08, zz + .02), 40 * q, .8 + spot(sd, q) * .35, POTS[spot(sd, 4) * 4 | 0]);
           if (!g.lod) { g.box(m - .95, -1.0, zz + 2.62, m + .95, 0, zz + 2.72, trim, 'k'); }
           continue;
         }
@@ -345,12 +369,12 @@ export function parking(g: Geo, x0: number, y0: number, x1: number, y1: number, 
 /** A plain colour for something painted, out of a material name. */
 const TONES: Record<string, string> = { steel: '#aeb6bc', red: '#b8332a', blue: '#2f6aa8', green: '#3f7a58', orange: '#d87a2c', white: '#eef0ef', black: '#25282c', alu: '#c4cacd', steel_dark: '#454c53', frame_dark: '#3b4148', paint_yellow: '#e3b52e', concrete: '#b9b7b0' };
 export const tone = (k: string) => k.includes('#') ? '#' + k.split('#')[1] : TONES[k] ?? '#aeb6bc';
-const PARK = ['hatch', 'sedan', 'suv', 'city', 'kombi', 'hatch', 'mpv', 'kombi', 'suv', 'city', 'sedan', 'coupe', 'pickup', 'hatch', 'oldie', 'suv', 'van'];
+export const PARK = ['hatch', 'sedan', 'suv', 'city', 'kombi', 'hatch', 'mpv', 'kombi', 'suv', 'city', 'sedan', 'coupe', 'pickup', 'hatch', 'oldie', 'suv', 'van'];
 /** A parked car. */
-export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.sin(x * 12.99 + y * 78.23) * 437.58) % 1) { const w = k * 61 % 1; g.prop(PARK[Math.floor(k * PARK.length)], x + (w - .5) * .22, y + (k * 23 % 1 - .5) * .35, .06, (k * 7 % 1 < .3 ? 180 : 0) + (w - .5) * 3, 1, c); }
+export function carBox(g: Geo, x: number, y: number, c: string, k = Math.abs(Math.sin(x * 12.99 + y * 78.23) * 437.58) % 1, out = false) { const w = k * 61 % 1; g.prop(PARK[Math.floor(k * PARK.length)], x + (w - .5) * .22, y + (k * 23 % 1 - .5) * .35, .06, (out || k * 7 % 1 < .3 ? 0 : 180) + (w - .5) * 3, 1, c); }
 const CARS = ['#eceeee', '#30353b', '#d0463a', '#3f78b5', '#f3f1ea', '#7d858c', '#4d8a6c', '#e2a73c', '#a9483f', '#8fb7d3'];
 /** Paved strip from the street with, more often than not, a car on it. `y1` is where it ends. */
-export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); const w = (x0 + x1) / 2; if (a * 13 % 1 < .6) g.prop('post', x0 - .22, y0 + .35, .04, 0, 1, POTS[a * 57 % 1 * 4 | 0]); if (b >= chance && y1 - y0 > 2.4) g.prop('bins', w, y1 - .55, .07, 0, .9); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length]); }
+export function drive(g: Geo, x0: number, y0: number, x1: number, y1: number, chance = .7) { const a = g.r(), b = g.r(); path(g, x0, y0, x1, y1, a < .5 ? 'pavers' : 'gravel', .07); const w = (x0 + x1) / 2; if (a * 13 % 1 < .6) g.prop('post', x0 - .22, y0 + .35, .04, 0, 1, POTS[a * 57 % 1 * 4 | 0]); if (chance && b >= chance && y1 - y0 > 2.4) g.prop('bins', w, y1 - .55, .07, 0, .9); if (b < chance && y1 - y0 > 4.6) carBox(g, (x0 + x1) / 2, Math.min(y0 + 3.4, y1 - 2.3), CARS[Math.floor(a * 97) % CARS.length], undefined, true); }
 /** What people keep behind the house: terrace, vegetables, shed, swing, trampoline, washing line, sandpit. */
 export function garden(g: Geo, x0: number, y0: number, x1: number, y1: number) {
   const w = x1 - x0, d = y1 - y0, n = Math.min(4, Math.floor(w / 4.2)), R = Array.from({ length: 9 }, () => g.r()); if (n < 1 || d < 2.6) return; const all = ['terasz', 'agyas', 'kamra', 'hinta', 'trambulin', 'kotel', 'homok', 'agyas'], s = w / n, k0 = Math.floor(R[0] * 8);
@@ -374,8 +398,9 @@ export function helipad(g: Geo, x: number, y: number, z: number, r = 5) { g.cyl(
 export function columns(g: Geo, x0: number, x1: number, y: number, z: number, h: number, n: number, key = 'stone', r = .42) { for (let i = 0; i < n; i++) { const x = x0 + (x1 - x0) * i / (n - 1); g.cbox(x, y, z, r * 2.5, r * 2.5, .3, key); g.cyl(x, y, z + .3, z + h - .3, r, key, r * .86, 14, null); g.cbox(x, y, z + h - .3, r * 2.5, r * 2.5, .3, key, ''); } }
 /** Classical portico with a pediment, projecting from y towards -y. */
 export function portico(g: Geo, x: number, y: number, w: number, z: number, h: number, n = 6, key = 'stone', dep = 3.4) {
-  for (let i = 0; i < 5; i++) g.box(x - w / 2 - .5 - (4 - i) * .4, y - dep - .5 - (4 - i) * .4, 0, x + w / 2 + .5 + (4 - i) * .4, y, z * (i + 1) / 5, key, 'bk');
+  const st = Math.max(4, Math.round(z / .17)); for (let i = 0; i < st; i++) { const o = .5 + (st - 1 - i) * .32; g.box(x - w / 2 - o, y - dep - o, 0, x + w / 2 + o, y, z * (i + 1) / st, key, 'bk'); }
   columns(g, x - w / 2 + .6, x + w / 2 - .6, y - dep + .5, z, h, n, key);
+  g.prop('gdoor', x, y - .06, z); for (const s of [-1, 1]) g.prop('gleaf', x + s * .295, y - .06, z);
   g.box(x - w / 2 - .2, y - dep, z + h, x + w / 2 + .2, y, z + h + .9, key, '');
   g.face([[x - w / 2 - .4, y - dep - .1, z + h + .9], [x + w / 2 + .4, y - dep - .1, z + h + .9], [x, y - dep - .1, z + h + .9 + w * .17]], key);
   for (const s of [-1, 1]) { const p: [number, number, number][] = [[x + s * (w / 2 + .5), y - dep - .3, z + h + .85], [x + s * (w / 2 + .5), y + 1, z + h + .85], [x, y + 1, z + h + .95 + w * .17], [x, y - dep - .3, z + h + .95 + w * .17]]; g.face(s > 0 ? p : p.reverse(), 'copper'); }
