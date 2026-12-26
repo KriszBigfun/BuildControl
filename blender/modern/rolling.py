@@ -9,11 +9,11 @@ BUS, TRAM, TRAIN, CAB = 'cab#105,262,80', 'cab#118,295,90', 'cab#172,300,105', '
 def wheel(p, x, y, r=.49, w=.28, twin=False, one=None):
     """A lorry wheel: deep dish, ring of nuts, hub. twin: a pair, as on driven axles."""
     for s in (one,) if one else (-1, 1):
-        n = 12 if p.lod else 22; X = lambda d: s * (x - d); w_ = w * (2.1 if twin else 1); R = [[(X(d), y + math.cos(2 * PI * k / n) * q, r + math.sin(2 * PI * k / n) * q) for k in range(n)] for d, q in ((w_, r * .6), (w_ - .01, r * .95), (w_ - .05, r), (.05, r), (.014, r * .95), (0, r * .84), (.012, r * .68))]
+        n = 16 if p.lod else 34; X = lambda d: s * (x - d); w_ = w * (2.1 if twin else 1); R = [[(X(d), y + math.cos(2 * PI * k / n) * q, r + math.sin(2 * PI * k / n) * q) for k in range(n)] for d, q in ((w_, r * .6), (w_ - .01, r * .95), (w_ - .05, r), (.05, r), (.014, r * .95), (0, r * .84), (.012, r * .68))]
         p.loft(R if s > 0 else [q[::-1] for q in R], 'rubber', cap1=False, angle=60); a = r * .69
-        if p.lod: p.cyl((X(.06), y, r), (X(.008), y, r), a, 'steel', n=18); continue
-        d1 = .13 if twin else .045; p.loft([[(X(d), y + math.cos(2 * PI * k / n) * q, r + math.sin(2 * PI * k / n) * q) for k in range(n)][::s] for d, q in ((.010, a), (.0, a * .95), (.02, a * .88), (d1, a * .70), (d1 + .005, a * .42))], 'steel', cap0=False, cap1=True, angle=40)
-        p.cyl((X(d1 + .005), y, r), (X(d1 - .055), y, r), a * .27, 'steel_dark', n=12, bevel=.012); [p.cyl((X(d1 + .008), y + math.cos(q) * a * .37, r + math.sin(q) * a * .37), (X(d1 - .018), y + math.cos(q) * a * .37, r + math.sin(q) * a * .37), a * .045, 'steel_dark', n=5) for q in [2 * PI * k / 10 for k in range(10)]]; [p.cyl((X(.034 + (d1 - .02) * .45), y + math.cos(q) * a * .78, r + math.sin(q) * a * .78), (X(.052 + (d1 - .02) * .45), y + math.cos(q) * a * .78, r + math.sin(q) * a * .78), a * .085, 'gloss', n=8) for q in [2 * PI * (k + .5) / 10 for k in range(10)]]
+        if p.lod: p.cyl((X(.06), y, r), (X(.008), y, r), a, 'alloy', n=20); continue
+        d1 = .13 if twin else .045; p.loft([[(X(d), y + math.cos(2 * PI * k / n) * q, r + math.sin(2 * PI * k / n) * q) for k in range(n)][::s] for d, q in ((.010, a), (.0, a * .95), (.02, a * .88), (d1, a * .70), (d1 + .005, a * .42))], 'alloy', cap0=False, cap1=True, angle=40)
+        p.cyl((X(d1 + .005), y, r), (X(d1 - .055), y, r), a * .27, 'steel_dark', n=20, bevel=.012); [p.cyl((X(d1 + .008), y + math.cos(q) * a * .37, r + math.sin(q) * a * .37), (X(d1 - .018), y + math.cos(q) * a * .37, r + math.sin(q) * a * .37), a * .045, 'steel_dark', n=5) for q in [2 * PI * k / 10 for k in range(10)]]; [p.cyl((X(.034 + (d1 - .02) * .45), y + math.cos(q) * a * .78, r + math.sin(q) * a * .78), (X(.052 + (d1 - .02) * .45), y + math.cos(q) * a * .78, r + math.sin(q) * a * .78), a * .085, 'gloss', n=8) for q in [2 * PI * (k + .5) / 10 for k in range(10)]]
 def mud(p, x, y, r=.49, w=.30, key='gloss'):
     """Mudguard over a wheel."""
     n = 5 if p.lod else 10; q = [(y + math.cos(PI * k / n) * (r + .09), r + math.sin(PI * k / n) * (r + .09)) for k in range(n + 1)]

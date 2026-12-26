@@ -44,7 +44,7 @@ const mats = new Map<string, Mat>();
 export function mat(key: string): Mat {
   let v = mats.get(key);
   if (v) return v;
-  const [name, tint] = key.split('#');
+  const [name, tint] = (key === 'soil' ? 'gravel#5b4636' : key).split('#');   // earth: crumbs, not a smooth brown board
   if (name === 'cab') { const [b, t, k] = tint.split(',').map(Number); v = { layer: 90, c: [.045, .07, .085], r: (b / 2 + .5) / 255, m: (t / 2 + .5) / 255, g: (k + .5) / 255, s: 1, a: 255 }; } else if (FLAT[name]) {
     const f = FLAT[name];
     v = { layer: name === 'hedge' || name === 'leaf' ? 91 : 0, c: tint ? srgb(tint) : [f[0], f[1], f[2]], r: f[3], m: f[4], g: f[5], s: 1, a: name === 'paint' || name === 'dye' ? 0 : 255 };

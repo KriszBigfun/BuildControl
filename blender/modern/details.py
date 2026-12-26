@@ -166,11 +166,19 @@ def veg(p):
     for i in range(n):
         x = -1.3 + 2.6 * (i + .5) / n
         if i % 2: 
-            leaves(p, x, 0, .36, .19, 34, .16, sz=1.8, seed=i); p.cyl((x, .02, 0), (x, .02, .82), .012, 'wood_warm', n=4)
+            p.cyl((x, .02, 0), (x, .02, .86), .009, 'wood_warm', n=5)
+            if p.lod: leaves(p, x, 0, .36, .19, 34, .16, sz=1.8, seed=i)
+            else: [leaves(p, x + math.cos(q) * .055, math.sin(q) * .055, .14 + .12 * j, .125 - .009 * j, 26, .085, sz=.9, seed=i * 9 + j) for j, q in enumerate((.3, 2.6, 4.6, 1.2, 3.5, 5.6))]
             if not p.lod: [p.ball(x + math.cos(a) * .15, math.sin(a) * .15, R.uniform(.18, .55), .038, '#c8352b', n=1) for a in (.4, 1.6, 2.9, 4.1, 5.3)]
         else:
-            leaves(p, x, 0, .11, .17, 26, .19, key='#8fb35a', core='#a9c870', sz=.8, seed=i)
-            if not p.lod: [p.at(x, 0, .02, rz=a * 72, rx=-38, fn=lambda: p.quad([(-.10, .02, 0), (.10, .02, 0), (.13, .02, .2), (-.13, .02, .2)], '#5f8f3e')) for a in range(5)]
+            if p.lod: p.ball(x, 0, .09, .17, '#6f9442', sz=.7, n=1); continue
+            p.ball(x, 0, .10, .085, '#9dbb66', sz=.95, n=2, rough=.12, seed=i)      # the head, and round it three rings of cupped leaves with a wavy rim
+            for q, m, L, up, key in ((0, 6, .105, .95, '#8fb05a'), (.5, 7, .145, .62, '#76993f'), (.2, 8, .185, .30, '#587d33')):
+                for k in range(m):
+                    a = 2 * PI * (k + q) / m + R.uniform(-.12, .12); c, s = math.cos(a), math.sin(a); G = []
+                    for f, w in ((0, .25), (.45, .82), (.8, .95), (1., .55)):
+                        o = .045 + L * f * (1 - .28 * up * f); z = .015 + L * up * f * (1.35 - .55 * f) + (.012 if f == 1 else 0); G.append([(x + c * (o - .010 * abs(t)) - s * t * w * L * .46, s * (o - .010 * abs(t)) + c * t * w * L * .46, z + abs(t) * .020 + (R.uniform(-.008, .008) if f > .5 else 0)) for t in (-1, 0, 1)])
+                    bm = bmesh.new(); V = [[bm.verts.new(v) for v in r_] for r_ in G]; [bm.faces.new((V[i_][j], V[i_][j + 1], V[i_ + 1][j + 1], V[i_ + 1][j])) for i_ in range(3) for j in range(2)]; p.put(bm, key, 0, 0, 60)
 @d
 def dockdoor(p):
     """Loading bay: slatted shutter 3.6 x 3.3 with rubber bumpers and a guide rail."""
