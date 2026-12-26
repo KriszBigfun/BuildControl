@@ -50,8 +50,11 @@ export class Flow {
   doors: Doors | null = null; /** Whether a place is in the picture and nearer than `far`. */ view: ((x: number, z: number, far: number) => boolean) | null = null; fx = 0; fz = 0; gates = new Map<string, Gate>();
   seen(x: number, z: number, far = 620): boolean { return !!this.view && this.view(x, z, far); }
   gate(e: Entry): Gate { let g = this.gates.get(e.id); if (!g) this.gates.set(e.id, g = { e, want: -9, last: -9, in: 0, out: 0, ready: 0, nin: 0, nout: 0, wout: 0, win: 0 }); return g; }
+  /** Whether somebody is on the way between this building and the street, on foot or by car. */
+  inUse(b: number): boolean { return this.people.L.some(p => !p.dead && p.S.some(s => s.gate?.b === b)) || this.yards.some(v => v.bay?.gate?.b === b || v.bay?.car?.startsWith(`b${b}:`)); }
+  /** Buildings that are about to change shape: nobody sets out from them any more. */ held: { has(b: number): boolean } = new Set<number>();
   /** The door of a building nearest to the street, or a place on its grounds. */
-  door(b: number, k: number): Entry | null { const L = this.doors?.of(b); return L ? L.find(q => q.kind === 'leaf' || q.kind === 'slide') ?? this.doors!.spot(b, Math.floor(k * 24)) : null; }
+  door(b: number, k: number): Entry | null { if (this.held.has(b)) return null; const L = this.doors?.of(b); return L ? L.find(q => q.kind === 'leaf' || q.kind === 'slide') ?? this.doors!.spot(b, Math.floor(k * 24)) : null; }
   /** Sees to parked cars being taken from the kerb, or put back. */
   hide: ((slot: string, off: boolean) => void) | null = null; gone = new Set<string>(); private booked = new Map<string, number>(); /** Just loaded, or the camera has jumped: nobody has seen anything yet. */ fresh = false;
   private sees(v: Veh) { return !v.out && this.seen(v.X, v.Z, v.kind === 'bringa' ? 420 : FAR); }
@@ -199,7 +202,7 @@ export class Flow {
     if (v.T[0].k > 12) { const c = v.T[0].k; v.path = v.path.slice(c); for (const q of [...v.T, ...v.G]) q.k -= c; } if (v.path.length < 60) { const k = v.path.length; this.wander(v.path, this.bays(e) ? 1 : 3, v.kind); if (v.path.length > k) { v.next = undefined; return 1e9; } } return Math.max(s, Math.min(t.b - v.m.front - 6, Math.max(u, t.a + v.m.rear + 4)));
   }
   /** A garage of a building, or a parking space on its plot, that a car can come out of or go into. */
-  private garage(b: number, off: boolean): Entry | null { const L = this.doors?.of(b, false)?.filter(q => (q.kind === 'garage' && !this.taken.has('g' + q.id)) || (q.car && this.hide && this.gone.has(q.car.id) !== off && !this.taken.has('g' + q.id) && !((this.booked.get(q.car.id) ?? 0) > this.now))); return L?.length ? L[Math.floor(this.rnd() * L.length)] : null; }
+  private garage(b: number, off: boolean): Entry | null { if (this.held.has(b)) return null; const L = this.doors?.of(b, false)?.filter(q => (q.kind === 'garage' && !this.taken.has('g' + q.id)) || (q.car && this.hide && this.gone.has(q.car.id) !== off && !this.taken.has('g' + q.id) && !((this.booked.get(q.car.id) ?? 0) > this.now))); return L?.length ? L[Math.floor(this.rnd() * L.length)] : null; }
   /** The way into a garage, or out of it: straight along the drive and round into the lane. `lo` is the first place where one can turn in. */
   private den(v: Veh, id: number, f: boolean, l: Lane, E: Entry, lo: number, off: boolean): Bay | null {
     const N = this.g.net, e = N.edges[id]!, T = N.type(e), d = f ? 1 : -1, over = E.side !== d, slot = 'g' + E.id, m = v.m, g = this.gates.get(E.id); if (E.e !== id || m.len > 5.05 || m.parts.length > 1 || this.taken.has(slot) || (g && g.e.open > 0) || T.speed > 65 || T.walls || (over && T.strips.some(s => !'dbcswp'.includes(s.k) || (s.k === 'b')))) return null;
@@ -231,7 +234,7 @@ export class Flow {
   private clearOf(v: Veh, id: number, f: boolean, l: Lane, lo: number, hi: number): boolean { const len = this.g.net.edges[id]!.len; for (const [key, same] of this.crossed(id, f, l, v.bay?.over)) if (!this.free(key, same ? lo : len - hi, same ? hi : len - lo, 3.5, v)) return false; return true; }
   private arrive(v: Veh, t: Track) {
     if (v.line !== undefined) { this.nextLeg(v, t); return; } const B = v.bay; if (!B) { const n = this.nodeAt(t.e, t.f); this.stats.done++; if (n.ext) { this.strip(v); v.dead = true; } else this.lose(v); return; }
-    const u = v.o - t.z, lo = u - 1, hi = u + 13; v.v = 0; if (B.kind === 'udvar' && this.walled(v, onCurve(B.c, B.c.len))) { if (B.slot) this.taken.delete(B.slot); v.bay = undefined; v.goal = t.f ? t.b : this.g.net.edges[t.e]!.len - t.b; return; } if (v.T.length > 1 || v.lc || !this.clearOf(v, t.e, t.f, t.l!, lo, hi) || this.people.inside(B.zone, v.m.half) || (this.view && B.kind === 'udvar' && this.people.bound(B.zone, v.m.half))) { v.hold += .07; if (v.hold > 25) { if (B.slot) this.taken.delete(B.slot); v.bay = undefined; v.hold = 0; v.goal = t.f ? t.b : this.g.net.edges[t.e]!.len - t.b; } return; }
+    const u = v.o - t.z, lo = u - 1, hi = u + 13; v.v = 0; const at = onCurve(B.c, B.c.len); if (B.kind === 'udvar' && (this.walled(v, at) || (this.view && this.blocks(at[0], at[2], at[3], at[4], v.m.rear + v.m.front)))) { if (B.slot) this.taken.delete(B.slot); v.bay = undefined; v.goal = t.f ? t.b : this.g.net.edges[t.e]!.len - t.b; return; } if (v.T.length > 1 || v.lc || !this.clearOf(v, t.e, t.f, t.l!, lo, hi) || this.people.inside(B.zone, v.m.half) || (this.view && B.kind === 'udvar' && this.people.bound(B.zone, v.m.half))) { v.hold += .07; if (v.hold > 25) { if (B.slot) this.taken.delete(B.slot); v.bay = undefined; v.hold = 0; v.goal = t.f ? t.b : this.g.net.edges[t.e]!.len - t.b; } return; }
     this.guard(v, t.e, t.f, t.l!, lo, hi); t.out = u + (B.past !== undefined ? 7 : 5); v.pull = 'be'; this.yards.push(v); v.T.push({ v, z: v.o, a: 0, b: B.c.len, out: 1e9, key: -1, e: t.e, f: t.f, k: t.k, c: B.c, node: -1, seq: 0, in: true });
   }
   private parked(v: Veh) {

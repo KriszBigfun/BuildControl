@@ -31,7 +31,7 @@ export class City {
     this.icons.frustumCulled = false; this.icons.renderOrder = 9; this.group.add(this.smoke, this.icons);
   }
   setGame(g: Game) {
-    this.g = g; this.fresh = true; this.props.clear(); this.doors.clear(); this.posed.clear(); for (const v of this.views.values()) this.drop(v); this.views.clear(); this.queue.clear(); for (const [k, r] of this.roads) { this.road.drop(r.geo); this.trees.set(k, null); } this.roads.clear(); this.netQ.clear();
+    this.g = g; this.fresh = true; this.later.clear(); this.props.clear(); this.doors.clear(); this.posed.clear(); for (const v of this.views.values()) this.drop(v); this.views.clear(); this.queue.clear(); for (const [k, r] of this.roads) { this.road.drop(r.geo); this.trees.set(k, null); } this.roads.clear(); this.netQ.clear();
     this.emitters(); this.selected = 0; for (const b of g.all()) this.see(b, true); for (const e of g.net.all()) this.netQ.add('e' + e.id); for (const n of g.net.allNodes()) this.netQ.add('n' + n.id); this.extend(); this.lampDirty = true;
   }
   /** Motorway and railway running on beyond the edge of the map. */
@@ -58,8 +58,10 @@ export class City {
 
   // ---- buildings --------------------------------------------------------------------
   private keyOf(b: Bld): { key: string; look: Partial<Params>; seed: number } { const look = this.g.looks(b), seed = 1 + (b.look || b.id) % SEEDS, o = { ...look } as Record<string, unknown>; delete o.level; if (b.level > 1) o.level = b.level; return { key: b.def + '|' + JSON.stringify(o, Object.keys(o).sort()) + '|' + seed, look, seed }; }
-  see(b: Bld, instant = false) {
-    const k = this.keyOf(b), o = this.views.get(b.id); if (o) { if (o.key !== k.key) { Object.assign(o, { look: k.look, seed: k.seed }); this.swap(o, k.key); } o.dim = -1; this.queue.add(b.id); return; }
+  /** Whether somebody is on the paths of a building; it takes its new shape only when they are free. */ busy: (id: number) => boolean = () => false; /** Buildings that wait for this, since when. */ later = new Map<number, number>();
+  private settle(now: number) { for (const [id, t] of this.later) { const b = this.g.blds[id]; if (!b) { this.later.delete(id); continue; } if (now - t < 60 && this.busy(id)) continue; this.later.delete(id); this.see(b, false, true); } }
+  see(b: Bld, instant = false, sure = false) {
+    const k = this.keyOf(b), o = this.views.get(b.id); if (o) { if (o.key !== k.key && !b.own && !sure && this.busy(b.id)) { if (!this.later.has(b.id)) this.later.set(b.id, this.clock); this.queue.add(b.id); return; } if (o.key !== k.key) { Object.assign(o, { look: k.look, seed: k.seed }); this.swap(o, k.key); } o.dim = -1; this.queue.add(b.id); return; }
     const v: View = { id: b.id, key: k.key, def: b.def, look: k.look, seed: k.seed, inst: -1, lod: -1, x: b.x, y: b.y, z: b.z, rot: b.rot, rise: instant ? b.built : 0, owned: b.own, dim: -1 }; this.views.set(b.id, v); this.ref(k.key).refs++; this.queue.add(b.id); this.trees.touch(b.x, b.z, 24);
   }
   private ref(key: string): Var { let v = this.vars.get(key); if (!v) this.vars.set(key, v = { key, geo: [-1, -1], refs: 0, lights: [], trees: [], props: [], smoke: [], top: 10 }); return v; }
@@ -96,7 +98,9 @@ export class City {
     const c = Math.cos(v.rot), s = Math.sin(v.rot); this.trees.set('b' + v.id, r.trees.map(t => ({ ...t, y: v.y, x: v.x + t.x * c + t.z * s, z: v.z - t.x * s + t.z * c }))); if (v.rise >= 1) this.props.set('b' + v.id, this.lay(v, r)); else v.bare = true; this.lampDirty = this.smokeDirty = true;
   }
   /** Per-frame work: stream geometry within a time budget, raise new buildings. */
+  private clock = 0;
   update(dt: number, now: number, cam: THREE.Vector3, budget: number) {
+    this.clock = now; if (this.later.size) this.settle(now);
     if (this.fresh) budget = Math.max(60, Math.min(140, dt * 700)); this.buildRoads(budget); const B = this.bat.mesh, t0 = performance.now();   // a town that has just been opened stands there at once
     if (now - this.lodT > .3) { this.lodT = now; for (const v of this.views.values()) { const want = Math.hypot(v.x - cam.x, v.z - cam.z, cam.y) < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want) this.queue.add(v.id); } }
     if (this.queue.size) { const L = [...this.queue].map(i => this.views.get(i)!).filter(Boolean).map(v => [Math.hypot(v.x - cam.x, v.z - cam.z, cam.y), v] as const).sort((a, b) => (a[1].inst < 0 ? 0 : 1) - (b[1].inst < 0 ? 0 : 1) || a[0] - b[0]); for (const [d, v] of L) { this.queue.delete(v.id); const want = d < this.near * (v.lod === 0 ? 1.12 : 1) ? 0 : 1; if (v.lod !== want || v.inst < 0) this.apply(v, v.inst < 0 && L.length > 60 ? 1 : want); if (performance.now() - t0 > budget) break; } }
