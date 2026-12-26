@@ -25,7 +25,7 @@ uniform float uAutumn, uSnow, uFade, uNight; uniform sampler2D tLamp;
 vec3 plant(int k, float h, float sh, vec3 wn) {
   float w = clamp(uAutumn * 1.6 - h * .6, 0., 1.), v = fract(h * 7.31); vec3 c = mix(TINT[k] * (k < ${ROCK} ? vec3(1.) : vec3(1.)), FALL[k] * .70, w); if (k < ${ROCK}) { c *= .80 + .42 * h; c.r *= .84 + .36 * v; c *= mix(vec3(.30, .38, .36), vec3(1.46, 1.40, 1.16), smoothstep(.0, .9, sh)); } else { c *= (.8 + .4 * h) * (.35 + .95 * sh); c = mix(c, vec3(.105, .135, .035) * (.6 + sh), smoothstep(.35, .85, wn.y + (v - .5) * .5) * .62); }
   if (k != 2 && k != 7 && k < ${ROCK}) c = mix(c, vec3(.175, .145, .110) * (.45 + .8 * sh) * (.8 + .4 * h), smoothstep(.15, .7, uSnow) * .92);   // frosted twigs in winter
-  return mix(c, vec3(.70, .75, .83), uSnow * smoothstep(.35, .85, max(sh - .1, wn.y)) * .85);
+  return mix(c, vec3(.58, .635, .72), uSnow * smoothstep(.48, 1., max(sh - .12, wn.y)) * .74);
 }
 vec3 bark(float tone, float sh, float st) { vec3 c = tone > .9 ? mix(vec3(.55, .54, .50), vec3(.06, .055, .05), step(.72, st)) : tone > .6 ? vec3(.23, .22, .18) : tone > .3 ? vec3(.26, .13, .07) : vec3(.135, .10, .072); return c * (.55 + .6 * sh) * (tone > .9 ? 1. : .72 + .5 * st); }`;
 const LAMP = `texture2D(tLamp, vWp.xz / ${(HALF * 2).toFixed(1)} + .5).r * exp(-max(0., vWp.y - vG) * .12) * uNight * 1.7`, THROUGH = `(uGlowC * pow(max(dot(normalize(vWp - cameraPosition), uSunD), 0.), 4.) * .8 + .03 * (1. - uNight))`;
