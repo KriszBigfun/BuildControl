@@ -82,7 +82,7 @@ export class HomeView {
   private at(t: Thing, lx: number, lz: number): [number, number] { const [x, z, r] = PLAN[t], c = Math.cos(r), s = Math.sin(r); return [x + lx * c + lz * s, z - lx * s + lz * c]; }
   private use(t: Thing, front: [number, number], spot: [number, number, number], face: [number, number], pose: number, amp = 0): Spot { const [x, z] = this.at(t, ...front), [ux, uz] = this.at(t, spot[0], spot[2]), r = PLAN[t][2], c = Math.cos(r), s = Math.sin(r); return { x, z, ux, uy: spot[1], uz, dx: face[0] * c + face[1] * s, dz: -face[0] * s + face[1] * c, pose, amp, thing: t }; }
   /** Place number i of the sofa. */
-  private seat(n: number, i: number, pose: number): Spot { const k = n === 1 ? 2 : 3, w = ([1.55, 2.15, 2.65][n - 1] - .34) / k, x = -[1.55, 2.15, 2.65][n - 1] / 2 + .17 + (i % k + .5) * w; return this.use('kanape', [n === 3 && i % k === 2 ? .1 : x, .62], [x, -.035, .02], [0, 1], pose); }   // the seat with the long part is reached from beside it
+  private seat(n: number, i: number, pose: number): Spot { const k = n === 1 ? 2 : 3, w = ([1.55, 2.15, 2.65][n - 1] - .34) / k, x = -[1.55, 2.15, 2.65][n - 1] / 2 + .17 + (i % k + .5) * w; return n === 3 && i % k === 2 ? this.use('kanape', [.06, 1.0], [.72, -.035, 1.0], [-1, 0], pose) : this.use('kanape', [x, .62], [x, -.035, .02], [0, 1], pose); }   // on the long part one sits at its edge, facing the others, with the feet on the floor
   /** How tall the player's character is: the head has to be on the pillow. */
   private tall = 1;
   spot(id: string, own: Record<Thing, number>): Spot | null {
