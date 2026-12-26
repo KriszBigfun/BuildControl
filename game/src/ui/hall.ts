@@ -50,7 +50,7 @@ export class Hall {
 
   /** Called every frame: shows what the council has to tell. */
   tick() {
-    const c = this.c; while (c.news.length) { const n = c.news.shift()!; if (n.t === 'session') { this.ui.toast(`Kezdődik a testületi ülés, ${c.s!.agenda.length} napirendi ponttal`, 'info', undefined, undefined, 'hall:be'); this.ui.snd.hit('nyit', .7); } else if (n.t === 'ballot') this.night.push(n.b); else if (n.t === 'campaign') this.ui.snd.say(HALL.kampany, 'esemeny'); else if (n.t === 'formed') this.ui.snd.say(HALL.megalakult, 'esemeny'); this.ui.renderTop(); if (this.ui.panel === 'hivatal') this.ui.renderPanel(); }
+    const c = this.c; while (c.news.length) { const n = c.news.shift()!; if (n.t === 'session') { if (!this.ui.life.guest || this.ui.life.k.party) this.ui.toast(`Kezdődik a testületi ülés, ${c.s!.agenda.length} napirendi ponttal`, 'info', undefined, undefined, 'hall:be'); } else if (n.t === 'ballot') this.night.push(n.b); else if (n.t === 'campaign') this.ui.snd.say(HALL.kampany, 'esemeny'); else if (n.t === 'formed') this.ui.snd.say(HALL.megalakult, 'esemeny'); this.ui.renderTop(); if (this.ui.panel === 'hivatal') this.ui.renderPanel(); }
     const p = c.s; this.ui.w.posters.show(this.g, p && c.campaign ? p.boss?.party ?? p.rival.party : null, p?.did.plakat !== undefined);
     if (this.night.length && this.ui.idle) this.show({ k: 'urna', b: this.night.shift()! });
   }

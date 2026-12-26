@@ -4,7 +4,7 @@ import type { Sitter } from '../render/sitters';
 import { look } from '../render/looks';
 import { DO } from '../render/rig';
 import { DEF } from '../data/buildings';
-import { hourOf } from '../sim/clock';
+import { HOUR, hourOf } from '../sim/clock';
 import type { Bld, Game } from '../sim/game';
 import { ACTS, FLOORS, NEEDS, NEED_IDS, PAINT, Sim, TALKS, THINGS, THING_IDS, WALLS, bond, type Cmd, type Thing, type Venue } from '../sim/sims';
 import { button, clamp, el, esc, icon, num } from './dom';
@@ -43,6 +43,13 @@ export class Self {
   private ensure() { const k = this.ui.life.k; if (this.sim || !k?.citizen) return; const s = this.sim = new Sim(this.g, k); this.w.sim = s; s.walk = b => this.walk(b); void this.w.furnish().catch(() => { this.w.inside = false; }); }
   /** Something has come to an end that the player was hurrying to. */
   get halt() { const s = this.sim; if (!s?.ok) return false; if (!this.hj) { this.hj = s.s.job ?? 'nincs'; return false; } return this.hj !== 'nincs' && s.s.job !== this.hj && (!s.s.job || s.s.job.kind === 'koteles') && !s.s.queue.length; }
+
+  /** How many times faster time may run while the character is busy with something long. The way there and the first moments are always shown as they are. */
+  get pace(): number {
+    const s = this.sim, j = s?.s.job; if (!s?.ok || !j || !(this.ui.life.guest || this.tied) || this.chat || this.opened) { this.busy = null; return 1; } if (this.busy !== j) { this.busy = j; this.since = performance.now(); } const A = j.kind === 'tesz' ? ACTS[j.id] : undefined, there = this.w.within ? !this.w.home!.walking(this.id) : !this.hero, left = (j.t1 - this.g.clock) * HOUR; if (!there || performance.now() - this.since < (j.id === 'alszik' ? 5000 : 7000)) return j.kind === 'koteles' && !this.hero && performance.now() - this.since > 2500 ? 6 : 1;
+    const k = j.kind === 'koteles' ? j.id === 'munka' ? 16 : this.ui.hall.c.s?.live ? 2 : 6 : j.id === 'alszik' ? 26 : j.id === 'szundit' ? 10 : j.kind === 'ut' ? this.hero || j.foot ? 1 : 6 : A && A.hours >= .7 && A.use !== 'tuzhely' && !this.jog ? 5 : 1; return Math.min(k, Math.max(1, left / 1.1));
+  }
+  private busy: unknown = null; private since = 0;
 
   // ---- walking about town --------------------------------------------------------------------------
   private body() { const c = this.sim!.k.citizen!, who = this.g.folk.who(c); return { look: look(who, this.w.traffic.flow.cold), who }; }
@@ -124,7 +131,7 @@ export class Self {
   /** A building of the town. */
   building(b: Bld, x?: number, y?: number) {
     const s = this.sim!; if (x !== undefined) this.xy = [x, y!]; const here = s.s.at === b.id, L: Choice[] = []; if (b.id === s.home) { if (!here) L.push({ go: `go:${b.id}`, icon: 'house', name: 'Hazamegyek' }); L.push({ go: 'view', icon: 'eye', name: 'Benézek' }); } else { for (const a of s.offers(b)) L.push(this.deed(a, b.id)); if (!here && b.built >= 1) L.push({ go: `go:${b.id}`, icon: 'footprints', name: 'Odamegyek' }); if (here) L.push({ go: `go:${s.home}`, icon: 'house', name: 'Hazamegyek' }); }
-    const In = s.inside(b.id).slice(0, 4); if (b.id !== s.home) for (const c of In) L.push({ go: `who:${c.id}`, icon: 'user', name: c.name, sub: bond(s.s.rel[c.id]?.[0] ?? 0) }); this.open(placeName(b), here ? 'most itt vagy' : b.name ? DEF[b.def].name : this.g.street(b.e), L, `<footer>${me(`card:${b.id}`, `${icon('info')} Az épület adatai`)}</footer>`);
+    const In = s.inside(b.id).slice(0, 4); if (b.id !== s.home) for (const c of In) L.push({ go: `who:${c.id}`, icon: 'user', name: c.name, sub: bond(s.s.rel[c.id]?.[0] ?? 0) }); this.open(placeName(b), here ? 'most itt vagy' : b.name ? DEF[b.def].name : this.g.street(b.e), L, `<footer>${me(`card:${b.id}`, `${icon('info')} ${this.ui.life.guest ? 'Kik vannak itt?' : 'Az épület adatai'}`)}</footer>`);
   }
   /** Somebody to talk to. */
   person(id: number, again = false, x?: number, y?: number) {
@@ -133,7 +140,7 @@ export class Self {
   }
   private own() { const s = this.sim!; this.open(s.k.me!.name, s.feels, [{ go: 'party', icon: 'gift', name: 'Áthívom a barátaimat', sub: '15 E Ft', off: null }, ...(s.atHome ? [] : [{ go: `go:${s.home}`, icon: 'house', name: 'Hazamegyek' }]), { go: 'off', icon: 'calendar', name: 'Szabadnapot veszek ki', sub: 'hetente egyszer, fizetés nélkül' }, { go: 'auto', icon: s.s.auto ? 'check' : 'circle-off', name: s.s.auto ? 'Magától is gondoskodik magáról' : 'Csak arra figyel, amit kérsz', sub: 'Kattints a váltáshoz' }]); }
   /** A stretch of pavement to walk to. */
-  way(e: number, at: number, x: number, y: number) { this.xy = [x, y]; const T = this.g.net.type(this.g.net.edges[e]!); this.open(this.g.street(e), '', T.walk ? [{ go: `walk:${e}:${at.toFixed(1)}`, icon: 'footprints', name: 'Idesétálok' }] : [], `<footer>${me(`road:${e}`, `${icon('info')} Az út adatai`)}</footer>`); }
+  way(e: number, at: number, x: number, y: number) { this.xy = [x, y]; const T = this.g.net.type(this.g.net.edges[e]!); this.open(this.g.street(e), '', T.walk ? [{ go: `walk:${e}:${at.toFixed(1)}`, icon: 'footprints', name: 'Idesétálok' }] : [], this.ui.life.guest ? '' : `<footer>${me(`road:${e}`, `${icon('info')} Az út adatai`)}</footer>`); }
 
   private say(why: string | null): boolean { if (why) { this.ui.toast(why, 'baj'); this.ui.snd.hit('hiba', .4); } return !why; }
   act(v: string) {

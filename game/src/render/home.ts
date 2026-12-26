@@ -130,6 +130,8 @@ export class HomeView {
   /** The character's place, for the camera and for menus. */
   where(id: number): THREE.Vector3 | null { const d = this.dolls.get(id); return d ? new THREE.Vector3(d.x, d.y + 1, d.z) : null; }
   here(id: number) { return this.dolls.has(id); }
+  /** Still on the way to what they are going to do. */
+  walking(id: number) { const d = this.dolls.get(id); return !!d && d.way.length > 0; }
   update(s: Sim, dt: number, hour: number, day: number, sky: THREE.Color, aspect: number, env: THREE.Texture | null, run: number) {
     this.build(s); this.direct(s); const st = Math.min(.1, dt) * (run > 1 ? 1.6 : 1); for (const d of [...this.dolls.values()]) { this.walk(d, st); if (d.gone && !d.way.length && Math.hypot(d.x - DOOR[0], d.z - DOOR[1]) < .45) this.dolls.delete(d.id); }
     const me = this.dolls.get(s.k.me!.id), k = 1 - Math.exp(-dt * 8); if (this.follow && me) this.pT.set(me.x, .7, me.z); this.p.lerp(this.pT, k); this.yaw += (this.yawT - this.yaw) * k; this.tilt += (this.tiltT - this.tilt) * k; this.dist += (this.distT - this.dist) * k; const c = this.cam, narrow = Math.max(1, 1.36 / aspect), D = this.dist * narrow, r = D * Math.cos(this.tilt); c.aspect = aspect; c.position.set(this.p.x + Math.sin(this.yaw) * r, this.p.y + D * Math.sin(this.tilt), this.p.z + Math.cos(this.yaw) * r); c.lookAt(this.p); c.near = Math.max(.15, D * .04); c.far = D + 40; c.updateProjectionMatrix(); c.updateMatrixWorld();
