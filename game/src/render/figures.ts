@@ -50,7 +50,7 @@ export function shape(L: [Lod, number][], row: THREE.InstancedBufferAttribute): 
 }
 /** Pictures of the haircuts: between which numbers they are. */
 const HAIRS = [32, 47];
-const SKIN = /* glsl */`
+export const SKIN = /* glsl */`
 attribute vec4 aB, aW; attribute float aT, aWho; uniform highp sampler2D tWho;
 vec4 bT(int x) { return texelFetch(tWho, ivec2(x, int(aWho + .5)), 0); }
 void bcSkin(inout vec3 p, inout vec3 n) {

@@ -60,7 +60,6 @@ export class Grass {
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal; float faceDirection = 1.;').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * (vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * 1.7 + vH * uGlowC * pow(max(dot(normalize(vWp - cameraPosition), uSunD), 0.), 4.) * .7);`); air(s, true); };
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true;
   }
-  style(soft: boolean) { if (this.mat.alphaToCoverage !== soft) { this.mat.alphaToCoverage = soft; this.mat.needsUpdate = true; } }
   /** Rebuilt when the camera has moved; `version` changes with the town. */
   update(g: Game, y: Yards, p: THREE.Vector3, dist: number, version: number) {
     const show = this.on && dist < 190; this.mesh.visible = show; if (!show || (this.v === version && this.at.distanceTo(p) < 9)) return; this.at.copy(p); this.v = version;

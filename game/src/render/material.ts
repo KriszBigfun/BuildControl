@@ -17,27 +17,35 @@ export const U = {
   tCol: { value: null as THREE.DataArrayTexture | null }, tNr: { value: null as THREE.DataArrayTexture | null }, tHgt: { value: null as THREE.DataArrayTexture | null }, tSign: { value: null as THREE.Texture | null }, tNoise: { value: noiseMap() }, uGrass: { value: new THREE.Color(.1, .16, .04) }, tLamp: { value: null as THREE.DataTexture | null },
   uNight: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uAutumn: { value: 0 },
   /** Whom the camera follows, and 1 while it does: crowns in between open up. */ uWatch: { value: new THREE.Vector4() },
-  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
+  uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uHaze: { value: .00012 }, uCloudS: { value: 0 }, uDeep: { value: 0 }, /** Close-up detail (micro.py): colour, shape, and whether they are there. */ tFineC: { value: null as THREE.DataArrayTexture | null }, tFineN: { value: null as THREE.DataArrayTexture | null }, uFine: { value: 0 }, /** Seated people for the windows of vehicles. */ tSeat: { value: null as THREE.Texture | null }, uSeat: { value: 0 }, uShaft: { value: 0 }, uLite: { value: 0 }, /** Number of the picture, for noise that changes with each one. */ uTick: { value: 0 }, uOpen: { value: new THREE.Vector3(.7, .8, 1) },
 };
 /** Soft shadows (PCSS): sharp where a thing touches the ground, wider the farther away it stands. `shadowRadius` holds the width per unit of depth. */
 {
   const C = THREE.ShaderChunk as Record<string, string>, k = 'shadowmap_pars_fragment', old = /float depth = textureLod\( shadowMap, shadowCoord\.xy, 0\.0 \)\.r;\s*#ifdef USE_REVERSED_DEPTH_BUFFER\s*shadow = step\( depth, shadowCoord\.z \);\s*#else\s*shadow = step\( shadowCoord\.z, depth \);\s*#endif/, at = C[k].lastIndexOf('float getShadow( sampler2D shadowMap');
   if (!old.test(C[k]) || at < 0) throw new Error('shadow chunk changed');
   C[k] = C[k].slice(0, at) + /* glsl */`
+#ifndef BC_FRAME
+#define BC_FRAME
+uniform float uTick;
+#endif
+float bcTurn() { return 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uTick, vec2(.06711056, .00583715)))); }
 float pcss(sampler2D m, vec2 size, float width, vec3 c) {
-  int n = size.x < 3000. ? 8 : 12; float phi = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), px = 1. / size.x, reach = clamp(width * .035, px * 1.5, px * 40.), z = 0., hits = 0., lean = .022 / max(width, 1e-5);
-  // what throws the shadow? Four looks close by find thin things, five farther off find tall ones
-  for (int i = 0; i < 9; i++) { float a = float(i) * (i < 4 ? 1.5707963 : 2.3999632) + phi, r = i < 4 ? px * 1.25 : sqrt((float(i) - 3.6) / 5.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
-  if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * 1.1, px * 40.), lit = 0.; if (hits > 8.5 && w <= reach) return 0.; if (w < px * 2.2) n = 5;   // only the edges of a shadow need the long way
-  for (int i = 0; i < n; i++) { float a = float(i) * 2.3999632 + phi, r = sqrt((float(i) + .5) / float(n)) * w; vec2 q = (c.xy + vec2(cos(a), sin(a)) * r) * size - .5, f = fract(q); q = (floor(q) + .5) * px; float s = c.z - r * lean; vec4 d = vec4(textureLod(m, q, 0.).r, textureLod(m, q + vec2(px, 0.), 0.).r, textureLod(m, q + vec2(0., px), 0.).r, textureLod(m, q + px, 0.).r); d = step(vec4(s), d); lit += mix(mix(d.x, d.y, f.x), mix(d.z, d.w, f.x), f.y); }
-  return lit / float(n);
+  float phi = bcTurn(), px = 1. / size.x, reach = clamp(width * .035, px * 1.5, px * 40.), z = 0., hits = 0., lean = .022 / max(width, 1e-5);
+  // what throws the shadow? Two looks close by find thin things, four farther off find tall ones. Few of them do: every picture looks elsewhere, and pictures are joined over time
+  for (int i = 0; i < 6; i++) { float a = float(i) * (i < 2 ? 3.1415927 : 2.3999632) + phi, r = i < 2 ? px * 1.1 : sqrt((float(i) - 1.6) / 4.) * reach, d = textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r; if (d < c.z - r * lean) { z += d; hits++; } }
+  if (hits < .5) return 1.; float w = clamp((c.z - z / hits) * width, px * .9, px * 40.), lit = 0.; if (hits > 5.5 && w <= reach) return 0.;
+  for (int i = 0; i < 6; i++) { float a = float(i) * 2.3999632 + phi * 1.7, r = sqrt((float(i) + .5) / 6.) * w; lit += step(c.z - r * lean, textureLod(m, c.xy + vec2(cos(a), sin(a)) * r, 0.).r); }
+  return lit / 6.;
 }
 ` + C[k].slice(at).replace(old, 'shadow = pcss( shadowMap, shadowMapSize, shadowRadius, shadowCoord.xyz );');
   // the two lighter settings let the graphics chip compare and smooth depths by itself: one look-up, or four
   const hw = /vec2 texelSize = vec2\( 1\.0 \) \/ shadowMapSize;[\s\S]*?\) \* 0\.2;/, q = 'float getShadow( sampler2DShadow shadowMap'; if (!hw.test(C[k]) || !C[k].includes(q)) throw new Error('shadow chunk changed');
-  C[k] = C[k].replace(hw, 'shadow = pcf( shadowMap, shadowMapSize.x, shadowRadius, shadowCoord.xyz );').replace(q, /* glsl */`float pcf(sampler2DShadow m, float size, float width, vec3 c) {
-  if (size < 1500.) return texture(m, c);
-  float phi = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); vec2 a = vec2(cos(phi), sin(phi)) * clamp(width * .0026, .9 / size, 2.6 / size), b = vec2(-a.y, a.x) * .55;
+  C[k] = C[k].replace(hw, 'shadow = pcf( shadowMap, shadowMapSize.x, shadowRadius, shadowCoord.xyz );').replace(q, /* glsl */`#ifndef BC_FRAME
+#define BC_FRAME
+uniform float uTick;
+#endif
+float pcf(sampler2DShadow m, float size, float width, vec3 c) {
+  float phi = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uTick, vec2(.06711056, .00583715)))); if (size < 1500.) return .5 * (texture(m, vec3(c.xy + vec2(cos(phi), sin(phi)) * .7 / size, c.z)) + texture(m, vec3(c.xy - vec2(cos(phi), sin(phi)) * .7 / size, c.z))); vec2 a = vec2(cos(phi), sin(phi)) * clamp(width * .0026, .9 / size, 2.6 / size), b = vec2(-a.y, a.x) * .55;
   return .25 * (texture(m, vec3(c.xy + a, c.z)) + texture(m, vec3(c.xy - a, c.z)) + texture(m, vec3(c.xy + b, c.z)) + texture(m, vec3(c.xy - b, c.z)));
 }
 ${q}`);
@@ -221,8 +229,8 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
   float deep = DEPTH[int(L)] * (1. - smoothstep(.55 * uDeep, uDeep + .01, seen));
   if (deep > .002) { // parallax: walk the line of sight down into the pattern
     vec3 e0 = dFdx(vWp), e1 = dFdy(vWp), N = normalize(cross(e0, e1)); float det = g0.x * g1.y - g1.x * g0.y; if (abs(det) > 1e-12) {
-      vec3 T = (e0 * g1.y - e1 * g0.y) / det, B = (e1 * g0.x - e0 * g1.x) / det, V = (vWp - cameraPosition) / seen; float dn = dot(V, N); if (dn > 0.) { N = -N; dn = -dn; } vec2 go = vec2(dot(V, T) / dot(T, T), dot(V, B) / dot(B, B)) * deep / max(.22, -dn); float lod = max(0., .5 * log2(max(dot(g0, g0), dot(g1, g1)) * 262144.)), h0 = 0., q0 = 1., st = 1. / mix(14., 8., -dn), k = 0., t0 = 0.;
-      for (int i = 0; i < 15; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
+      vec3 T = (e0 * g1.y - e1 * g0.y) / det, B = (e1 * g0.x - e0 * g1.x) / det, V = (vWp - cameraPosition) / seen; float dn = dot(V, N); if (dn > 0.) { N = -N; dn = -dn; } vec2 go = vec2(dot(V, T) / dot(T, T), dot(V, B) / dot(B, B)) * deep / max(.22, -dn); float lod = max(0., .5 * log2(max(dot(g0, g0), dot(g1, g1)) * 262144.)), h0 = 0., q0 = 1., st = 1. / mix(9., 6., -dn), k = st * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uTick, vec2(.06711056, .00583715)))), t0 = 0.;
+      for (int i = 0; i < 11; i++) { float q = 1. - textureLod(tHgt, vec3(vU.x + go.x * k, -(vU.y + go.y * k), L), lod).r; if (q <= k || k >= 1.) { float a = h0 - t0, b = k - q; k = mix(t0, k, clamp(a / max(a + b, 1e-4), 0., 1.)); break; } h0 = q; t0 = k; k = min(1., k + st); }
       uw = vU + go * k; cut = 1. - .45 * k * smoothstep(0., .02, deep); } }
   uvL = vec3(uw.x, -uw.y, L); vec2 h0x = vec2(g0.x, -g0.y), h0y = vec2(g1.x, -g1.y); diffuseColor.rgb = textureGrad(tCol, uvL, h0x, h0y).rgb * tint * cut; if (L > 15.5 && L < 16.5) diffuseColor.rgb = mix(diffuseColor.rgb, uGrass * tint, .62) * vec3(.80, .62, .92); nrm = fine > 0. ? textureGrad(tNr, uvL, h0x, h0y).rgb : vec3(.5, .5, textureLod(tNr, uvL, 9.).b); if (L > 13.5 && L < 14.5) diffuseColor.rgb *= vec3(1.10, 1., .87);
   vec2 F = FINE[int(L)]; if (uFine > .5 && F.y > 0. && seen < 36.) { float k = 1. - smoothstep(17., 36., seen); vec3 q = vec3(uw.x * F.y, -uw.y * F.y, F.x), f = textureGrad(tFineC, q, h0x * F.y, h0y * F.y).rgb; diffuseColor.rgb *= mix(vec3(1.), f * f * 4., k * (F.x > 1.5 && F.x < 2.5 ? .8 : 1.)); nrm.xy += (textureGrad(tFineN, q, h0x * F.y, h0y * F.y).rg - .5) * k * .8; } } else diffuseColor.rgb = tint; if (isPool) { float w1 = bcN(vWp.xz * 1.1 + uTime * .22), w2 = bcN(vWp.zx * 1.9 - uTime * .17 + 9.); diffuseColor.rgb = tint * (.62 + .5 * smoothstep(.2, 1., 1. - abs(w1 - w2) * 3.) * fine + .22 * bcN(vWp.xz * .17)); } gGlow = tint * vM.w / 255. * mix(.12, 3.4, uNight);
@@ -298,7 +306,7 @@ export function geometry(p: Packed): THREE.BufferGeometry {
 /** Growing pool of geometries drawn in one batch. */
 export class Batch {
   mesh: THREE.BatchedMesh; private verts: number; private inds: number; private cap: number; private usedV = 0; private usedI = 0; private size = new Map<number, [number, number]>(); private holes = 0;
-  constructor(cap: number, verts: number, inds: number, mat: THREE.Material = solid) { this.cap = cap; this.verts = verts; this.inds = inds; this.mesh = new THREE.BatchedMesh(cap, verts, inds, mat); this.mesh.sortObjects = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; }
+  constructor(cap: number, verts: number, inds: number, mat: THREE.Material = solid) { this.cap = cap; this.verts = verts; this.inds = inds; this.mesh = new THREE.BatchedMesh(cap, verts, inds, mat); this.mesh.sortObjects = true; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; }
   add(p: Packed): number {
     const v = p.pos.length / 3, i = p.idx.length;
     if (this.usedV + v > this.verts || this.usedI + i > this.inds) {
