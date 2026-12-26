@@ -112,11 +112,41 @@ def night(p, _): p.box(-.22, -.18, .16, .22, .18, .50, WAL, .016); p.box(-.20, -
 
 
 # ---- kitchen
+def hull(p, x0, x1, y0, y1, z0, z1, m, t=.032, r=.012):
+    """A cupboard without its front: sides, top, bottom and back, white inside."""
+    p.box(x0, y0, z0, x0 + t, y1, z1, m, r); p.box(x1 - t, y0, z0, x1, y1, z1, m, r); p.box(x0 + .004, y0, z1 - t, x1 - .004, y1, z1, m, r); p.box(x0 + .004, y0, z0, x1 - .004, y1, z0 + t, m, r); p.box(x0 + .004, y1 - t, z0 + .004, x1 - .004, y1, z1 - .004, m, r)
+    W = '#eef1f1'; a, b, c, d, e = x0 + t, x1 - t, z0 + t, z1 - t, y1 - t; p.box(a - .002, y0 + .012, c, a + .010, e, d, W, 0); p.box(b - .010, y0 + .012, c, b + .002, e, d, W, 0); p.box(a, y0 + .012, d - .010, b, e, d + .002, W, 0); p.box(a, y0 + .012, c - .002, b, e, c + .010, W, 0); p.box(a, e - .010, c, b, e + .002, d, W, 0); p.box((a + b) / 2 - .07, y0 + .05, d - .020, (a + b) / 2 + .07, y0 + .11, d - .010, 'glow_cool', .002)
+    return a + .012, b - .012, c, d, e
+def larder(p, x0, x1, y0, y1, zs, seed=0):
+    """Shelves with food on them."""
+    C = ['#c8402f', '#d6a02c', '#7aa84a', '#efe6d2', '#5a9bd4', '#b86a3a', '#f3f1ea', '#8d5a7a']
+    for q, z in enumerate(zs):
+        p.box(x0, y0 + .03, z - .008, x1, y1, z, '#d5e2e4', .002); x = x0 + .035; i = 0
+        while x < x1 - .05:
+            k = int(rnd(i, seed + q * 3.1) * 4); c = C[int(rnd(i, seed + q * 1.7 + 9) * 8)]; y = y0 + .10 + .10 * rnd(i, seed + q + 4); w = .045 + .04 * rnd(i, q + 2.2)
+            if k == 0: p.cyl((x + w / 2, y, z), (x + w / 2, y, z + .13 + .05 * rnd(i, 3)), w * .42, c, n=12, bevel=.006); p.cyl((x + w / 2, y, z + .13), (x + w / 2, y, z + .20), w * .18, c, n=8)
+            elif k == 1: p.box(x, y - .05, z, x + w + .03, y + .05, z + .07 + .05 * rnd(i, 5), c, .006); x += .03
+            elif k == 2: [p.ball(x + w * .5, y + v, z + .032, .032, c, n=1) for v in (-.03, .035)]
+            else: p.cyl((x + w / 2, y, z), (x + w / 2, y, z + .075), w * .48, '#f3f1ea', n=14, bevel=.004); p.cyl((x + w / 2, y, z + .075), (x + w / 2, y, z + .083), w * .5, c, n=14)
+            x += w + .025; i += 1
+HINGE = {1: (.276, -.27), 2: (.298, -.275), 3: (.458, -.295)}
 @thing('huto1', 'huto2', 'huto3')
 def fridge(p, k):
-    if k == 1: p.box(-.28, -.28, .05, .28, .30, 1.24, '#a9c4bd', .07, 4); p.box(-.276, -.315, .06, .276, -.27, .86, '#a9c4bd', .04, 3); p.box(-.276, -.315, .88, .276, -.27, 1.23, '#a9c4bd', .04, 3); handle(p, -.20, -.315, .60, .20, m='chrome'); handle(p, -.20, -.315, .92, .16, m='chrome'); p.box(.05, -.322, 1.10, .20, -.312, 1.13, 'chrome', .004); p.box(-.26, -.24, 0, .26, .28, .06, DARK, .01)
-    elif k == 2: p.box(-.30, -.28, .05, .30, .33, 1.88, '#c9cccd', .015); p.box(-.298, -.335, .07, .298, -.275, .70, 'steel', .014); p.box(-.298, -.335, .715, .298, -.275, 1.87, 'steel', .014); handle(p, -.255, -.335, .78, .55); handle(p, -.255, -.335, .32, .34); p.box(-.29, -.26, 0, .29, .3, .06, DARK, .01); [p.box(x, -.340, z, x + .06, -.334, z + .045, c, .002) for x, z, c in ((.05, 1.35, '#e2b13c'), (.13, 1.28, '#5a9bd4'), (.02, 1.24, '#d0593f'))]; p.box(.08, -.3365, 1.42, .20, -.3345, 1.60, '#f4f1ea', .001)
-    else: p.box(-.46, -.30, .05, .46, .35, 1.84, 'steel_dark', .014); [(p.box(s * .458 if s < 0 else .003, -.362, .74, -.003 if s < 0 else .458, -.295, 1.835, 'steel_dark', .016), handle(p, s * .035, -.362, .95, .62, m='chrome')) for s in (-1, 1)]; [p.box(-.458, -.362, a, .458, -.295, b, 'steel_dark', .016) for a, b in ((.07, .39), (.40, .73))]; [handle(p, -.30, -.362, z, .60, False, 'chrome') for z in (.33, .67)]; p.box(-.36, -.366, 1.15, -.16, -.345, 1.50, 'gloss', .012); p.box(-.33, -.369, 1.40, -.19, -.364, 1.46, 'glow_cool', .002); p.box(-.44, -.28, 0, .44, .32, .06, DARK, .01)
+    if k == 1: a, b, c, d, e = hull(p, -.28, .28, -.27, .30, .86, 1.24, '#a9c4bd', .030, .02); larder(p, a, b, -.26, e - .01, (c + .012, c + .17), 3); p.box(-.28, -.28, .05, .28, .30, .87, '#a9c4bd', .05, 4); p.box(-.276, -.315, .06, .276, -.27, .86, '#a9c4bd', .04, 3); handle(p, -.20, -.315, .60, .20, m='chrome'); p.box(-.26, -.24, 0, .26, .28, .06, DARK, .01)
+    elif k == 2: a, b, c, d, e = hull(p, -.30, .30, -.28, .33, .70, 1.88, '#c9cccd'); larder(p, a, b, -.27, e - .01, (c + .012, c + .30, c + .57, c + .83), 1); p.box(-.30, -.28, .05, .30, .33, .71, '#c9cccd', .012); p.box(-.298, -.335, .07, .298, -.275, .70, 'steel', .014); handle(p, -.255, -.335, .32, .34); p.box(-.29, -.26, 0, .29, .3, .06, DARK, .01)
+    else: a, b, c, d, e = hull(p, -.46, .46, -.30, .35, .73, 1.84, 'steel_dark'); p.box(-.012, -.29, c, .012, e, d, '#eef1f1', .002); larder(p, a, -.02, -.29, e - .01, (c + .012, c + .27, c + .53, c + .78), 2); larder(p, .02, b, -.29, e - .01, (c + .012, c + .27, c + .53, c + .78), 5); p.box(-.46, -.30, .05, .46, .35, .74, 'steel_dark', .012); p.box(-.458, -.362, .74, -.003, -.295, 1.835, 'steel_dark', .016); handle(p, -.035, -.362, .95, .62, m='chrome'); [p.box(-.458, -.362, a, .458, -.295, b, 'steel_dark', .016) for a, b in ((.07, .39), (.40, .73))]; [handle(p, -.30, -.362, z, .60, False, 'chrome') for z in (.33, .67)]; p.box(-.36, -.366, 1.15, -.16, -.345, 1.50, 'gloss', .012); p.box(-.33, -.369, 1.40, -.19, -.364, 1.46, 'glow_cool', .002); p.box(-.44, -.28, 0, .44, .32, .06, DARK, .01)
+@thing('huto1a', 'huto2a', 'huto3a')
+def fridgedoor(p, k):
+    """The door by itself; its hinge stands at the origin."""
+    def f():
+        if k == 1: p.box(-.276, -.315, .88, .276, -.27, 1.23, '#a9c4bd', .04, 3); handle(p, -.20, -.315, .92, .16, m='chrome'); p.box(.05, -.322, 1.10, .20, -.312, 1.13, 'chrome', .004); B = (-.22, .22, -.268, 0, (.93, 1.08))
+        elif k == 2: p.box(-.298, -.335, .715, .298, -.275, 1.87, 'steel', .014); handle(p, -.255, -.335, .78, .55); [p.box(x, -.340, z, x + .06, -.334, z + .045, c, .002) for x, z, c in ((.05, 1.35, '#e2b13c'), (.13, 1.28, '#5a9bd4'), (.02, 1.24, '#d0593f'))]; p.box(.08, -.3365, 1.42, .20, -.3345, 1.60, '#f4f1ea', .001); B = (-.24, .24, -.273, 1, (.80, 1.15, 1.48))
+        else: p.box(.003, -.362, .74, .458, -.295, 1.835, 'steel_dark', .016); handle(p, .035, -.362, .95, .62, m='chrome'); B = (.05, .42, -.293, 2, (.82, 1.15, 1.48))
+        a, b, y, sd, zs = B; p.box(a - .02, y - .004, zs[0] - .05, b + .02, y + .006, zs[-1] + .14, '#eef1f1', .004)
+        for q, z in enumerate(zs):
+            p.box(a, y, z, b, y + .085, z + .010, '#d5e2e4', .003); p.box(a, y + .078, z, b, y + .085, z + .05, '#d5e2e4', .003); x = a + .035
+            for i in range(int((b - a) / .075)): h = .10 + .12 * rnd(i, sd + q) if len(zs) > 2 else .10; p.cyl((x, y + .042, z + .01), (x, y + .042, z + .01 + h), .026, ('#7a2f28', '#efe6d2', '#d6a02c', '#3f5f3a', '#c8402f')[int(rnd(i, sd * 2 + q) * 5)], n=10, bevel=.005); x += .075
+    p.at(-HINGE[k][0], -HINGE[k][1], 0, fn=f)
 def cabinet(p, x0, x1, front, top, tw=.035, sink=None, stove=0, plinth=DARK, grip='steel', parts=None, drawers=()):
     """A run of base units; the doors are cut to even widths."""
     p.box(x0 + .01, -.27, 0, x1 - .01, .30, .10, plinth, .004); p.box(x0, -.29, .09, x1, .30, .87, front, .006); n = parts or max(1, round((x1 - x0) / .5)); w = (x1 - x0) / n
@@ -136,7 +166,7 @@ def kitchen(p, k):
     if k == 1: p.box(S - .28, -.27, t, S + .28, .26, t + .012, 'steel', .006); [(p.cyl((S + x, y, t + .01), (S + x, y, t + .024), .045, DARK, n=16), [p.at(S + x, y, t + .03, rz=45 * j, fn=lambda: p.box(-.105, -.005, 0, .105, .005, .010, 'black', .002)) for j in range(4)]) for x in (-.14, .14) for y in (-.13, .13)]
     else: p.box(S - .28, -.26, t, S + .28, .24, t + .006, 'gloss', .003); [p.cyl((S + x, y, t + .0062), (S + x, y, t + .0068), r, 'steel_dark', n=28) for x, y, r in ((-.14, -.12, .09), (.14, -.12, .075), (-.14, .11, .07), (.14, .11, .095))]
     # pot, kettle, board, bottles
-    p.cyl((S - .14, .11, t + .03), (S - .14, .11, t + .16), .095, 'steel' if k < 3 else 'cuprum', n=24, bevel=.010); p.cyl((S - .14, .11, t + .16), (S - .14, .11, t + .172), .098, 'steel' if k < 3 else 'cuprum', n=24, bevel=.004); p.ball(S - .14, .11, t + .185, .013, DARK, n=2); p.box(-.12, -.12, t, .18, .10, t + .022, WAL, .008); p.at(.03, -.01, t + .022, rz=25, fn=lambda: (p.ball(0, 0, .03, .034, '#c8402f', n=2), p.ball(.07, .02, .028, .031, '#d6a02c', n=2)))
+    p.cyl((S - .14, .11, t + .03), (S - .14, .11, t + .16), .095, 'steel' if k < 3 else 'cuprum', n=24, bevel=.010); p.cyl((S - .14, .11, t + .16), (S - .14, .11, t + .172), .098, 'steel' if k < 3 else 'cuprum', n=24, bevel=.004); p.ball(S - .14, .11, t + .185, .013, DARK, n=2); p.box(-.06, -.14, t, .24, .09, t + .022, WAL, .008); p.cyl((.02, .19, t), (.02, .19, t + .05), .05, '#e8e4da', r1=.075, n=20, bevel=.006); [p.ball(.02 + .032 * math.cos(q), .19 + .032 * math.sin(q), t + .062, .030, c, n=2) for q, c in ((.4, '#c8402f'), (2.5, '#d6a02c'), (4.6, '#7aa84a'))]
     for i, (x, h, c) in enumerate(((.98, .24, '#3f5f3a'), (1.05, .20, '#c9a24a'), (1.11, .15, '#7a2f28'))): p.cyl((x, .20, t), (x, .20, t + h * .68), .028, c, n=12, bevel=.008); p.cyl((x, .20, t + h * .66), (x, .20, t + h), .011, c, n=8)
     # splash back, shelf or cupboards, hood
     if k == 1:
@@ -173,17 +203,26 @@ def shower(p, k):
     w, d = {1: (.80, .80), 2: (.92, .92), 3: (1.35, .95)}[k]; x0, x1, y0, y1 = -w / 2, w / 2, -d / 2, d / 2; p.box(x0, y0, 0, x1, y1, .07 if k < 3 else .025, '#f1f0ec', .018); p.box(x0 + .05, y0 + .05, .0695 if k < 3 else .0245, x1 - .05, y1 - .05, .071 if k < 3 else .026, '#dfe0de' if k < 3 else 'quartz#6f767a', .002); p.cyl((0, 0, .07 if k < 3 else .025), (0, 0, .075 if k < 3 else .03), .045, 'chrome', n=20)
     hx, hz = (0, 1.98) if k < 3 else (.22, 2.12)
     if k == 1:
-        p.tube([(x0, y1, 2.0), (x0, y0, 2.0), (x1, y0, 2.0), (x1, y1, 2.0)], .012, 'chrome', 8); N = 40; pt = lambda i, z, o: (lambda t: (x0 + .0 + o * 0, y1 - .10 - t * (d - .12), z) if t <= 1 else (x0 + (t - 1) * w * .55, y0, z))(i / N * 1.9); R = []
-        for z in (.12, .9, 1.97):
-            A = [];
-            for i in range(N + 1): q = pt(i, z, 0); t = i / N * 1.9; r = .022 * math.sin(i * 1.15) * (1.15 - z * .3); A.append((q[0] - (r if t <= 1 else 0), q[1] - (0 if t <= 1 else r), z))
-            B = [(a + .004, b + .004, c) for a, b, c in A]; R.append(A + B[::-1])
-        p.loft(R, '#cfe0e2', angle=70); p.tube([(0, y1 - .03, 1.05), (0, y1 - .03, 2.02), (0, y1 - .18, 2.08)], .010, 'chrome', 8); p.cyl((0, y1 - .18, 2.08), (0, y1 - .22, 2.0), .02, 'chrome', r1=.055, n=18)
+        p.tube([(x0, y1, 2.0), (x0, y0, 2.0), (x1, y0, 2.0), (x1, y1, 2.0)], .012, 'chrome', 8); p.tube([(0, y1 - .03, 1.05), (0, y1 - .03, 2.02), (0, y1 - .18, 2.08)], .010, 'chrome', 8); p.cyl((0, y1 - .18, 2.08), (0, y1 - .22, 2.0), .02, 'chrome', r1=.055, n=18)
     else:
-        G = 'glass'; p.box(x0, y0 + .02, .07 if k == 2 else .025, x0 + .008, y1, 2.05, G, .001); (p.box(x0, y0, .07, x0 + w * .42, y0 + .008, 2.05, G, .001), p.box(x0 + w * .44, y0 - .012, .075, x1, y0 - .004, 2.04, G, .001), p.box(x1 - .008, y0, .07, x1, y1, 2.05, G, .001)) if k == 2 else p.box(x0, y0, .025, x0 + w * .55, y0 + .010, 2.15, G, .001)
-        [p.box(x - .012, y - .012, .02, x + .012, y + .012, 2.07 if k == 2 else 2.17, 'chrome' if k == 2 else DARK, .003) for x, y in (((x0, y0), (x1, y0)) if k == 2 else ((x0, y0),))]; p.box(x0 - .012, y0 - .014, 2.05, x1 + .012, y0 + .014, 2.075, 'chrome', .004) if k == 2 else p.box(x0 - .01, y0 - .008, 2.15, x0 + w * .55, y0 + .016, 2.17, DARK, .003); k == 2 and handle(p, x0 + w * .52, y0 - .012, 1.0, .26, m='chrome')
+        G = 'glass'; p.box(x0, y0 + .02, .07 if k == 2 else .025, x0 + .008, y1, 2.05, G, .001); (p.box(x0, y0, .07, x0 + w * .42, y0 + .008, 2.05, G, .001), p.box(x1 - .008, y0, .07, x1, y1, 2.05, G, .001)) if k == 2 else p.box(x0, y0, .025, x0 + w * .55, y0 + .010, 2.15, G, .001)
+        [p.box(x - .012, y - .012, .02, x + .012, y + .012, 2.07 if k == 2 else 2.17, 'chrome' if k == 2 else DARK, .003) for x, y in (((x0, y0), (x1, y0)) if k == 2 else ((x0, y0),))]; p.box(x0 - .012, y0 - .014, 2.05, x1 + .012, y0 + .014, 2.075, 'chrome', .004) if k == 2 else p.box(x0 - .01, y0 - .008, 2.15, x0 + w * .55, y0 + .016, 2.17, DARK, .003); p.box(x0 + .3, y0 - .30, 0, x1 - .1, y0 - .02, .014, fab('#8fa39a'), .005)
         m = 'chrome' if k == 2 else 'gold'; p.cyl((hx, y1 - .035, .95), (hx, y1 - .035, hz), .010, m, n=10); p.tube([(hx, y1 - .035, hz), (hx, y1 - .05, hz + .04), (hx, y1 - .30, hz + .04)], .010, m, 8); p.cyl((hx, y1 - .30, hz + .012), (hx, y1 - .30, hz + .026), .11 if k == 2 else .15, m, n=28, bevel=.004); p.box(hx - .11, y1 - .07, 1.02, hx + .11, y1 - .02, 1.06, m, .012)
     p.box(x1 - .26, y1 - .11, 1.15, x1 - .06, y1 - .01, 1.17, 'chrome', .004); [p.cyl((x1 - .22 + i * .06, y1 - .06, 1.17), (x1 - .22 + i * .06, y1 - .06, 1.17 + h), .021, c, n=12, bevel=.006) for i, (h, c) in enumerate(((.17, '#7fa7a0'), (.14, '#e8c26a'), (.11, '#e9e6df')))]
+def curtain(p, front, tight):
+    w = d = .80; x0, y0, y1 = -.4, -.4, .4; N = 56; L = d - .12; F = w * front; R = []
+    for z in (.12, .9, 1.97):
+        A = []
+        for i in range(N + 1):
+            t = i / N * (L + F); u = i * 1.15; a = .022 * tight * math.sin(u) * (1.15 - z * .3); A.append((x0 - a, y1 - .10 - t, z) if t <= L else (x0 + t - L, y0 - a, z))
+        R.append(A + [(a + .004, b + .004, c) for a, b, c in A][::-1])
+    p.loft(R, '#cfe0e2', angle=70)
+@thing('zuhany1cs')
+def curtain_shut(p, _): curtain(p, 1., 1.)
+@thing('zuhany2a', 'zuhany3a')
+def showerdoor(p, k):
+    """Glass door, hinge at the origin."""
+    a = {1: -(.92 * .56), 2: -(1.35 * .45)}[k]; h = 2.04 if k == 1 else 2.12; m = 'chrome' if k == 1 else 'gold'; p.box(a, -.008, .075 if k == 1 else .03, 0, 0, h, 'glass', .001); handle(p, a + .06, -.008, 1.0, .26, m=m); [p.box(-.045, -.016, z, .004, .008, z + .05, m, .003) for z in (.32, 1.72)]
 @thing('mosdo1', 'mosdo2', 'mosdo3')
 def basin(p, k):
     W = {1: .52, 2: .82, 3: 1.36}[k]; Z = .84
@@ -313,6 +352,35 @@ def rack(p, _): p.box(-.42, .0, 1.62, .42, .025, 1.74, OAK, .008); [p.tube([(x, 
 @thing('macska')
 def cat(p, _):
     c = '#b98a5c'; soft(p, 0, .03, .0, .20, .34, .15, c, .55, .006, 4, 8, .015); p.ball(.0, -.15, .10, .066, c, sy=.95, n=3); [p.cyl((s * .036, -.145, .145), (s * .043, -.14, .195), .022, c, r1=.002, n=6) for s in (-1, 1)]; p.tube([(.06, .19, .035), (.15, .10, .03), (.14, -.05, .03), (.07, -.14, .03)], [.024, .022, .019, .010], c, 8); p.ball(0, -.21, .09, .022, '#e9dcc8', n=2)
+
+
+# ---- things in hand and on the counter; long ones lie along +z like the fork
+@thing('serpenyo')
+def pan(p, _): p.loft([[(q * math.cos(2 * PI * i / 32), q * math.sin(2 * PI * i / 32), z) for i in range(32)] for q, z in ((.02, 0), (.105, 0), (.135, .042), (.140, .044), (.136, .046), (.128, .040), (.100, .007), (.0, .006))], 'graphite', angle=40); p.tube([(0, -.130, .036), (0, -.19, .050), (0, -.31, .062)], [.009, .011, .012], 'black', 8)
+@thing('kes')
+def knife(p, _): p.box(-.007, -.011, -.075, .007, .011, .040, 'black', .004); p.loft([[(-.0011, -.013, z), (.0011, -.013, z), (.0012, b, z), (-.0012, b, z)] for z, b in ((.040, .016), (.15, .014), (.185, .002), (.203, -.011))], 'steel', angle=20)
+@thing('repa')
+def carrot(p, _): p.at(0, 0, .018, ry=90, fn=lambda: (p.cyl((0, 0, -.09), (0, 0, .07), .008, '#d9702a', r1=.019, n=12, bevel=.003), [p.tube([(0, 0, .07), (.012 * math.cos(a), .012 * math.sin(a), .10), (.022 * math.cos(a), .022 * math.sin(a), .135)], [.003, .003, .001], 'leaf', 4) for a in (0, 1.6, 3.1, 4.6)]))
+@thing('szeletek')
+def slices(p, _): [p.at(.045 * math.cos(i * 2.4) * (i / 26) ** .5, .040 * math.sin(i * 2.4) * (i / 26) ** .5, .004 + .012 * (1 - i / 26) + .004 * rnd(i), rz=i * 77, rx=14 * (rnd(i, 3) - .5), fn=lambda: p.cyl((0, 0, 0), (0, 0, .006), .015, ('#d9702a', '#e08a3c', '#7aa84a', '#c8402f')[i % 4], n=10)) for i in range(26)]
+@thing('etel')
+def food(p, _): p.loft([[(q * math.cos(2 * PI * i / 22) * (1 + .08 * math.sin(i * 1.7)), q * math.sin(2 * PI * i / 22) * (1 + .08 * math.cos(i * 2.3)), z) for i in range(22)] for q, z in ((.086, 0), (.080, .012), (.056, .021), (.022, .026), (.002, .027))], '#e3bf6d', angle=70); [p.at(.060 * math.cos(i * 2.4) * (i / 18) ** .5, .060 * math.sin(i * 2.4) * (i / 18) ** .5, .020 - .012 * i / 18, rz=i * 50, rx=20 * (rnd(i) - .5), fn=lambda: p.box(-.011, -.009, 0, .011, .009, .010, ('#c8402f', '#7aa84a', '#d9702a', '#a8643a')[i % 4], .003)) for i in range(18)]
+@thing('tanyer')
+def plate(p, _): p.loft([[(q * math.cos(2 * PI * i / 36), q * math.sin(2 * PI * i / 36), z) for i in range(36)] for q, z in ((.060, 0), (.085, .002), (.128, .017), (.131, .019), (.127, .020), (.086, .007), (.0, .006))], '#f4f2ec', angle=50)
+@thing('terit')
+def cover(p, _): p.box(-.16, -.12, 0, .16, .12, .002, fab('#6f8791'), .0006) if False else None; p.box(.155, -.10, 0, .215, .10, .003, '#7f93a3', .001); p.box(.178, -.095, .003, .188, .02, .0055, 'chrome', .001); p.box(.179, .02, .003, .193, .095, .0055, 'chrome', .001); p.cyl((.17, .17, 0), (.17, .17, .105), .028, '#cfe3ea', r1=.033, n=18); p.cyl((.17, .17, .1045), (.17, .17, .1055), .0315, '#e8d79a', n=18)
+@thing('fogkefe')
+def toothbrush(p, _): p.tube([(0, 0, -.07), (0, 0, .06), (0, .002, .115)], [.0055, .0045, .0032], '#4a90c0', 6); p.box(-.005, -.010, .088, .005, 0, .116, '#f4f2ec', .001)
+@thing('torolkozo')
+def towel(p, _): soft(p, 0, 0, -.13, .26, .07, .26, fab('#e9e4d8'), .30, .014, 4, 8); p.box(-.128, -.036, -.10, .128, .036, -.085, fab('#8fa39a'), .004)
+@thing('ontozo')
+def can(p, _): p.cyl((0, 0, -.13), (0, 0, .02), .075, '#5f7a72', r1=.066, n=22, bevel=.008); p.tube([(0, -.07, -.09), (0, -.15, -.02), (0, -.24, .075)], [.014, .011, .009], '#5f7a72', 9); p.cyl((0, -.235, .068), (0, -.262, .094), .010, '#5f7a72', r1=.028, n=16); p.tube([(0, -.045, .015), (0, -.02, .085), (0, .05, .085), (0, .085, .02), (0, .073, -.07)], .009, '#5f7a72', 8)
+@thing('sulyzo')
+def dumbbell(p, _): p.cyl((0, 0, -.075), (0, 0, .075), .014, 'steel', n=12); [p.cyl((0, 0, s * .062), (0, 0, s * .128), .048, 'black', n=8, bevel=.006) for s in (-1, 1)]
+@thing('tavka')
+def remote(p, _): p.box(-.021, -.008, -.075, .021, .008, .080, 'black', .005); [p.cyl((x, -.0085, z), (x, -.0075, z), .0045, c, n=8) for x, z, c in ((-.010, .06, '#c8402f'), (.010, .06, '#e4e4e4'), (-.010, .03, '#e4e4e4'), (.010, .03, '#e4e4e4'), (0, .0, '#e4e4e4'))]
+@thing('papir')
+def paper(p, _): p.box(-.074, -.001, -.02, .074, .001, .19, '#f6f4ee', .0004); [p.box(-.058, -.0016, .165 - i * .016, .058 - .05 * rnd(i), -.0009, .169 - i * .016, '#5a5f66', 0) for i in range(10)]
 
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'game', 'public', 'art', 'otthon.bin')

@@ -36,7 +36,7 @@ function skin(b: number) { const o = b * 9; if (b < 5 || b > 10) { for (let i = 
 export function hand(right: boolean, out: number[]) { const b = right ? 10 : 7; skin(b); const d = [right ? -S0 : S0, -C0, 0]; for (let r = 0; r < 3; r++) out[r] = T[b * 3 + r] + (R[r * 3] * d[0] + R[r * 3 + 1] * d[1]) * .085; return out; }
 
 // ---- what people do. t: seconds, s: something of their own (0..1)
-export const DO = { jar: 0, telefon: 1, ul: 2, beszel: 3, ernyo: 4, bringa: 5, int: 6, eszik: 7, iszik: 8, foz: 9, gepel: 10, olvas: 11, tv: 12, zuhany: 13, mosdo: 14, edz: 15, tanc: 16, alszik: 17, soprol: 18, szonok: 19, olel: 20, taps: 21, dolgozik: 22, szomoru: 23, orul: 24, kezfog: 25, ulbeszel: 26, vece: 27, plakat: 28, vegez: 29 } as const;
+export const DO = { jar: 0, telefon: 1, ul: 2, beszel: 3, ernyo: 4, bringa: 5, int: 6, eszik: 7, iszik: 8, foz: 9, gepel: 10, olvas: 11, tv: 12, zuhany: 13, mosdo: 14, edz: 15, tanc: 16, alszik: 17, soprol: 18, szonok: 19, olel: 20, taps: 21, dolgozik: 22, szomoru: 23, orul: 24, kezfog: 25, ulbeszel: 26, vece: 27, plakat: 28, vegez: 29, nyit: 30, kivesz: 31, vag: 32, tal: 33, visz: 34, mosogat: 35, torol: 36, fogmos: 37, ontoz: 38, tavka: 39, fekvo: 40, guggol: 41, emel: 42, nyujt: 43, harap: 44 } as const;
 const arm = (P: Pose, right: boolean, x: number, y: number, z: number, elbow: number, wrist = 0, twist = 0) => { const b = right ? 24 : 15; P[b] = x; P[b + 1] = y; P[b + 2] = z; P[b + 3] = elbow; P[b + 4] = twist; P[b + 5] = 0; P[b + 6] = wrist; P[b + 7] = 0; P[b + 8] = 0; };
 const leg = (P: Pose, right: boolean, hip: number, knee: number, out: number, side: number, foot = knee - hip) => { const b = right ? 42 : 33; P[b] = hip; P[b + 1] = out; P[b + 2] = side; P[b + 3] = knee; P[b + 4] = 0; P[b + 5] = 0; P[b + 6] = foot; P[b + 7] = 0; P[b + 8] = 0; };
 /** Puts a palm at a point of the body as it stands (x towards its own side) with the elbow hanging down and `wide` to the side. */
@@ -71,14 +71,15 @@ function lie(P: Pose, t: number, s: number) { P.fill(0); P[P0 + 3] = -PI / 2; P[
 
 const ease = (x: number) => x * x * (3 - 2 * x), beat = (t: number, len: number, a: number, b: number) => { const q = ((t % len) + len) % len / len; return q < a ? 0 : q < a + .08 ? ease((q - a) / .08) : q < b ? 1 : q < b + .08 ? 1 - ease((q - b) / .08) : 0; };
 /** Works out the pose for something that is being done. */
-export function act(P: Pose, what: number, t: number, ph: number, a: number, s: number) {
+export function act(P: Pose, what: number, t: number, ph: number, a: number, s: number, u = 9) {
   const j = t + s * 37;
-  if (what === DO.jar || what === DO.telefon || what === DO.beszel || what === DO.ernyo || what === DO.int || what === DO.plakat) {
+  if (what === DO.jar || what === DO.telefon || what === DO.beszel || what === DO.ernyo || what === DO.int || what === DO.plakat || what === DO.visz) {
     if (a > .06) { stand(X, t, s); walk(P, ph, a, s); const k = min(1, a / .3); if (k < 1) for (let i = 0; i < POSE; i++) P[i] = X[i] + (P[i] - X[i]) * k; } else stand(P, t, s);
     if (what === DO.telefon) { if (s < .45) { reach(P, true, .118, 1.585, .020, -.25, .42, .55); gaze(P, .02, -.10, -.14); } else { reach(P, true, .05, 1.25 + sin(j * 3) * .004, .30, .1); if (s > .72) reach(P, false, .05, 1.24, .29, .1); gaze(P, .52, 0); } }
     else if (what === DO.beszel) { const g = sin(j * 1.7) * .5 + .5, h = sin(j * 2.3 + 1) * .5 + .5, on = sin(j * .6) > -.2 ? 1 : .35; reach(P, true, .24 + .06 * h, 1.02 + .24 * g * on, .24 + .10 * h * on, -.3 * g); if (s > .4) reach(P, false, .25 + .05 * g, 1.00 + .20 * h * on, .22 + .10 * g * on, -.3 * h); gaze(P, .04 + .07 * sin(j * 2.9) * on, .10 * sin(j * .8), .06 * sin(j * 1.1)); }
     else if (what === DO.ernyo) reach(P, true, .20, 1.30, .23);
     else if (what === DO.int) { reach(P, true, .36 + .07 * sin(j * 9), 1.72, .12, -.2, 1.); gaze(P, -.05, 0, .06); }
+    else if (what === DO.visz) { reach(P, true, .125, 1.105, .33, .15); reach(P, false, .125, 1.105, .33, .15); P[9] += .04; }
     else if (what === DO.plakat) { const k = sin(j * 2.2); reach(P, true, .10 + .05 * k, 1.56 + .14 * k, .42, -.3); reach(P, false, .16, 1.42, .42, -.3); gaze(P, -.25, 0); }
     return;
   }
@@ -88,7 +89,21 @@ export function act(P: Pose, what: number, t: number, ph: number, a: number, s: 
     case DO.bringa: { P.fill(0); P[P0 + 1] = .085; P[P0 + 2] = -.19; for (const right of [false, true]) { const u = ph + (right ? PI : 0), dx = .15 + .165 * sin(u), dy = -.635 + .165 * cos(u), l = min(.815, Math.hypot(dx, dy)), k = PI - Math.acos(max(-1, min(1, (.415 * .415 * 2 - l * l) / (2 * .415 * .415)))); leg(P, right, Math.atan2(dx, -dy) + k / 2, k, .03, .01, (k / 2 - Math.atan2(dx, -dy)) * .8 - .10); } P[0] = .22; spine(P, .16); gaze(P, -.32, .12 * sin(j * .4)); reach(P, false, .245, 1.05, .46, .2, .8); reach(P, true, .245, 1.05, .46, .2, .8); break; }
     case DO.eszik: { sit(P, t, s); const m = beat(j, 4.2, .15, .42); P[3] += .06; reach(P, true, .12 - .04 * m, 1.14 + .27 * m, .36 - .10 * m, .1, .6); reach(P, false, .14, 1.13, .36, .1, .6); gaze(P, .30 - .04 * m, 0); break; }
     case DO.iszik: { stand(P, t, s); const m = beat(j, 6, .3, .55); reach(P, true, .12 - .055 * m, 1.24 + .27 * m, .30 - .10 * m, -.2 * m, .6); gaze(P, .08 - .20 * m, 0); break; }
-    case DO.foz: { stand(P, t, s); const u = j * 3.1; reach(P, true, .12 + .05 * cos(u), 1.10, .40 + .05 * sin(u), .3); reach(P, false, .16, 1.06, .36, .2); spine(P, .14); gaze(P, .46, .06 * sin(j * .7)); break; }
+    case DO.foz: { stand(P, t, s); const u = j * 3.1; reach(P, true, .06 + .05 * cos(u), 1.135 + .01 * sin(u * 2), .355 + .05 * sin(u), .25); reach(P, false, .165, 1.03, .235, .1, .7); spine(P, .13); gaze(P, .50, .06 * sin(j * .7)); break; }
+    case DO.nyit: { stand(P, t, s); const g = ease(min(1, u / .3)), q = ease(max(0, min(1, (u - .35) / .55))); reach(P, true, .10 + .16 * q, 1.0 + .12 * g, .22 + .26 * g - .24 * q, .1); spine(P, .05 + .05 * g - .05 * q, -.12 * q); gaze(P, .12, 0); break; }
+    case DO.kivesz: { stand(P, t, s); const q = sin(max(0, min(1, u / 1.7)) * PI) ** 1.4; reach(P, true, .10 - .06 * q, 1.06 + .10 * q, .28 + .28 * q, .1); reach(P, false, .30, 1.10, .20, 0, .9); spine(P, .06 + .20 * q, .10 * q); gaze(P, .26, -.08 * q); break; }
+    case DO.vag: { stand(P, t, s); const q = Math.abs(sin(j * 7.5)), w = (j * .22) % 1; reach(P, true, .055 - .04 * w, 1.005 + .035 * q, .315, .30, .55); reach(P, false, .045 + .035 * w, .995, .385, .35, .5); spine(P, .15); gaze(P, .58, .02 * sin(j)); break; }
+    case DO.tal: { stand(P, t, s); const q = .5 - .5 * cos(j * 2.6), up = sin(j * 2.6) ** 2; reach(P, true, -.06 + .24 * q, 1.10 + .05 * up, .37, .25); reach(P, false, .20, 1.03, .25, .1, .7); spine(P, .14, -.10 * q); gaze(P, .50, .12 - .28 * q); break; }
+    case DO.mosogat: { stand(P, t, s); const q = j * 6; reach(P, true, .035 + .035 * cos(q), 1.035 + .02 * sin(q), .425 + .015 * sin(q), .2); reach(P, false, .085, 1.03, .43, .2); spine(P, .19); gaze(P, .50, .03 * sin(j * .6)); break; }
+    case DO.torol: { stand(P, t, s); const q = sin(j * 7) * .035, w = sin(j * .9); reach(P, true, .135, 1.70 + q, .015 + .03 * w, -.1, 1.2, .2); reach(P, false, .135, 1.70 - q, .015 - .03 * w, -.1, 1.2, .2); spine(P, .10); gaze(P, .24, .10 * w, .10 * w); break; }
+    case DO.fogmos: { stand(P, t, s); const q = sin(j * 17) * .016, w = sin(j * .8) > 0 ? .02 : -.012; reach(P, true, .115 + q, 1.505 + w, .165, .1, 1.3, .1); reach(P, false, .23, .95, .34, .5); spine(P, .10); gaze(P, .06, .04 * sin(j * .5)); break; }
+    case DO.ontoz: { stand(P, t, s); const q = sin(j * 1.1); reach(P, true, .13 + .05 * q, 1.17 + .01 * sin(j * 2.3), .34, .1); reach(P, false, .17, .98, .12, .3, 2); spine(P, .10, -.05 * q); gaze(P, .40, -.06 * q); break; }
+    case DO.tavka: { sit(P, t, s, .16); const g = ease(min(1, u / .4)); reach(P, true, .13, 1.06 + .10 * g, .26 + .14 * g, 0); gaze(P, -.02, 0); break; }
+    case DO.fekvo: { P.fill(0); const m = .5 - .5 * cos(j * 2.3), f = PI / 2 - .30 + .20 * m, c = cos(f), n = sin(f), oy = .03 - (.01 * c - .165 * n), oz = -.86 - (.01 * n + .165 * c), body = (Y: number, Z: number) => [(Y - oy) * c + (Z - oz) * n, -(Y - oy) * n + (Z - oz) * c]; P[P0 + 3] = f; P[P0 + 1] = oy; P[P0 + 2] = oz; const [hy, hz] = body(.075, .50); reach(P, true, .25, hy, hz, -1.35, .9, -.2); reach(P, false, .25, hy, hz, -1.35, .9, -.2); leg(P, true, 0, .02, 0, .02, .02); leg(P, false, 0, .02, 0, .02, .02); gaze(P, -.45, 0); break; }
+    case DO.guggol: { P.fill(0); P[P0 + 1] = -.52; P[P0 + 2] = -.16; leg(P, false, 1.95, 2.20, .30, .16, .32); leg(P, true, 1.10, 2.35, .05, .08, .95); spine(P, .42); const q = sin(j * 1.6); reach(P, true, .06, .93 + .02 * cos(j * 3.2), .56 + .05 * q, .5); reach(P, false, .19, .92, .26, .1); gaze(P, .30, .05 * q); break; }
+    case DO.emel: { stand(P, t, s); const c = j % 16; if (c < 9) { for (const right of [false, true]) { const m = .5 - .5 * cos(j * 2.4 + (right ? 0 : PI)); reach(P, right, .24 - .02 * m, .86 + .46 * m, .08 + .22 * m * (1.35 - m), 0, .2, -1); } gaze(P, .05, 0); } else { const m = .5 - .5 * cos(j * 2.1); for (const right of [false, true]) reach(P, right, .29 - .08 * m, 1.45 + .50 * m, .05, 0, 1.4, .1); gaze(P, -.08 * m, 0); } leg(P, false, .06, .10, .2, .09); leg(P, true, .06, .10, .2, .09); break; }
+    case DO.nyujt: { stand(P, t, s); const c = j % 8; if (c < 4.5) { const m = ease(min(1, c / .9)) * ease(min(1, (4.5 - c) / .8)); reach(P, true, .10 + .10 * (1 - m), 1.0 + .98 * m, .10 - .06 * m, 0, 1.2, .2); reach(P, false, .10 + .10 * (1 - m), 1.0 + .98 * m, .10 - .06 * m, 0, 1.2, .2); spine(P, -.10 * m, 0, .16 * m * sin(j * .8)); gaze(P, -.22 * m, 0); } else { const m = ease(min(1, (c - 4.5) / 1)) * ease(min(1, (8 - c) / .9)); P[0] = .75 * m; spine(P, .75 * m); leg(P, false, .75 * m, .10 * m, .14, .06, 0); leg(P, true, .75 * m, .10 * m, .14, .06, 0); P[P0 + 2] = -.13 * m; reach(P, true, .12, 1.0 + .35 * m, .15 + .42 * m, 0, .3); reach(P, false, .12, 1.0 + .35 * m, .15 + .42 * m, 0, .3); gaze(P, .3 * m, 0); } break; }
+    case DO.harap: { stand(P, t, s); const m = beat(j, 3.4, .15, .42); reach(P, true, .11 - .045 * m, 1.22 + .275 * m, .29 - .105 * m, -.15 * m, .6); gaze(P, .12 - .10 * m, .12 * sin(j * .5) * (1 - m)); break; }
     case DO.gepel: { sit(P, t, s); P[3] += .04; const u = sin(j * 11) * .03, v = sin(j * 13 + 1) * .03; reach(P, true, .09, 1.115 + u * .3, .40, .15 + u * 2, .6); reach(P, false, .09, 1.115 + v * .3, .40, .15 + v * 2, .6); gaze(P, .12, .05 * sin(j * .6)); break; }
     case DO.olvas: { sit(P, t, s, .12); const m = beat(j, 9, .8, .86); reach(P, true, .09 - .06 * m, 1.24 + .03 * m, .32, .1); reach(P, false, .09, 1.24, .32, .1); gaze(P, .46, .05 * sin(j * .9)); break; }
     case DO.tv: sit(P, t, s, .24); gaze(P, -.02, .06 * sin(j * .3)); if (s > .5) reach(P, true, .40, 1.30, .02, 0, 1.); break;
@@ -112,11 +127,11 @@ export function act(P: Pose, what: number, t: number, ph: number, a: number, s: 
 const X = pose();
 /** One person in motion: remembers the last pose and glides into the next. */
 export class Mover {
-  cur = pose(); private from = pose(); private what = -1; private since = 1; private last = -1; m = new Float32Array(BONES * 12); tick = -9;
+  cur = pose(); private from = pose(); private what = -1; private since = 1; private last = -1; private began = 0; m = new Float32Array(BONES * 12); tick = -9;
   /** stoop: how bent with age. */
   step(now: number, what: number, ph: number, a: number, s: number, stoop: number, sk: Skeleton, girth: number, head: number, wide = 0) {
-    const dt = this.last < 0 ? 9 : min(.5, max(0, now - this.last)); this.last = now; if (what !== this.what) { if (this.what >= 0 && dt < 1) { this.from.set(this.cur); this.since = 0; } else this.since = 1; this.what = what; }
-    act(this.cur, what, now, ph, a, s); if (wide && !what) { this.cur[17] += wide; this.cur[26] += wide; } /* hanging arms clear a wide skirt */ if (stoop) { this.cur[3] += stoop * .5; this.cur[6] += stoop; this.cur[9] -= stoop * .8; this.cur[12] -= stoop * .4; }
+    const dt = this.last < 0 ? 9 : min(.5, max(0, now - this.last)); this.last = now; if (what !== this.what) { if (this.what >= 0 && dt < 1) { this.from.set(this.cur); this.since = 0; } else this.since = 1; this.what = what; this.began = now; }
+    act(this.cur, what, now, ph, a, s, now - this.began); if (wide && !what) { this.cur[17] += wide; this.cur[26] += wide; } /* hanging arms clear a wide skirt */ if (stoop) { this.cur[3] += stoop * .5; this.cur[6] += stoop; this.cur[9] -= stoop * .8; this.cur[12] -= stoop * .4; }
     if (this.since < 1) { this.since = min(1, this.since + dt / (what === DO.alszik ? .9 : .42)); const k = ease(this.since), c = this.cur, f = this.from; for (let i = 0; i < POSE; i++) c[i] = f[i] + (c[i] - f[i]) * k; }
     solve(this.cur, sk, this.m, 0, girth, head);
   }

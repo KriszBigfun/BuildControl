@@ -13,8 +13,8 @@ const JOBS = ['alszik', 'falat', 'foz', 'eszik', 'zuhany', 'mosdo', 'tv', 'olvas
 function shut(own: Own): string[] {
   h.grid = h.floor(own); const G = [60, 42], seen = new Uint8Array(h.grid.length), q = [h.cell(1.25, -3.75)]; seen[q[0]] = 1;
   while (q.length) { const c = q.pop()!, x = c % G[0], z = Math.floor(c / G[0]); for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = x + u, b = z + v, n = b * G[0] + a; if (a >= 0 && b >= 0 && a < G[0] && b < G[1] && !h.grid[n] && !seen[n]) { seen[n] = 1; q.push(n); } } }
-  const out: string[] = [], see = (name: string, x: number, z: number) => { const c = h.cell(x, z), d = Math.hypot(-6 + (c % G[0] + .5) * .2 - x, -4.2 + (Math.floor(c / G[0]) + .5) * .2 - z); if (!seen[c]) out.push(name); else if (d > (name === 'hirek' ? .55 : .36)) out.push(`${name} ${d.toFixed(2)} m`); };
-  for (const j of JOBS) { const s = h.spot(j, own); if (s) { see(j, s.x, s.z); if (s.via) see(j + ' via', s.via[0], s.via[1]); } } const k = Math.max(1, own.kanape); for (const i of k === 1 ? [0] : [0, 2]) { const s = h.seat(k, i, 0); see('vendég ' + i, s.x, s.z); } for (const i of k === 1 ? [1, 2] : [2]) see('áll ' + i, -3.95 + (i - 2) * .8, 1.15); return out;
+  const out: string[] = [], see = (name: string, x: number, z: number) => { const c = h.cell(x, z), d = Math.hypot(-6 + (c % G[0] + .5) * .2 - x, -4.2 + (Math.floor(c / G[0]) + .5) * .2 - z); if (!seen[c]) out.push(name); else if (d > (name.startsWith('hirek') ? .55 : .36)) out.push(`${name} ${d.toFixed(2)} m`); };
+  for (const j of JOBS) { h.steps(j, own).forEach((b: any, i: number) => see(`${j} ${i}`, b.spot.x, b.spot.z)); const s = h.spot(j, own); if (s) { if (s.via) see(j + ' via', s.via[0], s.via[1]); } } const k = Math.max(1, own.kanape); for (const i of k === 1 ? [0] : [0, 2]) { const s = h.seat(k, i, 0); see('vendég ' + i, s.x, s.z); } for (const i of k === 1 ? [1, 2] : [2]) see('áll ' + i, -3.95 + (i - 2) * .8, 1.15); return out;
 }
 describe('the flat', () => {
   it('leaves a way to everything, whatever has been bought', () => {

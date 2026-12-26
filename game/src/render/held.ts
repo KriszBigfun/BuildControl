@@ -6,6 +6,7 @@ import type { Look } from './looks';
 import { geometry, painted } from './material';
 import { rig } from './figures';
 import { DO, type Mover } from './rig';
+import type { Where } from './deeds';
 
 const THINGS: Record<number, string> = { [DO.telefon]: 'phone', [DO.iszik]: 'mug', [DO.olvas]: 'book', [DO.eszik]: 'fork', [DO.foz]: 'ladle' };
 const COLS = ['#22262b', '#f0efe9', '#2f5d7c', '#c94f43', '#d9b04a', '#5e7f5a', '#22262b', '#7a4f7d'].map(c => new THREE.Color(...srgb(c)));
@@ -35,5 +36,30 @@ export class Held {
   private lot(what: string) { let I = this.I[what]; if (!I) { I = this.I[what] = new THREE.InstancedMesh(geometry(kit(what)), this.mat, this.cap); I.count = 0; I.frustumCulled = false; I.castShadow = I.receiveShadow = true; I.setColorAt(0, COLS[0]); this.group.add(I); } return I; }
   /** Something that lies on a table in front of somebody. */
   lay(what: string, x: number, y: number, z: number, dx: number, dz: number, n: number) { const I = this.lot(what), i = I.count; if (i >= this.cap) return; M.set(-dz, 0, -dx, x, 0, 1, 0, y, dx, 0, -dz, z, 0, 0, 0, 1); I.setMatrixAt(i, M); I.setColorAt(i, COLS[Math.abs(n) % COLS.length]); I.count = i + 1; }
+  /** One of the things of a step: in a hand, between both hands, on the head or somewhere in the room. */
+  prop(what: string, at: Where, size: number | [number, number, number], m: Mover, k: Look, x: number, y: number, z: number, dx: number, dz: number, n: number) {
+    const I = this.lot(what), i = I.count; if (i >= this.cap) return; const [sx, sy, sz] = typeof size === 'number' ? [size, size, size] : size; if (sx < .02) return;
+    if (typeof at !== 'string') { const c = Math.cos(at[3]), s = Math.sin(at[3]); M.set(c * sx, 0, s * sz, at[0], 0, sy, 0, at[1], -s * sx, 0, c * sz, at[2], 0, 0, 0, 1); }
+    else {
+      F.set(dx, 0, dz); X.set(dz, 0, -dx); /* to the left of the body */ grip(m, k, at !== 'b', x, y, z, dx, dz, 1, P, A); if (at === 'k' || at === 'fej') { grip(m, k, false, x, y, z, dx, dz, 1, Q); P.add(Q).multiplyScalar(.5); }
+      if (at === 'fej') { A.copy(UP).addScaledVector(F, .25); N.copy(F); P.y -= .02; P.addScaledVector(F, -.05); }
+      else if (at === 'k') { A.copy(UP); N.copy(F); P.y += .012; P.addScaledVector(F, .03); }
+      else if (what === 'kes') { A.copy(F).addScaledVector(UP, -.42).addScaledVector(X, .30); N.copy(UP).negate(); P.addScaledVector(A.normalize(), .055).addScaledVector(UP, -.004); }
+      else if (what === 'ladle') { A.copy(F).multiplyScalar(.35).addScaledVector(UP, -1).addScaledVector(X, .25); N.copy(F); P.addScaledVector(A.normalize(), .05); }
+      else if (what === 'fogkefe') { lips(m, k, x, y, z, dx, dz, 1, Q); A.copy(Q).sub(P).normalize(); N.copy(F).negate(); P.addScaledVector(A, .045); }
+      else if (what === 'ontozo') { const t = .30 + .06 * Math.sin(y * 9 + P.x * 14 + P.z * 11); A.copy(UP).addScaledVector(F, t); N.copy(F).addScaledVector(UP, -t); P.addScaledVector(A.normalize(), -.088); }
+      else if (what === 'sulyzo') { A.copy(F).addScaledVector(X, at === 'b' ? -.25 : .25); N.copy(UP); }
+      else if (what === 'tavka') { A.copy(F).addScaledVector(UP, .18); N.copy(UP); P.addScaledVector(A.normalize(), .045).addScaledVector(UP, .012); }
+      else if (what === 'papir') { A.copy(UP).addScaledVector(F, .30); N.copy(F).negate(); P.addScaledVector(F, .02); }
+      else if (what === 'tanyer') { A.copy(F).multiplyScalar(-.55).addScaledVector(UP, .8); N.copy(F); P.addScaledVector(X, -.05).addScaledVector(F, .07); }
+      else if (what === 'sandwich' || what === 'repa') { A.copy(F); N.copy(X); P.addScaledVector(A, .045).addScaledVector(UP, .02); if (what === 'repa') { A.copy(UP); N.copy(X); } }
+      else { A.copy(UP); N.copy(F); }
+      A.normalize(); N.addScaledVector(A, -N.dot(A)).normalize(); X.crossVectors(A, N); M.set(X.x * sx, A.x * sy, N.x * sz, P.x, X.y * sx, A.y * sy, N.y * sz, P.y, X.z * sx, A.z * sy, N.z * sz, P.z, 0, 0, 0, 1);
+      if (what === 'etel') { M.elements[13] += .007; }
+    }
+    I.setMatrixAt(i, M); I.setColorAt(i, COLS[Math.abs(n) % COLS.length]); I.count = i + 1; if (what === 'ontozo' && at === 'j') this.rose.set(0, .081, .249).applyMatrix4(M);
+  }
+  /** Where the water comes out of the watering can that was drawn last. */
+  rose = new THREE.Vector3();
   end() { for (const k in this.I) { const I = this.I[k]; I.visible = I.count > 0; if (I.count) { I.instanceMatrix.needsUpdate = true; I.instanceColor!.needsUpdate = true; } } }
 }
