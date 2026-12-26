@@ -6,11 +6,11 @@ export class Pace {
   /** Called every second or so with the measured frame rate, the rate aimed at, and the graphics chip's time per frame when the browser tells. Returns what should change, if anything. */
   step(fps: number, now: number, want = 60, gpu = 0, up = true): 'res' | 'lower' | 'raise' | null {
     if (want < 60) fps *= 60 / want; const load = gpu * Math.max(20, want) / 1000; if (fps < 24) this.slow++; else this.slow = 0;
-    if (fps < 42) {
+    if (fps < 51) {
       this.idle = 0; if (gpu && load < .6) return null;   // the graphics chip is not what holds things up
       if (this.tried && fps < this.tried * 1.1) { this.tried = 0; this.capped = true; if (this.slow < 3 && this.res < 1) { this.res = 1; return 'res'; } }   // fewer pixels did not help (power saving, slow processor)
       if (!this.capped && this.res > .56) { this.tried = fps; this.res = Math.max(.55, this.res - .15); this.next = now + 20; return 'res'; }
-      if (this.slow >= 3) { this.reset(); return 'lower'; }
+      if (this.slow >= 3) { this.slow = 0; return 'lower'; }
     } else {
       this.tried = 0; if (gpu && load > .92 && this.res > .7) { this.idle = 0; this.res = Math.max(.7, this.res - .1); this.next = now + 30; return 'res'; }   // about to miss the beat
       if (fps > 56 && this.res < 1 && now > this.next && load < .7) { this.res = Math.min(1, this.res + .1); this.next = now + 20; return 'res'; }
@@ -19,7 +19,7 @@ export class Pace {
     return null;
   }
   /** Nothing left to lower: stay at fewer pixels instead of trying again and again. */
-  settle() { this.reset(); this.res = .7; this.capped = true; }
+  settle() { this.tried = 0; this.idle = 0; this.res = Math.min(this.res, .7); this.capped = true; }
   reset() { this.res = 1; this.tried = 0; this.capped = false; this.slow = 0; this.idle = 0; }
 }
 

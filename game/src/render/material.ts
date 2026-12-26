@@ -277,7 +277,7 @@ else { vec3 uvL = vec3(vU.x, -vU.y, L); float cut = 1.; if (L > .5) { vec2 g0 = 
 #ifdef PAINT
   if (L < .5 && uLite < .5 && seen < 190. && (isCab || (vM.y < 84. && vM.w < 1.))) { // lacquer: a clear, sharp mirror over the colour
     #ifdef USE_FOG
-      vec3 wv = (vWp - cameraPosition) / seen, N = inverseTransformDirection(normalize(vNormal), viewMatrix); if (dot(N, wv) > 0.) N = -N; float cs = clamp(-dot(wv, N), 0., 1.), fr = ((isCab ? .10 : .045) + (isCab ? .90 : .955) * pow(1. - cs, isCab ? 4. : 5.)) * (1. - smoothstep(120., 190., seen)); vec3 R = reflect(wv, N); gGlow += street(R, .05, fogColor * mix(1.25, .5, uNight), 1. - uNight) * fr * (R.y < -.02 ? .55 : 1.); diffuseColor.rgb *= 1. - fr * .8;
+      vec3 wv = (vWp - cameraPosition) / seen, N = inverseTransformDirection(normalize(vNormal), viewMatrix); if (dot(N, wv) > 0.) N = -N; float cs = clamp(-dot(wv, N), 0., 1.), fr = ((isCab ? .10 : .075) + (isCab ? .90 : .925) * pow(1. - cs, isCab ? 4. : 4.4)) * (1. - smoothstep(120., 190., seen)); vec3 R = reflect(wv, N); gGlow += street(R, .05, fogColor * mix(1.25, .5, uNight), 1. - uNight) * fr * (R.y < -.02 ? .55 : 1.); diffuseColor.rgb *= 1. - fr * .8;
     #endif
   }
 #endif

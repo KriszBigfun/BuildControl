@@ -14,7 +14,7 @@ const top = (k: StripKind) => HIGH[k] ?? 0;
 function matOf(k: StripKind, t: RoadType): string {
   const base = SURFACES[t.surface].mat;
   switch (k) {
-    case 's': return t.surface === 'macskako' ? 'stone#c9c2b6' : 'pavers#cfcac2';
+    case 's': return t.surface === 'macskako' ? 'stone#c9c2b6' : 'pavers#c3c0bb';
     case 'w': return 'pavers#e6d3bb';
     case 't': case 'g': case 'q': return 'grass';
     case 'f': return 'soil';

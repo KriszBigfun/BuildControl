@@ -28,3 +28,7 @@ it('guesses a quality the machine can carry', () => {
   expect(q('ANGLE (AMD, AMD Radeon RX 6600 Direct3D11)')).toBe('magas'); expect(q('ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11)')).toBe('kozepes'); expect(q('ANGLE (Apple, ANGLE Metal Renderer: Apple M1)')).toBe('magas');
   expect(q('Adreno (TM) 730', true)).toBe('kozepes'); expect(q('Adreno (TM) 610', true)).toBe('alacsony'); expect(q('Mali-G57 MC2', true)).toBe('alacsony'); expect(q('Mali-G710', true)).toBe('kozepes'); expect(q('Apple GPU', true)).toBe('kozepes'); expect(q('', false)).toBe('kozepes');
 });
+it('a device too slow for the chosen quality ends at the fewest pixels, not at a heavier picture', () => {
+  const p = new Pace(), fps = () => Math.min(60, 21 / (.25 + .75 * p.res * p.res) * .45); let t = 0, first = fps(); for (let i = 0; i < 60; i++) if (p.step(fps(), t += 1.5) === 'lower') p.settle(); expect(p.res).toBeLessThanOrEqual(.56); expect(fps()).toBeGreaterThan(first * 1.8);
+});
+it('steps in at 48 pictures a second already', () => { const p = new Pace(); expect(p.step(48, 30)).toBe('res'); expect(p.res).toBeLessThan(1); });

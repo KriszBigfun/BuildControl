@@ -63,7 +63,7 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         float k = k0 * (1. - smoothstep(20., 46., dv)) * (1. - uSnow) * (1. - smoothstep(.1, .25, st)), tm = smoothstep(.40, .60, vn(q / 3.1 + 5.)); vec2 p1 = q / 1.45, p2 = GR * q / 1.9 + .43; vec3 f = vec3(0.); vec2 n = vec2(0.);
         if (tm < 1.) { vec3 u = textureGrad(tFineC, vec3(p1, 0.), qx / 1.45, qy / 1.45).rgb; f += (1. - tm) * u * u * 4.; n += (1. - tm) * (textureGrad(tFineN, vec3(p1, 0.), qx / 1.45, qy / 1.45).rg * 2. - 1.); }
         if (tm > 0.) { vec3 u = textureGrad(tFineC, vec3(p2, 0.), GR * qx / 1.9, GR * qy / 1.9).rgb; f += tm * u * u * 4.; n += tm * ((textureGrad(tFineN, vec3(p2, 0.), GR * qx / 1.9, GR * qy / 1.9).rg * 2. - 1.) * GR); }
-        c *= mix(vec3(1.), f * mix(vec3(.80, .90, 1.05), vec3(1.16, 1.05, .84), clamp(f.g * .55, 0., 1.)), k); rkN += vec3(n.x, 0., -n.y) * k * .45; }
+        c *= mix(vec3(1.), f * mix(vec3(.80, .90, 1.05), vec3(1.16, 1.05, .84), clamp(f.g * .55, 0., 1.)), k * .72); rkN += vec3(n.x, 0., -n.y) * k * .45; }
       diffuseColor.rgb = c;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.96, .5, uWet);').replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(rkN, 0.)).xyz);').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .67, .36) * texture2D(tLamp, vWp.xz / ${SIZE.toFixed(1)} + .5).r * uNight * 2.;`); air(s, true);
   };
