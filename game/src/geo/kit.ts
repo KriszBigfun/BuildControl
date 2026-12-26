@@ -19,7 +19,8 @@ export function parseKit(b: ArrayBuffer, add = false) {
 }
 /** Fetches a gzipped asset; the single-file build carries it as a data url, which pages under a strict policy cannot fetch. */
 export async function unpack(url: string): Promise<ArrayBuffer> {
-  const z = url.startsWith('data:') ? Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), c => c.charCodeAt(0)) : new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const bytes = (t: string) => { const s = atob(t), z = new Uint8Array(s.length); for (let i = 0; i < z.length; i++) z[i] = s.charCodeAt(i); return z; };
+  const z = url.startsWith('data:') ? bytes(url.slice(url.indexOf(',') + 1)) : import.meta.env.PROD && url.endsWith('.bin') ? bytes(await (await fetch(url.replace(/bin$/, 'json'))).json()) : new Uint8Array(await (await fetch(url)).arrayBuffer());   // the build turns .bin packs into text (vite.config.ts)
   return z[0] === 0x1f && z[1] === 0x8b ? await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : z.buffer;
 }
 export const loadKit = async (url: string, add = false) => parseKit(await unpack(url), add);
